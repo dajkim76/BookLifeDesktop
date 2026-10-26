@@ -99,6 +99,7 @@ internal fun InlineImage(
                 .clip(RoundedCornerShape(8.dp)),
             contentScale = contentScale,
             onSuccess = { imageState ->
+                println("InlineImage load success for '${style.url}', size: ${imageState.painter.intrinsicSize}")
                 val size = imageState.painter.intrinsicSize
                 if (size.width > 0 && size.height > 0 && maxWidthPx > 0) {
                     val aspectRatio = size.width / size.height
@@ -127,6 +128,9 @@ internal fun InlineImage(
 
                     state.updateImageHeight(style.heightKey, clampedHeightDp)
                 }
+            },
+            onError = { errorState ->
+                println("InlineImage load error for '${style.url}': ${errorState.result.throwable}")
             },
             loading = {
                 Box(

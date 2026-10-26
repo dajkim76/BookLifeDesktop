@@ -13,6 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.compose.setSingletonImageLoaderFactory
+import coil3.request.crossfade
 import com.denser.hyphen.state.rememberHyphenTextState
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
 
@@ -50,6 +53,12 @@ fun main() {
 @Composable
 @Preview
 fun App() {
+    setSingletonImageLoaderFactory { context ->
+        ImageLoader.Builder(context)
+            .crossfade(true)
+            .build()
+    }
+
     MaterialTheme {
         val editorState = remember {
             com.denser.hyphen.state.HyphenTextState().apply {

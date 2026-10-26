@@ -1,0 +1,178 @@
+package com.denser.hyphen.ui.image
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.SubcomposeAsyncImage
+import com.denser.hyphen.model.MarkupStyle
+import com.denser.hyphen.model.MarkupStyleRange
+import com.denser.hyphen.state.HyphenTextState
+import com.denser.hyphen.ui.LocalHyphenReadOnly
+
+@Composable
+internal fun InlineImage(
+    span: MarkupStyleRange,
+    state: HyphenTextState,
+    imageConfig: HyphenImageConfig = HyphenImageConfig(),
+    modifier: Modifier = Modifier,
+) {
+    val isReadOnly = LocalHyphenReadOnly.current
+    val currentSpan = androidx.compose.runtime.rememberUpdatedState(span)
+    val style = span.style as? MarkupStyle.Image ?: return
+
+    val currentHeight = state.getImageHeight(style)
+
+    val isClickEnabled = imageConfig.onImageClick != null || !isReadOnly
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(currentHeight.dp)
+            .padding(vertical = 4.dp)
+            .clickable(enabled = isClickEnabled) {
+                if (imageConfig.onImageClick != null) {
+                    imageConfig.onImageClick.invoke(style.url)
+                } else if (!isReadOnly) {
+                    state.activeImageForEditing = currentSpan.value
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        val maxWidthPx = constraints.maxWidth.toFloat()
+        val density = androidx.compose.ui.platform.LocalDensity.current.density
+
+        val imageModel: Any = remember(style.url, imageConfig.baseDir) {
+            precomputeImageHeight(style.url, style.width, style.height, imageConfig.baseDir, state)
+            resolveImageModel(style.url, imageConfig.baseDir)
+        }
+
+        val maxWidthDp = (maxWidthPx / density).dp
+
+        val (imageModifier, contentScale) = remember(style.width, style.height, maxWidthDp) {
+            when {
+                style.width != null && style.height != null -> {
+                    val w = minOf(style.width.dp, maxWidthDp)
+                    val h = style.height.dp
+                    Modifier.size(w, h) to ContentScale.Crop
+                }
+                style.width != null -> {
+                    val w = minOf(style.width.dp, maxWidthDp)
+                    Modifier.width(w).fillMaxHeight() to ContentScale.FillWidth
+                }
+                style.height != null -> {
+                    Modifier.fillMaxHeight().widthIn(max = maxWidthDp) to ContentScale.FillHeight
+                }
+                else -> {
+                    Modifier.fillMaxSize() to ContentScale.FillWidth
+                }
+            }
+        }
+
+        SubcomposeAsyncImage(
+            model = imageModel,
+            contentDescription = style.alt,
+            modifier = imageModifier
+                .clip(RoundedCornerShape(8.dp)),
+            contentScale = contentScale,
+            onSuccess = { imageState ->
+                val size = imageState.painter.intrinsicSize
+                if (size.width > 0 && size.height > 0 && maxWidthPx > 0) {
+                    val aspectRatio = size.width / size.height
+                    val maxWidthDp = maxWidthPx / density
+
+                    val targetHeightDp = if (style.width != null) {
+                        val targetWidthDp = minOf(style.width.toFloat(), maxWidthDp)
+                        style.height?.toFloat() ?: (targetWidthDp / aspectRatio)
+                    } else if (style.height != null) {
+                        val desiredWidthDp = style.height.toFloat() * aspectRatio
+                        if (desiredWidthDp > maxWidthDp) {
+                            maxWidthDp / aspectRatio
+                        } else {
+                            style.height.toFloat()
+                        }
+                    } else {
+                        // 기본 이미지는 가로 폭 전체를 채움 (FillWidth)
+                        maxWidthDp / aspectRatio
+                    }
+
+                    // Add padding to height to account for the vertical padding (4.dp * 2 = 8.dp)
+                    val totalTargetHeightDp = targetHeightDp + 8f
+
+                    // Clamp height between reasonable limits to prevent giant images
+                    val clampedHeightDp = totalTargetHeightDp.coerceIn(40f, 800f)
+
+                    state.updateImageHeight(style.heightKey, clampedHeightDp)
+                }
+            },
+            loading = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            error = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "⚠️",
+                        fontSize = 22.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = style.alt.ifEmpty { "Image load failed" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = style.url,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        )
+    }
+}
+

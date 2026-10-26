@@ -20,11 +20,11 @@ dependencies {
 }
 
 android {
-    namespace = "com.example.writer"
+    namespace = "com.mdiwebma.writer"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.example.writer"
+        applicationId = "com.mdiwebma.writer"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1

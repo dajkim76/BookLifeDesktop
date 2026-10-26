@@ -17,11 +17,11 @@ dependencies {
 
 compose.desktop {
     application {
-        mainClass = "com.example.writer.MainKt"
+        mainClass = "com.mdiwebma.writer.MainKt"
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "com.example.writer"
+            packageName = "com.mdiwebma.writer"
             packageVersion = "1.0.0"
         }
     }

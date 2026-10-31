@@ -24,11 +24,15 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.isUnspecified
 import androidx.compose.ui.unit.sp
 import com.denser.hyphen.markdown.MarkdownConstants
 import com.denser.hyphen.model.MarkupStyle
@@ -211,6 +215,8 @@ internal fun applyMarkdownStyles(
     spPerDpRatio: Float = 0.84f,
     horizontalPadding: Dp = 9.dp,
     fontScale: Float = 1f,
+    onSpanStyle: ((SpanStyle, Int, Int) -> Unit)? = null,
+    onParagraphStyle: ((ParagraphStyle, Int, Int) -> Unit)? = null,
 ) {
     with(buffer) {
         @Suppress("UNUSED_VARIABLE")
@@ -295,9 +301,8 @@ internal fun applyMarkdownStyles(
             }
         }
 
-        val currentTextSeq = asCharSequence()
-
         fun safeAddStyle(style: SpanStyle, start: Int, end: Int) {
+            onSpanStyle?.invoke(style, start, end)
             try {
                 addStyle(style, start, end)
             } catch (_: IllegalStateException) {
@@ -305,6 +310,20 @@ internal fun applyMarkdownStyles(
             }
         }
 
+        // Prepare block paragraph styles and hide boundary '\n' BEFORE adding SpanStyles
+        // so TextFieldBuffer.replace() never expands adjacent SpanStyle ranges (e.g. 200.sp Image).
+        val applyPendingBlockStyles = prepareBlockParagraphStyles(
+            state = state,
+            classified = classified,
+            sourceText = sourceText,
+            styleConfig = styleConfig,
+            baseTextStyle = baseTextStyle,
+            horizontalPadding = horizontalPadding,
+            fontScale = fontScale,
+            toVisual = ::cachedToVisual,
+            addSpanStyle = ::safeAddStyle,
+            onParagraphStyle = onParagraphStyle
+        )
 
         classified.sortedSpans.forEach { span ->
             val visualStart = cachedToVisual(span.start).coerceIn(0, length)
@@ -464,55 +483,149 @@ internal fun applyMarkdownStyles(
             }
         }
 
-        applyBlockquoteIndent(classified, sourceText, styleConfig, horizontalPadding, fontScale, ::cachedToVisual)
+        applyPendingBlockStyles()
     }
 }
 
 /**
- * Indents blockquote text (including wrapped lines) with a [ParagraphStyle] per contiguous same-level run,
- * so the text never touches the vertical bars drawn by [drawBlockquotes].
- *
- * A Compose paragraph whose text ends with '\n' renders an extra empty line, so the '\n' at each
- * paragraph boundary is swapped for a zero-width space (same length → offsets stay 1:1).
+ * Prepares [ParagraphStyle] ranges and swaps boundary '\n' characters for '\u200B' before
+ * [SpanStyle]s are added to the buffer, returning a callback that applies the styles after
+ * all text replacements are complete.
  */
-private fun TextFieldBuffer.applyBlockquoteIndent(
+private fun TextFieldBuffer.prepareBlockParagraphStyles(
+    state: HyphenTextState,
     classified: HyphenOffsetMapper.ClassifiedSpans,
     sourceText: String,
     styleConfig: HyphenStyleConfig,
+    baseTextStyle: TextStyle,
     horizontalPadding: Dp,
     fontScale: Float,
     toVisual: (Int) -> Int,
-) {
-    if (classified.blockquotes.isEmpty()) return
+    addSpanStyle: (SpanStyle, Int, Int) -> Unit,
+    onParagraphStyle: ((ParagraphStyle, Int, Int) -> Unit)? = null,
+): () -> Unit {
+    val hasCustomLineHeight = !baseTextStyle.lineHeight.isUnspecified
+    val headingSpans = if (hasCustomLineHeight) {
+        classified.sortedSpans.filter {
+            it.style is MarkupStyle.H1 ||
+                it.style is MarkupStyle.H2 ||
+                it.style is MarkupStyle.H3 ||
+                it.style is MarkupStyle.H4 ||
+                it.style is MarkupStyle.H5 ||
+                it.style is MarkupStyle.H6
+        }
+    } else emptyList()
 
-    // (lineStart, newlineIndex or -1, level) in source offsets
-    data class BqLine(val start: Int, val newline: Int, val level: Int)
+    if (classified.blockquotes.isEmpty() && (!hasCustomLineHeight || (classified.replacedSpans.isEmpty() && headingSpans.isEmpty()))) {
+        return {}
+    }
 
-    val lines = sortedMapOf<Int, BqLine>()
+    val safeFontScale = fontScale.coerceAtLeast(0.01f)
+    val baseFontSizeSp = when (baseTextStyle.fontSize.type) {
+        TextUnitType.Sp -> baseTextStyle.fontSize.value
+        else -> 16f
+    }
+    val lineHeightMultiplier = when (baseTextStyle.lineHeight.type) {
+        TextUnitType.Em -> baseTextStyle.lineHeight.value
+        TextUnitType.Sp -> if (baseFontSizeSp > 0f) baseTextStyle.lineHeight.value / baseFontSizeSp else 1.3f
+        else -> 1.3f
+    }
+
+    data class ParaSpec(
+        val start: Int,
+        val newline: Int,
+        val bqLevel: Int = 0,
+        val blockHeightDp: Float? = null,
+        val headingFontSizeSp: Float? = null,
+    )
+
+    val specsByStart = sortedMapOf<Int, ParaSpec>()
+
     classified.blockquotes.forEach { bq ->
         val level = (bq.style as? MarkupStyle.Blockquote)?.level?.coerceIn(1, 3) ?: 1
         var lineStart = bq.start
         while (lineStart < bq.end && lineStart < sourceText.length) {
             val nl = sourceText.indexOf('\n', lineStart)
-            lines[lineStart] = BqLine(lineStart, nl, level)
+            specsByStart[lineStart] = ParaSpec(start = lineStart, newline = nl, bqLevel = level)
             if (nl == -1 || nl >= bq.end) break
             lineStart = nl + 1
         }
     }
 
-    // Group into runs of adjacent lines with the same level
-    val runs = mutableListOf<MutableList<BqLine>>()
-    lines.values.forEach { line ->
+    if (hasCustomLineHeight) {
+        headingSpans.forEach { hSpan ->
+            val hFontSize = when (hSpan.style) {
+                is MarkupStyle.H1 -> styleConfig.h1Style.fontSize
+                is MarkupStyle.H2 -> styleConfig.h2Style.fontSize
+                is MarkupStyle.H3 -> styleConfig.h3Style.fontSize
+                is MarkupStyle.H4 -> styleConfig.h4Style.fontSize
+                is MarkupStyle.H5 -> styleConfig.h5Style.fontSize
+                is MarkupStyle.H6 -> styleConfig.h6Style.fontSize
+                else -> TextUnit.Unspecified
+            }
+            val hSp = when (hFontSize.type) {
+                TextUnitType.Sp -> hFontSize.value
+                TextUnitType.Em -> baseFontSizeSp * hFontSize.value
+                else -> baseFontSizeSp
+            }
+            val lineStart = sourceText.lastIndexOf('\n', (hSpan.start - 1).coerceAtLeast(0)).let {
+                if (it == -1 || hSpan.start == 0) 0 else it + 1
+            }
+            val nl = sourceText.indexOf('\n', hSpan.end.coerceAtMost(sourceText.length))
+            val existing = specsByStart[lineStart]
+            specsByStart[lineStart] = ParaSpec(
+                start = lineStart,
+                newline = nl,
+                bqLevel = existing?.bqLevel ?: 0,
+                headingFontSizeSp = hSp
+            )
+        }
+
+        classified.replacedSpans.forEach { rep ->
+            val heightDp = when (val s = rep.style) {
+                is MarkupStyle.Image -> state.getImageHeight(s)
+                is MarkupStyle.Table -> state.getTableHeight(s)
+                is MarkupStyle.HorizontalRule -> 14f
+                is MarkupStyle.CodeBlock -> state.getCodeBlockHeight(s)
+                else -> null
+            } ?: return@forEach
+
+            val nl = if (rep.end < sourceText.length && sourceText[rep.end] == '\n') {
+                rep.end
+            } else {
+                sourceText.indexOf('\n', rep.end.coerceAtMost(sourceText.length))
+            }
+            specsByStart[rep.start] = ParaSpec(
+                start = rep.start,
+                newline = nl,
+                blockHeightDp = heightDp
+            )
+        }
+    }
+
+    // Group adjacent lines into runs only when they are pure blockquotes of the same level
+    val runs = mutableListOf<MutableList<ParaSpec>>()
+    specsByStart.values.forEach { spec ->
         val prev = runs.lastOrNull()?.last()
-        if (prev != null && prev.newline != -1 && prev.newline + 1 == line.start && prev.level == line.level) {
-            runs.last().add(line)
+        val canMerge = prev != null &&
+            prev.newline != -1 &&
+            prev.newline + 1 == spec.start &&
+            prev.bqLevel > 0 &&
+            prev.bqLevel == spec.bqLevel &&
+            prev.blockHeightDp == null &&
+            spec.blockHeightDp == null &&
+            prev.headingFontSizeSp == null &&
+            spec.headingFontSizeSp == null
+        if (canMerge) {
+            runs.last().add(spec)
         } else {
-            runs.add(mutableListOf(line))
+            runs.add(mutableListOf(spec))
         }
     }
 
     val bqStyle = styleConfig.blockquoteStyle
-    val newlinesToHide = mutableListOf<Int>() // visual offsets
+    val newlinesToHide = mutableSetOf<Int>() // visual offsets
+    val tinyFontOffsets = mutableSetOf<Int>() // visual offsets of hidden newlines on block lines
     data class PendingParagraphStyle(val style: ParagraphStyle, val start: Int, val end: Int)
     val pendingStyles = mutableListOf<PendingParagraphStyle>()
     var lastVisualEnd = 0
@@ -522,46 +635,105 @@ private fun TextFieldBuffer.applyBlockquoteIndent(
         val first = run.first()
         val last = run.last()
         val visualStart = toVisual(first.start).coerceIn(lastVisualEnd, length)
-        val visualEnd = if (last.newline == -1) length else (toVisual(last.newline) + 1).coerceIn(visualStart, length)
+        val rawVisualEnd = if (last.newline == -1) {
+            length
+        } else {
+            (toVisual(last.newline) + 1).coerceIn(visualStart, length)
+        }
+        if (visualStart >= rawVisualEnd) return@forEach
+
+        val isBlockOrHeading = first.blockHeightDp != null || first.headingFontSizeSp != null
+        val endsWithFinalBufferNewline = isBlockOrHeading && last.newline != -1 && rawVisualEnd == length
+        val visualEnd = if (endsWithFinalBufferNewline) {
+            toVisual(last.newline).coerceIn(visualStart, length)
+        } else {
+            rawVisualEnd
+        }
         if (visualStart >= visualEnd) return@forEach
 
-        // Text starts `horizontalPadding` to the right of the innermost bar (bar positions match drawBlockquotes).
-        // Text origin is already at `horizontalPadding`, so indent == right edge of the innermost bar.
-        val indentDp = bqStyle.startMargin.value + bqStyle.startPadding.value +
-                last.level * bqStyle.borderWidth.value + (last.level - 1) * bqStyle.barGap.value
-        val indentSp = (indentDp / fontScale).sp
-        pendingStyles.add(
-            PendingParagraphStyle(
-                ParagraphStyle(textIndent = TextIndent(firstLine = indentSp, restLine = indentSp)),
-                visualStart,
-                visualEnd
-            )
-        )
+        val textIndent = if (first.bqLevel > 0) {
+            val indentDp = bqStyle.startMargin.value + bqStyle.startPadding.value +
+                first.bqLevel * bqStyle.borderWidth.value + (first.bqLevel - 1) * bqStyle.barGap.value
+            val indentSp = (indentDp / safeFontScale).sp
+            TextIndent(firstLine = indentSp, restLine = indentSp)
+        } else null
+
+        val paragraphStyle = when {
+            first.blockHeightDp != null -> {
+                ParagraphStyle(
+                    lineHeight = (first.blockHeightDp / safeFontScale).sp,
+                    lineHeightStyle = LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Proportional,
+                        trim = LineHeightStyle.Trim.Both,
+                        mode = LineHeightStyle.Mode.Minimum
+                    )
+                )
+            }
+            first.headingFontSizeSp != null -> {
+                val targetLineHeightSp = maxOf(
+                    first.headingFontSizeSp * lineHeightMultiplier,
+                    first.headingFontSizeSp * 1.2f
+                ).sp
+                val baseLhStyle = baseTextStyle.lineHeightStyle
+                ParagraphStyle(
+                    textIndent = textIndent,
+                    lineHeight = targetLineHeightSp,
+                    lineHeightStyle = LineHeightStyle(
+                        alignment = baseLhStyle?.alignment ?: LineHeightStyle.Alignment.Proportional,
+                        trim = baseLhStyle?.trim ?: LineHeightStyle.Trim.None,
+                        mode = LineHeightStyle.Mode.Minimum
+                    )
+                )
+            }
+            else -> {
+                ParagraphStyle(textIndent = textIndent)
+            }
+        }
+
+        pendingStyles.add(PendingParagraphStyle(paragraphStyle, visualStart, visualEnd))
         lastVisualEnd = visualEnd
 
         // '\n' just before this run (when it isn't already the end of the previous run)
         if (first.start > 0 && sourceText[first.start - 1] == '\n' && prevRunNewline != first.start - 1) {
             newlinesToHide.add(toVisual(first.start - 1))
         }
-        // '\n' that ends this run (only when followed by another paragraph in the buffer)
-        if (last.newline != -1 && visualEnd < length) {
-            newlinesToHide.add(visualEnd - 1)
+        // '\n' that ends this run
+        if (last.newline != -1) {
+            if (endsWithFinalBufferNewline) {
+                val nlVisual = toVisual(last.newline)
+                newlinesToHide.add(nlVisual)
+            } else if (visualEnd < length) {
+                val nlVisual = visualEnd - 1
+                newlinesToHide.add(nlVisual)
+                if (first.blockHeightDp != null) {
+                    tinyFontOffsets.add(nlVisual)
+                }
+            }
         }
         prevRunNewline = last.newline
     }
 
-    if (pendingStyles.isEmpty()) return
+    if (pendingStyles.isEmpty()) return {}
     val text = asCharSequence()
     newlinesToHide.forEach { idx ->
         if (idx in 0 until length && text[idx] == '\n') {
             replace(idx, idx + 1, "\u200B")
         }
     }
-    pendingStyles.forEach { pending ->
-        try {
-            addStyle(pending.style, pending.start, pending.end)
-        } catch (_: Throwable) {
-            return // Not inside OutputTransformation (e.g. unit tests) or invalid range
+
+    return {
+        tinyFontOffsets.forEach { idx ->
+            if (idx in 0 until length) {
+                addSpanStyle(SpanStyle(fontSize = 1.sp, color = Color.Transparent), idx, idx + 1)
+            }
+        }
+        pendingStyles.forEach { pending ->
+            onParagraphStyle?.invoke(pending.style, pending.start, pending.end)
+            try {
+                addStyle(pending.style, pending.start, pending.end)
+            } catch (_: Throwable) {
+                return@forEach // Not inside OutputTransformation (e.g. unit tests) or invalid range
+            }
         }
     }
 }

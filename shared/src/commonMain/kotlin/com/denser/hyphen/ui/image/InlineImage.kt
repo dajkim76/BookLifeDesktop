@@ -20,10 +20,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,12 +70,47 @@ internal fun InlineImage(
         val maxWidthPx = constraints.maxWidth.toFloat()
         val density = androidx.compose.ui.platform.LocalDensity.current.density
 
-        val imageModel: Any = remember(style.url, imageConfig.baseDir) {
+        val imageModel: Any = remember(style.url, style.width, style.height, imageConfig.baseDir) {
             precomputeImageHeight(style.url, style.width, style.height, imageConfig.baseDir, state)
             resolveImageModel(style.url, imageConfig.baseDir)
         }
 
         val maxWidthDp = (maxWidthPx / density).dp
+        var loadedIntrinsicSize by remember(style.url) { mutableStateOf<Size?>(null) }
+
+        fun recalculateHeight(intrinsicSize: Size) {
+            if (intrinsicSize.width > 0 && intrinsicSize.height > 0 && maxWidthPx > 0) {
+                val aspectRatio = intrinsicSize.width / intrinsicSize.height
+                val currentMaxWidthDp = maxWidthPx / density
+
+                val targetHeightDp = if (style.width != null) {
+                    val targetWidthDp = minOf(style.width.toFloat(), currentMaxWidthDp)
+                    style.height?.toFloat() ?: (targetWidthDp / aspectRatio)
+                } else if (style.height != null) {
+                    val desiredWidthDp = style.height.toFloat() * aspectRatio
+                    if (desiredWidthDp > currentMaxWidthDp) {
+                        currentMaxWidthDp / aspectRatio
+                    } else {
+                        style.height.toFloat()
+                    }
+                } else {
+                    // 기본 이미지는 가로 폭 전체를 채움 (FillWidth)
+                    currentMaxWidthDp / aspectRatio
+                }
+
+                // Add padding to height to account for the vertical padding (4.dp * 2 = 8.dp)
+                val totalTargetHeightDp = targetHeightDp + 8f
+
+                // Clamp height between reasonable limits to prevent giant images
+                val clampedHeightDp = totalTargetHeightDp.coerceIn(40f, 800f)
+
+                state.updateImageHeight(style.heightKey, clampedHeightDp)
+            }
+        }
+
+        LaunchedEffect(style.width, style.height, maxWidthPx, loadedIntrinsicSize) {
+            loadedIntrinsicSize?.let { recalculateHeight(it) }
+        }
 
         val (imageModifier, contentScale) = remember(style.width, style.height, maxWidthDp) {
             when {
@@ -99,38 +139,9 @@ internal fun InlineImage(
                 .clip(RoundedCornerShape(8.dp)),
             contentScale = contentScale,
             onSuccess = { imageState ->
-                println("InlineImage load success for '${style.url}', size: ${imageState.painter.intrinsicSize}")
                 val size = imageState.painter.intrinsicSize
-                if (size.width > 0 && size.height > 0 && maxWidthPx > 0) {
-                    val aspectRatio = size.width / size.height
-                    val maxWidthDp = maxWidthPx / density
-
-                    val targetHeightDp = if (style.width != null) {
-                        val targetWidthDp = minOf(style.width.toFloat(), maxWidthDp)
-                        style.height?.toFloat() ?: (targetWidthDp / aspectRatio)
-                    } else if (style.height != null) {
-                        val desiredWidthDp = style.height.toFloat() * aspectRatio
-                        if (desiredWidthDp > maxWidthDp) {
-                            maxWidthDp / aspectRatio
-                        } else {
-                            style.height.toFloat()
-                        }
-                    } else {
-                        // 기본 이미지는 가로 폭 전체를 채움 (FillWidth)
-                        maxWidthDp / aspectRatio
-                    }
-
-                    // Add padding to height to account for the vertical padding (4.dp * 2 = 8.dp)
-                    val totalTargetHeightDp = targetHeightDp + 8f
-
-                    // Clamp height between reasonable limits to prevent giant images
-                    val clampedHeightDp = totalTargetHeightDp.coerceIn(40f, 800f)
-
-                    state.updateImageHeight(style.heightKey, clampedHeightDp)
-                }
-            },
-            onError = { errorState ->
-                println("InlineImage load error for '${style.url}': ${errorState.result.throwable}")
+                loadedIntrinsicSize = size
+                recalculateHeight(size)
             },
             loading = {
                 Box(

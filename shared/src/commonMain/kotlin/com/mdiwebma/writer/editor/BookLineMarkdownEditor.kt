@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.HyphenBasicTextEditor
@@ -75,7 +76,9 @@ fun BookLineMarkdownEditor(
     minHeight: Dp = 120.dp,
     showBorder: Boolean = false,
     fontSize: TextUnit = 15.sp,
-    lineHeight: TextUnit = TextUnit.Unspecified,
+    lineHeight: TextUnit = 1.5.em,
+    codeBlockFontSize: TextUnit = 11.sp,
+    tableFontSize: TextUnit = 12.sp,
     textColor: Color = Color.Unspecified,
     cursorBrush: androidx.compose.ui.graphics.Brush? = null,
     editorScrollState: ScrollState? = null,
@@ -270,161 +273,171 @@ fun BookLineMarkdownEditor(
                     .weight(1f)
                     .then(borderModifier)
             ) {
-                if (actualIsRawMode) {
-                    BasicTextField(
-                        state = actualRawState,
-                        scrollState = effectiveScrollState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = minHeight)
-                            .padding(vertical = 4.dp)
-                            .focusRequester(rawFocusRequester)
-                            .onFocusChanged { focusState ->
-                                if (!shouldRestoreFocus) {
-                                    state.isFocused = focusState.isFocused
-                                }
-                            },
-                        enabled = enabled,
-                        readOnly = !enabled,
-                        textStyle = TextStyle(
-                            fontFamily = fontFamily,
-                            fontSize = fontSize,
-                            lineHeight = lineHeight,
-                            color = effectiveTextColor
-                        ),
-                        cursorBrush = effectiveCursorBrush,
-                        decorator = { innerTextField ->
-                            Box(
+                ProvideHyphenSelectionToolbar(
+                    state = state,
+                    isRawMode = actualIsRawMode,
+                    rawTextFieldState = actualRawState
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (actualIsRawMode) {
+                            BasicTextField(
+                                state = actualRawState,
+                                scrollState = effectiveScrollState,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = minHeight)
-                                    .padding(horizontal = 9.dp)
-                            ) {
-                                if (actualRawState.text.isEmpty() && enabled) {
-                                    Text(
-                                        text = state.hint ?: hintText,
-                                        color = Color.Gray,
-                                        fontSize = fontSize,
-                                        lineHeight = lineHeight,
-                                        fontFamily = fontFamily
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        }
-                    )
-                } else {
-                    HyphenBasicTextEditor(
-                        state = state,
-                        scrollState = effectiveScrollState,
-                        horizontalPadding = 9.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = minHeight)
-                            .padding(vertical = 4.dp)
-                            .focusRequester(richFocusRequester)
-                            .onFocusChanged { focusState ->
-                                if (!shouldRestoreFocus) {
-                                    state.isFocused = focusState.isFocused
-                                }
-                            },
-                        enabled = enabled,
-                        readOnly = !enabled,
-                        imageConfig = effectiveImageConfig,
-                        linkConfig = effectiveLinkConfig,
-                        textStyle = TextStyle(
-                            fontFamily = fontFamily,
-                            fontSize = fontSize,
-                            lineHeight = lineHeight,
-                            color = effectiveTextColor
-                        ),
-                        styleConfig = HyphenStyleConfig(
-                            h1Style = SpanStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold),
-                            h2Style = SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold),
-                            h3Style = SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                            bulletListStyle = ListItemStyle(
-                                prefixStyle = SpanStyle(fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                            ),
-                            orderedListStyle = ListItemStyle(
-                                prefixStyle = SpanStyle(fontWeight = FontWeight.Bold)
-                            ),
-                            checkboxCheckedStyle = SpanStyle(
-                                textDecoration = TextDecoration.LineThrough,
-                                color = Color.Gray
-                            ),
-                            linkStyle = SpanStyle(
-                                color = if (isDark) Color(0xFF90CAF9) else Color(0xFF1976D2),
-                                textDecoration = TextDecoration.Underline
-                            ),
-                            mentionStyle = SpanStyle(
-                                color = if (isDark) Color(0xFF90CAF9) else Color(0xFF1976D2),
-                                background = if (isDark) Color(0xFF1E88E5).copy(alpha = 0.2f) else Color(0xFFBBDEFB).copy(alpha = 0.5f),
-                                fontWeight = FontWeight.Bold
-                            ),
-                            highlightStyle = SpanStyle(
-                                background = if (isDark) Color(0xFFFBC02D).copy(alpha = 0.5f) else Color(0xFFFFEB3B).copy(alpha = 0.4f)
-                            ),
-                            customColorStyleResolver = { colorCode ->
-                                TextColorStyleHelper.getSpanStyle(colorCode)
-                            },
-                            blockquoteStyle = BlockquoteStyle(startMargin = 9.dp, startPadding = 5.dp)
-                        ),
-                        cursorBrush = effectiveCursorBrush,
-                        onStateChange = onMarkdownChange,
-                        decorator = { innerTextField ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = minHeight)
-                            ) {
-                                if (state.text.isEmpty() && enabled) {
-                                    Text(
-                                        text = state.hint ?: hintText,
-                                        modifier = Modifier.padding(horizontal = 8.dp),
-                                        color = Color.Gray,
-                                        fontSize = fontSize,
-                                        lineHeight = lineHeight,
-                                        fontFamily = fontFamily
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        }
-                    )
-                }
-
-                if (state.isLoading) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val event = awaitPointerEvent()
-                                        event.changes.forEach { it.consume() }
+                                    .padding(vertical = 4.dp)
+                                    .focusRequester(rawFocusRequester)
+                                    .onFocusChanged { focusState ->
+                                        if (!shouldRestoreFocus) {
+                                            state.isFocused = focusState.isFocused
+                                        }
+                                    },
+                                enabled = enabled,
+                                readOnly = !enabled,
+                                textStyle = TextStyle(
+                                    fontFamily = fontFamily,
+                                    fontSize = fontSize,
+                                    lineHeight = lineHeight,
+                                    color = effectiveTextColor
+                                ),
+                                cursorBrush = effectiveCursorBrush,
+                                decorator = { innerTextField ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = minHeight)
+                                            .padding(horizontal = 9.dp)
+                                    ) {
+                                        if (actualRawState.text.isEmpty() && enabled) {
+                                            Text(
+                                                text = state.hint ?: hintText,
+                                                color = Color.Gray,
+                                                fontSize = fontSize,
+                                                lineHeight = lineHeight,
+                                                fontFamily = fontFamily
+                                            )
+                                        }
+                                        innerTextField()
                                     }
                                 }
-                            },
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        Text(
-                            text = "Loading..",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = fontSize,
-                            fontFamily = fontFamily,
-                            modifier = Modifier.padding(top = 48.dp)
+                            )
+                        } else {
+                            HyphenBasicTextEditor(
+                                state = state,
+                                scrollState = effectiveScrollState,
+                                horizontalPadding = 9.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = minHeight)
+                                    .padding(vertical = 4.dp)
+                                    .focusRequester(richFocusRequester)
+                                    .onFocusChanged { focusState ->
+                                        if (!shouldRestoreFocus) {
+                                            state.isFocused = focusState.isFocused
+                                        }
+                                    },
+                                enabled = enabled,
+                                readOnly = !enabled,
+                                imageConfig = effectiveImageConfig,
+                                linkConfig = effectiveLinkConfig,
+                                textStyle = TextStyle(
+                                    fontFamily = fontFamily,
+                                    fontSize = fontSize,
+                                    lineHeight = lineHeight,
+                                    color = effectiveTextColor
+                                ),
+                                styleConfig = HyphenStyleConfig(
+                                    h1Style = SpanStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                                    h2Style = SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                                    h3Style = SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                                    codeBlockFontSize = codeBlockFontSize,
+                                    tableFontSize = tableFontSize,
+                                    bulletListStyle = ListItemStyle(
+                                        prefixStyle = SpanStyle(fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                    ),
+                                    orderedListStyle = ListItemStyle(
+                                        prefixStyle = SpanStyle(fontWeight = FontWeight.Bold)
+                                    ),
+                                    checkboxCheckedStyle = SpanStyle(
+                                        textDecoration = TextDecoration.LineThrough,
+                                        color = Color.Gray
+                                    ),
+                                    linkStyle = SpanStyle(
+                                        color = if (isDark) Color(0xFF90CAF9) else Color(0xFF1976D2),
+                                        textDecoration = TextDecoration.Underline
+                                    ),
+                                    mentionStyle = SpanStyle(
+                                        color = if (isDark) Color(0xFF90CAF9) else Color(0xFF1976D2),
+                                        background = if (isDark) Color(0xFF1E88E5).copy(alpha = 0.2f) else Color(0xFFBBDEFB).copy(alpha = 0.5f),
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    highlightStyle = SpanStyle(
+                                        background = if (isDark) Color(0xFFFBC02D).copy(alpha = 0.5f) else Color(0xFFFFEB3B).copy(alpha = 0.4f)
+                                    ),
+                                    customColorStyleResolver = { colorCode ->
+                                        TextColorStyleHelper.getSpanStyle(colorCode)
+                                    },
+                                    blockquoteStyle = BlockquoteStyle(startMargin = 9.dp, startPadding = 5.dp)
+                                ),
+                                cursorBrush = effectiveCursorBrush,
+                                onStateChange = onMarkdownChange,
+                                decorator = { innerTextField ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = minHeight)
+                                    ) {
+                                        if (state.text.isEmpty() && enabled) {
+                                            Text(
+                                                text = state.hint ?: hintText,
+                                                modifier = Modifier.padding(horizontal = 8.dp),
+                                                color = Color.Gray,
+                                                fontSize = fontSize,
+                                                lineHeight = lineHeight,
+                                                fontFamily = fontFamily
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                }
+                            )
+                        }
+
+                        if (state.isLoading) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
+                                    .pointerInput(Unit) {
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Text(
+                                    text = "Loading..",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = fontSize,
+                                    fontFamily = fontFamily,
+                                    modifier = Modifier.padding(top = 48.dp)
+                                )
+                            }
+                        }
+
+                        PlatformVerticalScrollbar(
+                            scrollState = effectiveScrollState,
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .padding(vertical = 4.dp, horizontal = 2.dp)
                         )
                     }
                 }
-
-                PlatformVerticalScrollbar(
-                    scrollState = effectiveScrollState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .padding(vertical = 4.dp, horizontal = 2.dp)
-                )
             }
         }
     }

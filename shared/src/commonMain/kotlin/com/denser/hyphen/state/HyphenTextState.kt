@@ -1341,20 +1341,30 @@ class HyphenTextState(
 
         val formattedAlt = MarkdownConstants.formatImageAltAndDimensions(alt, width, height)
         val displayText = formattedAlt.ifEmpty { " " }
+        val fullText = text
         val (selStart, selEnd) = resolvedSelection()
+        val insertPos = minOf(selStart, selEnd).coerceIn(0, fullText.length)
+        val replaceEnd = maxOf(selStart, selEnd).coerceIn(insertPos, fullText.length)
 
-        val lengthDiff = displayText.length - (selEnd - selStart)
+        val leadingNewlines = if (insertPos > 0 && fullText[insertPos - 1] != '\n') "\n" else ""
+        val trailingNewlines = if (replaceEnd >= fullText.length || fullText[replaceEnd] != '\n') "\n" else ""
+        val fullInsertedText = "$leadingNewlines$displayText$trailingNewlines"
+
+        val imageStart = insertPos + leadingNewlines.length
+        val imageEnd = imageStart + displayText.length
+        val lengthDiff = fullInsertedText.length - (replaceEnd - insertPos)
+
         val newSpan = MarkupStyleRange(
             style = MarkupStyle.Image(url = url, alt = alt, width = width, height = height),
-            start = selStart,
-            end = selStart + displayText.length
+            start = imageStart,
+            end = imageEnd
         )
-        val shiftedSpans = SpanManager.shiftSpans(_spans, selStart, lengthDiff)
+        val shiftedSpans = SpanManager.shiftSpans(_spans, insertPos, lengthDiff)
 
         Snapshot.withMutableSnapshot {
             textFieldState.edit {
-                replace(selStart, selEnd, displayText)
-                selection = TextRange(selStart + displayText.length)
+                replace(insertPos, replaceEnd, fullInsertedText)
+                selection = TextRange((imageEnd + trailingNewlines.length).coerceIn(0, length))
             }
             updateSpansWithRefreshedBlocks(shiftedSpans + newSpan)
         }

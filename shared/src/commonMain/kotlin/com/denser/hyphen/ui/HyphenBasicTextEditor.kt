@@ -40,6 +40,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.denser.hyphen.model.MarkupStyle
@@ -243,7 +244,7 @@ fun HyphenBasicTextEditor(
             }
             val result = textMeasurer.measure(
                 text = sample,
-                style = textStyle
+                style = textStyle.copy(lineHeight = TextUnit.Unspecified)
             )
             val lineHeightPx = (result.getLineBottom(1) - result.getLineTop(1)).coerceAtLeast(1f)
             val lineHeightDp = with(density) { lineHeightPx.toDp().value }.coerceAtLeast(1f)

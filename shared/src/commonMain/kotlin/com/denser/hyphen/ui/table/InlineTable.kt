@@ -29,6 +29,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import com.denser.hyphen.markdown.MarkdownProcessor
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
@@ -116,8 +118,19 @@ internal fun InlineTable(
             val colCount = maxOf(tableData.headers.size, tableData.rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
             val textMeasurer = rememberTextMeasurer()
             val density = LocalDensity.current
-            val headerStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
-            val bodyStyle = MaterialTheme.typography.bodySmall
+            val resolvedFontSize = if (styleConfig.tableFontSize.isSpecified) styleConfig.tableFontSize else 12.sp
+            val resolvedLineHeight = (resolvedFontSize.value * (16f / 12f)).sp
+            val baseTableTextStyle = MaterialTheme.typography.bodySmall.copy(
+                fontSize = resolvedFontSize,
+                lineHeight = resolvedLineHeight
+            )
+            val headerStyle = baseTableTextStyle.copy(
+                fontWeight = FontWeight.Bold,
+                color = headerTextColor
+            )
+            val bodyStyle = baseTableTextStyle.copy(
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
             val minCellWidth = 60.dp
             val maxCellWidth = maxOf(280.dp, maxWidth * 0.75f)
@@ -137,7 +150,7 @@ internal fun InlineTable(
                 }
             }
 
-            val colWidths = remember(formattedHeaders, formattedRows, maxWidth, density, textMeasurer) {
+            val colWidths = remember(formattedHeaders, formattedRows, maxWidth, density, textMeasurer, headerStyle, bodyStyle) {
                 (0 until colCount).map { colIdx ->
                     val headerText = formattedHeaders[colIdx]
                     val headerWidthPx = if (headerText.isNotEmpty()) {
@@ -209,10 +222,7 @@ internal fun InlineTable(
                             ) {
                                 Text(
                                     text = headerText,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = headerTextColor
-                                    )
+                                    style = headerStyle
                                 )
                             }
                         }
@@ -238,9 +248,7 @@ internal fun InlineTable(
                                 ) {
                                     Text(
                                         text = cellText,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
+                                        style = bodyStyle
                                     )
                                 }
                             }

@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +26,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.insert
@@ -40,6 +46,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
@@ -48,26 +55,42 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.state.HyphenTextState
+import kotlin.math.roundToInt
+import kotlinx.coroutines.channels.Channel
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import writer.shared.generated.resources.*
@@ -91,6 +114,11 @@ private fun Modifier.mouseWheelHorizontalScroll(scrollState: ScrollState): Modif
     }
 }
 
+object HyphenToolbarDefaults {
+    val scrollState = ScrollState(0)
+    val accessoryScrollState = ScrollState(0)
+}
+
 @Composable
 fun HyphenAccessoryBar(
     state: HyphenTextState,
@@ -98,7 +126,7 @@ fun HyphenAccessoryBar(
     isRawMode: Boolean = false,
     rawTextFieldState: TextFieldState? = null,
     onToggleRawMode: () -> Unit = {},
-    scrollState: ScrollState = rememberScrollState()
+    scrollState: ScrollState = HyphenToolbarDefaults.accessoryScrollState
 ) {
     AnimatedVisibility(
         visible = state.isFocused,
@@ -130,9 +158,8 @@ fun HyphenToolbar(
     isRawMode: Boolean = false,
     rawTextFieldState: TextFieldState? = null,
     onToggleRawMode: () -> Unit = {},
-    scrollState: ScrollState = rememberScrollState()
+    scrollState: ScrollState = HyphenToolbarDefaults.scrollState
 ) {
-    val keyboardController = LocalSoftwareKeyboardController.current
     val isDark = isSystemInDarkTheme()
     val colorScheme = if (isDark) {
         darkColorScheme(
@@ -203,200 +230,11 @@ fun HyphenToolbar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Text Styles
-                    ToolbarToggleButton(
-                        iconRes = Res.drawable.fmt_bold,
-                        contentDescription = "Bold",
-                        isActive = !isRawMode && state.hasStyle(MarkupStyle.Bold),
-                        onClick = {
-                            if (isRawMode && rawTextFieldState != null) {
-                                rawTextFieldState.edit { insertRawMarkdown(this, "**", "**") }
-                            } else {
-                                state.toggleStyle(MarkupStyle.Bold)
-                            }
-                        }
+                    HyphenTextStyleButtons(
+                        state = state,
+                        isRawMode = isRawMode,
+                        rawTextFieldState = rawTextFieldState
                     )
-                    ToolbarToggleButton(
-                        iconRes = Res.drawable.fmt_italic,
-                        contentDescription = "Italic",
-                        isActive = !isRawMode && state.hasStyle(MarkupStyle.Italic),
-                        onClick = {
-                            if (isRawMode && rawTextFieldState != null) {
-                                rawTextFieldState.edit { insertRawMarkdown(this, "*", "*") }
-                            } else {
-                                state.toggleStyle(MarkupStyle.Italic)
-                            }
-                        }
-                    )
-                    ToolbarToggleButton(
-                        iconRes = Res.drawable.fmt_under,
-                        contentDescription = "Underline",
-                        isActive = !isRawMode && state.hasStyle(MarkupStyle.Underline),
-                        onClick = {
-                            if (isRawMode && rawTextFieldState != null) {
-                                rawTextFieldState.edit { insertRawMarkdown(this, "__", "__") }
-                            } else {
-                                state.toggleStyle(MarkupStyle.Underline)
-                            }
-                        }
-                    )
-                    ToolbarToggleButton(
-                        iconRes = Res.drawable.fmt_strike,
-                        contentDescription = "Strikethrough",
-                        isActive = !isRawMode && state.hasStyle(MarkupStyle.Strikethrough),
-                        onClick = {
-                            if (isRawMode && rawTextFieldState != null) {
-                                rawTextFieldState.edit { insertRawMarkdown(this, "~~", "~~") }
-                            } else {
-                                state.toggleStyle(MarkupStyle.Strikethrough)
-                            }
-                        }
-                    )
-                    ToolbarToggleButton(
-                        iconRes = Res.drawable.fmt_highlight,
-                        contentDescription = "Highlight",
-                        isActive = !isRawMode && state.hasStyle(MarkupStyle.Highlight),
-                        onClick = {
-                            if (isRawMode && rawTextFieldState != null) {
-                                rawTextFieldState.edit { insertRawMarkdown(this, "==", "==") }
-                            } else {
-                                state.toggleStyle(MarkupStyle.Highlight)
-                            }
-                        }
-                    )
-                    ToolbarToggleButton(
-                        iconRes = Res.drawable.fmt_code,
-                        contentDescription = "Inline Code",
-                        isActive = !isRawMode && state.hasStyle(MarkupStyle.InlineCode),
-                        onClick = {
-                            if (isRawMode && rawTextFieldState != null) {
-                                rawTextFieldState.edit { insertRawMarkdown(this, "`", "`") }
-                            } else {
-                                state.toggleStyle(MarkupStyle.InlineCode)
-                            }
-                        }
-                    )
-
-                    // Custom Text Style Dropdown
-                    var showStyleMenu by remember { mutableStateOf(false) }
-
-                    Box {
-                        ToolbarTooltip(tooltipText = "Text Style") {
-                            IconButton(
-                                onClick = { showStyleMenu = true },
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .focusProperties { canFocus = false },
-                                colors = IconButtonDefaults.iconButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            ) {
-                                Icon(
-                                    painter = painterResource(Res.drawable.fmt_style),
-                                    contentDescription = "Text Style",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        DropdownMenu(
-                            expanded = showStyleMenu,
-                            onDismissRequest = {
-                                showStyleMenu = false
-                                keyboardController?.show()
-                            },
-                            properties = PopupProperties(focusable = false)
-                        ) {
-                            // Reset Style Item
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(14.dp)
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                                    shape = CircleShape
-                                                )
-                                        )
-                                        Text(
-                                            text = "Reset Style",
-                                            fontSize = 14.sp,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                },
-                                onClick = {
-                                    showStyleMenu = false
-                                    keyboardController?.show()
-                                    if (isRawMode && rawTextFieldState != null) {
-                                        rawTextFieldState.edit { clearRawStyles(this) }
-                                    } else {
-                                        state.clearAllStyles()
-                                    }
-                                }
-                            )
-
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 4.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
-
-                            val styles = remember { TextColorStyleHelper.getMenuStyles() }
-                            styles.forEach { styleItem ->
-                                val spanStyle = remember(styleItem.colorCode) {
-                                    TextColorStyleHelper.getSpanStyle(styleItem.colorCode)
-                                }
-                                val sampleText = remember(styleItem, spanStyle) {
-                                    buildAnnotatedString {
-                                        if (spanStyle != null) {
-                                            withStyle(spanStyle) {
-                                                append(styleItem.menuText)
-                                            }
-                                        } else {
-                                            append(styleItem.menuText)
-                                        }
-                                        append(" (${styleItem.colorCode})")
-                                    }
-                                }
-                                DropdownMenuItem(
-                                    text = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(14.dp)
-                                                    .background(
-                                                        color = Color(styleItem.textColor),
-                                                        shape = CircleShape
-                                                    )
-                                            )
-                                            Text(
-                                                text = sampleText,
-                                                fontSize = 14.sp
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        showStyleMenu = false
-                                        keyboardController?.show()
-                                        if (isRawMode && rawTextFieldState != null) {
-                                            rawTextFieldState.edit {
-                                                insertRawMarkdown(this, "--${styleItem.colorCode}", "--")
-                                            }
-                                        } else {
-                                            state.toggleStyle(MarkupStyle.CustomColor(styleItem.colorCode))
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                    }
 
                     VerticalDivider(
                         modifier = Modifier
@@ -697,6 +535,458 @@ fun HyphenToolbar(
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HyphenTextStyleButtons(
+    state: HyphenTextState,
+    isRawMode: Boolean,
+    rawTextFieldState: TextFieldState?
+) {
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    ToolbarToggleButton(
+        iconRes = Res.drawable.fmt_bold,
+        contentDescription = "Bold",
+        isActive = !isRawMode && state.hasStyle(MarkupStyle.Bold),
+        onClick = {
+            if (isRawMode && rawTextFieldState != null) {
+                rawTextFieldState.edit { insertRawMarkdown(this, "**", "**") }
+            } else {
+                state.toggleStyle(MarkupStyle.Bold)
+            }
+        }
+    )
+    ToolbarToggleButton(
+        iconRes = Res.drawable.fmt_italic,
+        contentDescription = "Italic",
+        isActive = !isRawMode && state.hasStyle(MarkupStyle.Italic),
+        onClick = {
+            if (isRawMode && rawTextFieldState != null) {
+                rawTextFieldState.edit { insertRawMarkdown(this, "*", "*") }
+            } else {
+                state.toggleStyle(MarkupStyle.Italic)
+            }
+        }
+    )
+    ToolbarToggleButton(
+        iconRes = Res.drawable.fmt_under,
+        contentDescription = "Underline",
+        isActive = !isRawMode && state.hasStyle(MarkupStyle.Underline),
+        onClick = {
+            if (isRawMode && rawTextFieldState != null) {
+                rawTextFieldState.edit { insertRawMarkdown(this, "__", "__") }
+            } else {
+                state.toggleStyle(MarkupStyle.Underline)
+            }
+        }
+    )
+    ToolbarToggleButton(
+        iconRes = Res.drawable.fmt_strike,
+        contentDescription = "Strikethrough",
+        isActive = !isRawMode && state.hasStyle(MarkupStyle.Strikethrough),
+        onClick = {
+            if (isRawMode && rawTextFieldState != null) {
+                rawTextFieldState.edit { insertRawMarkdown(this, "~~", "~~") }
+            } else {
+                state.toggleStyle(MarkupStyle.Strikethrough)
+            }
+        }
+    )
+    ToolbarToggleButton(
+        iconRes = Res.drawable.fmt_highlight,
+        contentDescription = "Highlight",
+        isActive = !isRawMode && state.hasStyle(MarkupStyle.Highlight),
+        onClick = {
+            if (isRawMode && rawTextFieldState != null) {
+                rawTextFieldState.edit { insertRawMarkdown(this, "==", "==") }
+            } else {
+                state.toggleStyle(MarkupStyle.Highlight)
+            }
+        }
+    )
+    ToolbarToggleButton(
+        iconRes = Res.drawable.fmt_code,
+        contentDescription = "Inline Code",
+        isActive = !isRawMode && state.hasStyle(MarkupStyle.InlineCode),
+        onClick = {
+            if (isRawMode && rawTextFieldState != null) {
+                rawTextFieldState.edit { insertRawMarkdown(this, "`", "`") }
+            } else {
+                state.toggleStyle(MarkupStyle.InlineCode)
+            }
+        }
+    )
+
+    // Custom Text Style Dropdown
+    var showStyleMenu by remember { mutableStateOf(false) }
+
+    Box {
+        ToolbarTooltip(tooltipText = "Text Style") {
+            IconButton(
+                onClick = { showStyleMenu = true },
+                modifier = Modifier
+                    .size(36.dp)
+                    .focusProperties { canFocus = false },
+                colors = IconButtonDefaults.iconButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.fmt_style),
+                    contentDescription = "Text Style",
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = showStyleMenu,
+            onDismissRequest = {
+                showStyleMenu = false
+                keyboardController?.show()
+            },
+            properties = PopupProperties(focusable = false)
+        ) {
+            // Reset Style Item
+            DropdownMenuItem(
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .border(
+                                    width = 1.dp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    shape = CircleShape
+                                )
+                        )
+                        Text(
+                            text = "Reset Style",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                },
+                onClick = {
+                    showStyleMenu = false
+                    keyboardController?.show()
+                    if (isRawMode && rawTextFieldState != null) {
+                        rawTextFieldState.edit { clearRawStyles(this) }
+                    } else {
+                        state.clearAllStyles()
+                    }
+                }
+            )
+
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 4.dp),
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+
+            val styles = remember { TextColorStyleHelper.getMenuStyles() }
+            styles.forEach { styleItem ->
+                val spanStyle = remember(styleItem.colorCode) {
+                    TextColorStyleHelper.getSpanStyle(styleItem.colorCode)
+                }
+                val sampleText = remember(styleItem, spanStyle) {
+                    buildAnnotatedString {
+                        if (spanStyle != null) {
+                            withStyle(spanStyle) {
+                                append(styleItem.menuText)
+                            }
+                        } else {
+                            append(styleItem.menuText)
+                        }
+                        append(" (${styleItem.colorCode})")
+                    }
+                }
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .background(
+                                        color = Color(styleItem.textColor),
+                                        shape = CircleShape
+                                    )
+                            )
+                            Text(
+                                text = sampleText,
+                                fontSize = 14.sp
+                            )
+                        }
+                    },
+                    onClick = {
+                        showStyleMenu = false
+                        keyboardController?.show()
+                        if (isRawMode && rawTextFieldState != null) {
+                            rawTextFieldState.edit {
+                                insertRawMarkdown(this, "--${styleItem.colorCode}", "--")
+                            }
+                        } else {
+                            state.toggleStyle(MarkupStyle.CustomColor(styleItem.colorCode))
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+private class HyphenTextContextMenuProvider : TextContextMenuProvider {
+    private val mutatorMutex = MutatorMutex()
+    var session: SessionImpl? by mutableStateOf(null)
+        private set
+
+    override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+        val localSession = SessionImpl(dataProvider)
+        mutatorMutex.mutate {
+            try {
+                session = localSession
+                localSession.awaitClose()
+            } finally {
+                session = null
+            }
+        }
+    }
+
+    fun cancel() {
+        session?.close()
+    }
+
+    class SessionImpl(val dataProvider: TextContextMenuDataProvider) : TextContextMenuSession {
+        private val channel = Channel<Unit>(Channel.CONFLATED)
+
+        override fun close() {
+            channel.trySend(Unit)
+        }
+
+        suspend fun awaitClose() {
+            channel.receive()
+        }
+    }
+}
+
+@Composable
+fun ProvideHyphenSelectionToolbar(
+    state: HyphenTextState,
+    isRawMode: Boolean = false,
+    rawTextFieldState: TextFieldState? = null,
+    content: @Composable () -> Unit
+) {
+    var layoutCoordinates: LayoutCoordinates? by remember {
+        mutableStateOf(null, neverEqualPolicy())
+    }
+    val provider = remember { HyphenTextContextMenuProvider() }
+    DisposableEffect(provider) {
+        onDispose { provider.cancel() }
+    }
+
+    CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides provider) {
+        Box(
+            propagateMinConstraints = true,
+            modifier = Modifier.onGloballyPositioned { layoutCoordinates = it }
+        ) {
+            content()
+
+            val activeSession = provider.session
+            val coords = layoutCoordinates
+            if (activeSession != null && coords != null && coords.isAttached) {
+                HyphenFloatingSelectionMenu(
+                    session = activeSession,
+                    dataProvider = activeSession.dataProvider,
+                    anchorLayoutCoordinates = { coords },
+                    state = state,
+                    isRawMode = isRawMode,
+                    rawTextFieldState = rawTextFieldState
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HyphenFloatingSelectionMenu(
+    session: TextContextMenuSession,
+    dataProvider: TextContextMenuDataProvider,
+    anchorLayoutCoordinates: () -> LayoutCoordinates,
+    state: HyphenTextState,
+    isRawMode: Boolean,
+    rawTextFieldState: TextFieldState?
+) {
+    val density = LocalDensity.current
+    val data by remember(dataProvider) { derivedStateOf { dataProvider.data() } }
+    val bounds by remember(dataProvider, anchorLayoutCoordinates) {
+        derivedStateOf {
+            val c = anchorLayoutCoordinates()
+            if (c.isAttached) dataProvider.contentBounds(c) else Rect.Zero
+        }
+    }
+
+    val currentSelection = if (isRawMode && rawTextFieldState != null) {
+        rawTextFieldState.selection
+    } else {
+        state.selection
+    }
+    val hasSelection = !currentSelection.collapsed
+
+    val allMenuItems = remember(data) {
+        extractPlatformContextMenuItems(data)
+    }
+    val moreMenuItems = remember(allMenuItems) {
+        allMenuItems.filter {
+            it.key == TextContextMenuKeys.CutKey ||
+                it.key == TextContextMenuKeys.CopyKey ||
+                it.key == TextContextMenuKeys.SelectAllKey
+        }
+    }
+
+    if (!hasSelection && allMenuItems.isEmpty()) return
+
+    var showMoreMenu by remember(session) { mutableStateOf(false) }
+
+    val marginPx = with(density) { 8.dp.roundToPx() }
+    val verticalGapPx = with(density) { 8.dp.roundToPx() }
+    val handleClearancePx = with(density) { 28.dp.roundToPx() }
+
+    val positionProvider = remember(bounds, marginPx, verticalGapPx, handleClearancePx) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val selLeft = anchorBounds.left + bounds.left.roundToInt()
+                val selRight = anchorBounds.left + bounds.right.roundToInt()
+                val selTop = anchorBounds.top + bounds.top.roundToInt()
+                val selBottom = anchorBounds.top + bounds.bottom.roundToInt()
+
+                val centerX = (selLeft + selRight) / 2
+                val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
+                val x = (centerX - popupContentSize.width / 2).coerceIn(marginPx, maxX)
+
+                val aboveY = selTop - popupContentSize.height - verticalGapPx
+                val belowY = selBottom + handleClearancePx
+                val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
+
+                // 에디터 상단(HyphenToolbar 영역)을 침범하지 않으면 선택 영역 위에, 침범하면 선택 영역 아래에 표시
+                val y = if (aboveY >= anchorBounds.top) {
+                    aboveY
+                } else {
+                    belowY.coerceIn(marginPx, maxY)
+                }
+
+                return IntOffset(x, y)
+            }
+        }
+    }
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        properties = PopupProperties(focusable = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 6.dp,
+            modifier = Modifier.border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(10.dp)
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (hasSelection) {
+                    HyphenTextStyleButtons(
+                        state = state,
+                        isRawMode = isRawMode,
+                        rawTextFieldState = rawTextFieldState
+                    )
+
+                    if (moreMenuItems.isNotEmpty()) {
+                        VerticalDivider(
+                            modifier = Modifier
+                                .height(20.dp)
+                                .padding(horizontal = 2.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+
+                        Box {
+                            ToolbarTooltip(tooltipText = "More") {
+                                IconButton(
+                                    onClick = { showMoreMenu = true },
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .focusProperties { canFocus = false },
+                                    colors = IconButtonDefaults.iconButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                ) {
+                                    Icon(
+                                        painter = painterResource(Res.drawable.fmt_more_vert),
+                                        contentDescription = "More",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                                properties = PopupProperties(focusable = false)
+                            ) {
+                                moreMenuItems.forEach { item ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = item.label,
+                                                fontSize = 14.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            item.onClick(session)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    allMenuItems.forEach { item ->
+                        TextButton(
+                            onClick = { item.onClick(session) },
+                            modifier = Modifier
+                                .height(36.dp)
+                                .focusProperties { canFocus = false }
+                        ) {
+                            Text(
+                                text = item.label,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
             }
         }
     }

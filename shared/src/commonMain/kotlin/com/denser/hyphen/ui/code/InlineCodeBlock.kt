@@ -30,16 +30,19 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.LocalHyphenReadOnly
+import com.denser.hyphen.ui.style.HyphenStyleConfig
 
 @Composable
 internal fun InlineCodeBlock(
     span: MarkupStyleRange,
     state: HyphenTextState,
+    styleConfig: HyphenStyleConfig = HyphenStyleConfig(),
     modifier: Modifier = Modifier,
 ) {
     val isReadOnly = LocalHyphenReadOnly.current
@@ -58,11 +61,12 @@ internal fun InlineCodeBlock(
         }
     }
 
-    val codeTextStyle = remember {
+    val resolvedFontSize = if (styleConfig.codeBlockFontSize.isSpecified) styleConfig.codeBlockFontSize else 11.sp
+    val codeTextStyle = remember(resolvedFontSize) {
         TextStyle(
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            lineHeight = 17.sp,
+            fontSize = resolvedFontSize,
+            lineHeight = (resolvedFontSize.value * (17f / 11f)).sp,
             fontWeight = FontWeight.Normal
         )
     }

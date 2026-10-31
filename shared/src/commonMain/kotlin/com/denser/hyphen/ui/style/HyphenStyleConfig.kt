@@ -9,6 +9,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -135,6 +136,8 @@ data class HyphenStyleConfig(
         fontFamily = FontFamily.Monospace,
         background = Color.Gray.copy(alpha = 0.08f),
     ),
+    val codeBlockFontSize: TextUnit = 11.sp,
+    val tableFontSize: TextUnit = 12.sp,
     val footnoteRefStyle: SpanStyle? = null,
     val footnoteContentStyle: SpanStyle? = null,
     val footnoteBacklinkStyle: SpanStyle? = null,

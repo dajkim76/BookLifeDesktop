@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
@@ -56,11 +57,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.isUnspecified
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.denser.hyphen.markdown.FootnoteParser
@@ -187,6 +193,7 @@ fun HyphenViewer(
                 linkConfig = linkConfig,
                 onLinkClick = onLinkClick,
                 uriHandler = uriHandler,
+                baseTextStyle = textStyle,
                 footnoteLabels = footnoteLabels,
                 onFootnoteClick = { id -> footnoteScrollState.scrollToDef(id) },
                 onFootnoteRefPositions = { offsets -> footnoteOffsets = offsets }
@@ -385,7 +392,8 @@ fun HyphenViewer(
 
                 is ViewerSegment.CodeBlockSegment -> {
                     ViewerCodeBlock(
-                        style = segment.style
+                        style = segment.style,
+                        styleConfig = styleConfig
                     )
                 }
 
@@ -454,6 +462,7 @@ private fun ViewerText(
             linkConfig = linkConfig,
             onLinkClick = onLinkClick,
             uriHandler = uriHandler,
+            baseTextStyle = textStyle,
             footnoteLabels = footnoteLabels,
             onFootnoteClick = { id -> footnoteScrollState?.scrollToDef(id) },
             onFootnoteRefPositions = { offsets -> footnoteOffsets = offsets }
@@ -540,6 +549,7 @@ private fun ViewerBlockquote(
                         linkConfig = linkConfig,
                         onLinkClick = onLinkClick,
                         uriHandler = uriHandler,
+                        baseTextStyle = textStyle,
                         footnoteLabels = footnoteLabels,
                         onFootnoteClick = { id -> footnoteScrollState?.scrollToDef(id) },
                         onFootnoteRefPositions = { offsets -> itemFootnoteOffsets = offsets }
@@ -917,6 +927,7 @@ internal fun buildViewerAnnotatedString(
     linkConfig: HyphenLinkConfig,
     onLinkClick: ((url: String) -> Unit)?,
     uriHandler: androidx.compose.ui.platform.UriHandler,
+    baseTextStyle: TextStyle = TextStyle.Default,
     footnoteLabels: Map<String, String> = emptyMap(),
     onFootnoteClick: ((id: String) -> Unit)? = null,
     onFootnoteRefPositions: ((Map<String, Int>) -> Unit)? = null,
@@ -924,8 +935,41 @@ internal fun buildViewerAnnotatedString(
     if (text.isEmpty()) return AnnotatedString("")
     val textLength = text.length
 
+    val hasCustomLineHeight = !baseTextStyle.lineHeight.isUnspecified
+    val headingSpans = if (hasCustomLineHeight) {
+        spans.filter {
+            it.style is MarkupStyle.H1 ||
+                it.style is MarkupStyle.H2 ||
+                it.style is MarkupStyle.H3 ||
+                it.style is MarkupStyle.H4 ||
+                it.style is MarkupStyle.H5 ||
+                it.style is MarkupStyle.H6
+        }
+    } else emptyList()
+
     // 1. Collect line-marker replacements for BulletList, OrderedList, Checkboxes, and Footnote references
     val replacements = mutableListOf<ViewerMarkerReplacement>()
+
+    if (headingSpans.isNotEmpty()) {
+        val newlinesToHide = mutableSetOf<Int>()
+        headingSpans.forEach { hSpan ->
+            val hStart = hSpan.start.coerceIn(0, textLength)
+            val hEnd = hSpan.end.coerceIn(hStart, textLength)
+            val lineStart = text.lastIndexOf('\n', (hStart - 1).coerceAtLeast(0)).let {
+                if (it == -1 || hStart == 0) 0 else it + 1
+            }
+            if (lineStart > 0 && text[lineStart - 1] == '\n') {
+                newlinesToHide.add(lineStart - 1)
+            }
+            val nl = text.indexOf('\n', hEnd)
+            if (nl != -1) {
+                newlinesToHide.add(nl)
+            }
+        }
+        newlinesToHide.forEach { nlIdx ->
+            replacements.add(ViewerMarkerReplacement(nlIdx, nlIdx + 1, "\u200B"))
+        }
+    }
 
     val footnoteRefs = mutableListOf<Triple<String, Int, Int>>() // id, origStart, origEnd
     FootnoteParser.FOOTNOTE_TOKEN_REGEX.findAll(text).forEach { match ->
@@ -1246,6 +1290,74 @@ internal fun buildViewerAnnotatedString(
                 }
             }
         }
+
+        if (headingSpans.isNotEmpty()) {
+            val baseFontSizeSp = when (baseTextStyle.fontSize.type) {
+                TextUnitType.Sp -> baseTextStyle.fontSize.value
+                else -> 16f
+            }
+            val lineHeightMultiplier = when (baseTextStyle.lineHeight.type) {
+                TextUnitType.Em -> baseTextStyle.lineHeight.value
+                TextUnitType.Sp -> if (baseFontSizeSp > 0f) baseTextStyle.lineHeight.value / baseFontSizeSp else 1.3f
+                else -> 1.3f
+            }
+            val baseLhStyle = baseTextStyle.lineHeightStyle
+            var lastVisualEnd = 0
+
+            headingSpans.sortedBy { it.start }.forEach { hSpan ->
+                val hFontSize = when (hSpan.style) {
+                    is MarkupStyle.H1 -> styleConfig.h1Style.fontSize
+                    is MarkupStyle.H2 -> styleConfig.h2Style.fontSize
+                    is MarkupStyle.H3 -> styleConfig.h3Style.fontSize
+                    is MarkupStyle.H4 -> styleConfig.h4Style.fontSize
+                    is MarkupStyle.H5 -> styleConfig.h5Style.fontSize
+                    is MarkupStyle.H6 -> styleConfig.h6Style.fontSize
+                    else -> TextUnit.Unspecified
+                }
+                val hSp = when (hFontSize.type) {
+                    TextUnitType.Sp -> hFontSize.value
+                    TextUnitType.Em -> baseFontSizeSp * hFontSize.value
+                    else -> baseFontSizeSp
+                }
+                val hStart = hSpan.start.coerceIn(0, textLength)
+                val hEnd = hSpan.end.coerceIn(hStart, textLength)
+                val lineStart = text.lastIndexOf('\n', (hStart - 1).coerceAtLeast(0)).let {
+                    if (it == -1 || hStart == 0) 0 else it + 1
+                }
+                val nl = text.indexOf('\n', hEnd)
+                val visualStart = mapOffset(lineStart).coerceIn(lastVisualEnd, visualText.length)
+                val rawVisualEnd = if (nl == -1) {
+                    visualText.length
+                } else {
+                    (mapOffset(nl) + 1).coerceIn(visualStart, visualText.length)
+                }
+                val endsWithFinalNewline = nl != -1 && rawVisualEnd == visualText.length
+                val visualEnd = if (endsWithFinalNewline) {
+                    mapOffset(nl).coerceIn(visualStart, visualText.length)
+                } else {
+                    rawVisualEnd
+                }
+                if (visualStart < visualEnd) {
+                    val targetLineHeightSp = maxOf(
+                        hSp * lineHeightMultiplier,
+                        hSp * 1.2f
+                    ).sp
+                    addStyle(
+                        ParagraphStyle(
+                            lineHeight = targetLineHeightSp,
+                            lineHeightStyle = LineHeightStyle(
+                                alignment = baseLhStyle?.alignment ?: LineHeightStyle.Alignment.Proportional,
+                                trim = baseLhStyle?.trim ?: LineHeightStyle.Trim.None,
+                                mode = LineHeightStyle.Mode.Minimum
+                            )
+                        ),
+                        visualStart,
+                        visualEnd
+                    )
+                    lastVisualEnd = visualEnd
+                }
+            }
+        }
     }
 }
 
@@ -1445,8 +1557,19 @@ private fun ViewerTable(
         val colCount = maxOf(tableData.headers.size, tableData.rows.maxOfOrNull { it.size } ?: 1).coerceAtLeast(1)
         val textMeasurer = rememberTextMeasurer()
         val density = LocalDensity.current
-        val headerStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
-        val bodyStyle = MaterialTheme.typography.bodySmall
+        val resolvedFontSize = if (styleConfig.tableFontSize.isSpecified) styleConfig.tableFontSize else 12.sp
+        val resolvedLineHeight = (resolvedFontSize.value * (16f / 12f)).sp
+        val baseTableTextStyle = MaterialTheme.typography.bodySmall.copy(
+            fontSize = resolvedFontSize,
+            lineHeight = resolvedLineHeight
+        )
+        val headerStyle = baseTableTextStyle.copy(
+            fontWeight = FontWeight.Bold,
+            color = headerTextColor
+        )
+        val bodyStyle = baseTableTextStyle.copy(
+            color = MaterialTheme.colorScheme.onSurface
+        )
 
         val minCellWidth = 60.dp
         val maxCellWidth = maxOf(280.dp, maxWidth * 0.75f)
@@ -1466,7 +1589,7 @@ private fun ViewerTable(
             }
         }
 
-        val colWidths = remember(formattedHeaders, formattedRows, maxWidth, density, textMeasurer) {
+        val colWidths = remember(formattedHeaders, formattedRows, maxWidth, density, textMeasurer, headerStyle, bodyStyle) {
             (0 until colCount).map { colIdx ->
                 val headerText = formattedHeaders[colIdx]
                 val headerWidthPx = if (headerText.isNotEmpty()) {
@@ -1527,10 +1650,7 @@ private fun ViewerTable(
                             ) {
                                 Text(
                                     text = headerText,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = headerTextColor
-                                    )
+                                    style = headerStyle
                                 )
                             }
                         }
@@ -1557,9 +1677,7 @@ private fun ViewerTable(
                             ) {
                                 Text(
                                     text = cellText,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
+                                    style = bodyStyle
                                 )
                             }
                         }
@@ -1573,6 +1691,7 @@ private fun ViewerTable(
 @Composable
 private fun ViewerCodeBlock(
     style: MarkupStyle.CodeBlock,
+    styleConfig: HyphenStyleConfig = HyphenStyleConfig(),
     modifier: Modifier = Modifier,
 ) {
     val clipboardManager = LocalClipboardManager.current
@@ -1585,11 +1704,12 @@ private fun ViewerCodeBlock(
         }
     }
 
-    val codeTextStyle = remember {
+    val resolvedFontSize = if (styleConfig.codeBlockFontSize.isSpecified) styleConfig.codeBlockFontSize else 11.sp
+    val codeTextStyle = remember(resolvedFontSize) {
         TextStyle(
             fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            lineHeight = 17.sp,
+            fontSize = resolvedFontSize,
+            lineHeight = (resolvedFontSize.value * (17f / 11f)).sp,
             fontWeight = FontWeight.Normal
         )
     }

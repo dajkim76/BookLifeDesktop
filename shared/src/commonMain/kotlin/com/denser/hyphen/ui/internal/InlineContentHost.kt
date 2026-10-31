@@ -120,6 +120,7 @@ internal fun InlineContentHost(
                         InlineCodeBlock(
                             span = span,
                             state = state,
+                            styleConfig = styleConfig,
                         )
                     }
 

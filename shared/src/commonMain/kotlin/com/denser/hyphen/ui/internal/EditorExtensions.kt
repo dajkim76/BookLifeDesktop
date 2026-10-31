@@ -513,8 +513,9 @@ private fun TextFieldBuffer.applyBlockquoteIndent(
 
     val bqStyle = styleConfig.blockquoteStyle
     val newlinesToHide = mutableListOf<Int>() // visual offsets
+    data class PendingParagraphStyle(val style: ParagraphStyle, val start: Int, val end: Int)
+    val pendingStyles = mutableListOf<PendingParagraphStyle>()
     var lastVisualEnd = 0
-    var applied = false
     var prevRunNewline = -2
 
     runs.forEach { run ->
@@ -529,28 +530,38 @@ private fun TextFieldBuffer.applyBlockquoteIndent(
         val indentDp = bqStyle.startMargin.value + bqStyle.startPadding.value +
                 last.level * bqStyle.borderWidth.value + (last.level - 1) * bqStyle.barGap.value
         val indentSp = (indentDp / fontScale).sp
-        try {
-            addStyle(ParagraphStyle(textIndent = TextIndent(firstLine = indentSp, restLine = indentSp)), visualStart, visualEnd)
-        } catch (_: Throwable) {
-            return // Not inside OutputTransformation (e.g. unit tests) or invalid range
-        }
-        applied = true
+        pendingStyles.add(
+            PendingParagraphStyle(
+                ParagraphStyle(textIndent = TextIndent(firstLine = indentSp, restLine = indentSp)),
+                visualStart,
+                visualEnd
+            )
+        )
         lastVisualEnd = visualEnd
 
         // '\n' just before this run (when it isn't already the end of the previous run)
         if (first.start > 0 && sourceText[first.start - 1] == '\n' && prevRunNewline != first.start - 1) {
             newlinesToHide.add(toVisual(first.start - 1))
         }
-        // '\n' that ends this run
-        if (last.newline != -1) newlinesToHide.add(visualEnd - 1)
+        // '\n' that ends this run (only when followed by another paragraph in the buffer)
+        if (last.newline != -1 && visualEnd < length) {
+            newlinesToHide.add(visualEnd - 1)
+        }
         prevRunNewline = last.newline
     }
 
-    if (!applied) return
+    if (pendingStyles.isEmpty()) return
     val text = asCharSequence()
     newlinesToHide.forEach { idx ->
         if (idx in 0 until length && text[idx] == '\n') {
             replace(idx, idx + 1, "\u200B")
+        }
+    }
+    pendingStyles.forEach { pending ->
+        try {
+            addStyle(pending.style, pending.start, pending.end)
+        } catch (_: Throwable) {
+            return // Not inside OutputTransformation (e.g. unit tests) or invalid range
         }
     }
 }

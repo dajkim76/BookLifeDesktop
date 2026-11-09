@@ -54,6 +54,7 @@ internal fun handleHardwareKeyEvent(
     event: KeyEvent,
     state: HyphenTextState,
     styleConfig: HyphenStyleConfig = HyphenStyleConfig(),
+    textLayoutResult: () -> TextLayoutResult? = { null },
 ): Boolean {
     val isKeyDown = event.type == KeyEventType.KeyDown
     if (!isKeyDown) return false
@@ -91,6 +92,16 @@ internal fun handleHardwareKeyEvent(
 
                 else -> false
             }
+        }
+
+        (event.key == Key.DirectionUp || event.key == Key.DirectionDown) &&
+            !isPrimaryModifier && !isShift && !isAlt -> {
+            moveCursorAcrossHiddenNewlineLine(
+                state = state,
+                styleConfig = styleConfig,
+                layout = textLayoutResult(),
+                up = event.key == Key.DirectionUp,
+            )
         }
 
         event.key == Key.Enter && !isPrimaryModifier && !isAlt -> {
@@ -682,7 +693,7 @@ private fun TextFieldBuffer.prepareBlockParagraphStyles(
                     lineHeight = (first.blockHeightDp / safeFontScale).sp,
                     lineHeightStyle = LineHeightStyle(
                         alignment = LineHeightStyle.Alignment.Proportional,
-                        trim = LineHeightStyle.Trim.Both,
+                        trim = LineHeightStyle.Trim.None,
                         mode = LineHeightStyle.Mode.Minimum
                     )
                 )
@@ -762,6 +773,43 @@ private fun TextFieldBuffer.prepareBlockParagraphStyles(
             }
         }
     }
+}
+
+/**
+ * UP/DOWN into a line whose '\n' was hidden as '\u200B' (see [prepareBlockParagraphStyles]):
+ * the default navigation resolves the zero-width glyph to the offset *after* it, which is the
+ * start of the line we came from, so the caret never leaves it. Land before the hidden newline
+ * instead. Returns false (default navigation) for every other line.
+ */
+private fun moveCursorAcrossHiddenNewlineLine(
+    state: HyphenTextState,
+    styleConfig: HyphenStyleConfig,
+    layout: TextLayoutResult?,
+    up: Boolean,
+): Boolean {
+    if (layout == null || !state.selection.collapsed) return false
+    val classified = state.getClassifiedSpans(styleConfig.indentSpaces)
+    val visualText = layout.layoutInput.text.text
+    val cursorVisual = HyphenOffsetMapper.toVisual(state.selection.start, classified)
+        .coerceIn(0, visualText.length)
+    val line = layout.getLineForOffset(cursorVisual)
+    val target = if (up) line - 1 else line + 1
+    if (target !in 0 until layout.lineCount) return false
+
+    val targetStart = layout.getLineStart(target)
+    val targetEnd = layout.getLineEnd(target)
+    if (targetEnd >= visualText.length || targetEnd <= targetStart || visualText[targetEnd - 1] != '\u200B') {
+        return false
+    }
+
+    val x = layout.getCursorRect(cursorVisual).left
+    val y = (layout.getLineTop(target) + layout.getLineBottom(target)) / 2f
+    val visualOffset = layout.getOffsetForPosition(Offset(x, y)).coerceIn(targetStart, targetEnd - 1)
+    val original = HyphenOffsetMapper.toOriginal(visualOffset, classified)
+    state.textFieldState.edit {
+        selection = TextRange(original.coerceIn(0, length))
+    }
+    return true
 }
 
 @OptIn(ExperimentalFoundationApi::class)

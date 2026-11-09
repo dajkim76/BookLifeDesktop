@@ -13,6 +13,10 @@ dependencies {
     implementation(libs.kotlinx.coroutinesSwing)
 
     implementation(libs.compose.uiToolingPreview)
+
+    testImplementation(compose.desktop.uiTestJUnit4)
+    testImplementation(libs.kotlin.test)
+    testImplementation(libs.junit)
 }
 
 compose.desktop {

@@ -276,7 +276,7 @@ fun HyphenBasicTextEditor(
             state = state.textFieldState,
             modifier = modifier
                 .focusRequester(state.focusRequester)
-                .onPreviewKeyEvent { event -> handleHardwareKeyEvent(event, state, styleConfig) }
+                .onPreviewKeyEvent { event -> handleHardwareKeyEvent(event, state, styleConfig) { textLayoutResult } }
                 .onFocusChanged { focusState ->
                     state.isFocused = focusState.isFocused
                 },

@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -367,7 +366,6 @@ fun HyphenBasicTextEditor(
             }
         }
 
-        val context = LocalContext.current
         val activeImage = state.activeImageForEditing
         if (activeImage != null) {
             val imageStyle = activeImage.style as? MarkupStyle.Image
@@ -380,7 +378,7 @@ fun HyphenBasicTextEditor(
                     imageConfig = imageConfig,
                     onDismiss = { state.activeImageForEditing = null },
                     onConfirm = { newUrl, newAlt, newWidth, newHeight ->
-                        precomputeImageHeight(context, newUrl, newWidth, newHeight, imageConfig.baseDir, state)
+                        precomputeImageHeight(newUrl, newWidth, newHeight, imageConfig.baseDir, state)
                         state.updateImage(activeImage, newUrl, newAlt, newWidth, newHeight)
                         state.activeImageForEditing = null
                     },
@@ -399,7 +397,7 @@ fun HyphenBasicTextEditor(
                 imageConfig = imageConfig,
                 onDismiss = { state.showImageInsertDialog = false },
                 onConfirm = { url, alt, width, height ->
-                    precomputeImageHeight(context, url, width, height, imageConfig.baseDir, state)
+                    precomputeImageHeight(url, width, height, imageConfig.baseDir, state)
                     state.insertImage(url, alt, width, height)
                     state.showImageInsertDialog = false
                 }

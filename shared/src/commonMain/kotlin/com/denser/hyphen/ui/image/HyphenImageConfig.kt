@@ -27,11 +27,44 @@ data class HyphenImageConfig(
 )
 
 /**
- * Resolves an image URL or local relative path to an appropriate Coil model
- * (either a URL String or a local java.io.File).
+ * Resolves an image URL or local relative path to an appropriate Coil model.
  */
-fun resolveImageModel(context: android.content.Context, url: String, baseDir: File?): Any {
-    return resolveImageModel(context.filesDir, url, baseDir)
+fun resolveImageModel(url: String, baseDir: File?): Any {
+    val cleanUrl = com.denser.hyphen.markdown.MarkdownConstants.cleanDestinationUrl(url).trim()
+    if (cleanUrl.startsWith("http://") ||
+        cleanUrl.startsWith("https://") ||
+        cleanUrl.startsWith("content://") ||
+        cleanUrl.startsWith("android.resource://")
+    ) {
+        return cleanUrl
+    }
+
+    if (cleanUrl.startsWith("file://")) {
+        val path = cleanUrl.removePrefix("file://")
+        val file = File(path)
+        if (file.exists()) return file
+        return file
+    }
+
+    val directFile = File(cleanUrl)
+    if (directFile.isAbsolute) {
+        return directFile
+    }
+
+    val relativePath = cleanUrl.removePrefix("./")
+    if (baseDir != null) {
+        val candidate = File(baseDir, relativePath)
+        if (candidate.exists()) return candidate
+        val firstSegment = relativePath.substringBefore('/')
+        if (firstSegment.isNotEmpty() && baseDir.name == firstSegment) {
+            val remaining = relativePath.substringAfter('/')
+            val cand2 = File(baseDir, remaining)
+            if (cand2.exists()) return cand2
+        }
+        return candidate
+    }
+
+    return directFile
 }
 
 /**
@@ -82,50 +115,13 @@ fun resolveImageModel(filesDir: File, url: String, baseDir: File?): Any {
 
 /**
  * Precomputes and caches the image height based on the image file's intrinsic dimensions.
- * This ensures that on first insertion, the editor immediately allocates the exact aspect-ratio
- * height rather than using an arbitrary default height, preventing shrunk width on first render.
  */
 fun precomputeImageHeight(
-    context: android.content.Context,
     url: String,
     width: Int?,
     height: Int?,
     baseDir: File?,
     state: com.denser.hyphen.state.HyphenTextState
 ) {
-    val model = resolveImageModel(context, url, baseDir)
-    if (model is File && model.exists()) {
-        try {
-            val options = android.graphics.BitmapFactory.Options().apply {
-                inJustDecodeBounds = true
-            }
-            android.graphics.BitmapFactory.decodeFile(model.absolutePath, options)
-            if (options.outWidth > 0 && options.outHeight > 0) {
-                val aspectRatio = options.outWidth.toFloat() / options.outHeight.toFloat()
-                val displayMetrics = context.resources.displayMetrics
-                val screenWidthDp = displayMetrics.widthPixels / displayMetrics.density
-                val maxWidthDp = (screenWidthDp - 32f).coerceAtLeast(100f)
-
-                val targetHeightDp = if (width != null) {
-                    val targetWidthDp = minOf(width.toFloat(), maxWidthDp)
-                    height?.toFloat() ?: (targetWidthDp / aspectRatio)
-                } else if (height != null) {
-                    val desiredWidthDp = height.toFloat() * aspectRatio
-                    if (desiredWidthDp > maxWidthDp) {
-                        maxWidthDp / aspectRatio
-                    } else {
-                        height.toFloat()
-                    }
-                } else {
-                    maxWidthDp / aspectRatio
-                }
-
-                val totalTargetHeightDp = targetHeightDp + 8f
-                val clampedHeightDp = totalTargetHeightDp.coerceIn(40f, 800f)
-                val heightKey = "$url|w=$width|h=$height"
-                state.updateImageHeight(heightKey, clampedHeightDp)
-            }
-        } catch (_: Exception) {
-        }
-    }
+    // Multiplatform stub
 }

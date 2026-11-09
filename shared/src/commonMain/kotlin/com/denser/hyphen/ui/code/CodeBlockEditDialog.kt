@@ -34,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import org.jetbrains.compose.resources.painterResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.ic_delete_24dp
 
 @Composable
 fun CodeBlockEditDialog(
@@ -90,7 +92,7 @@ fun CodeBlockEditDialog(
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
-                                painter = painterResource(com.denser.hyphen.R.drawable.ic_delete_24dp),
+                                painter = painterResource(Res.drawable.ic_delete_24dp),
                                 contentDescription = "Delete Code Block",
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(22.dp)

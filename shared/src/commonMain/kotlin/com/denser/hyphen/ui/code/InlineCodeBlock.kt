@@ -1,8 +1,5 @@
 package com.denser.hyphen.ui.code
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,7 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -53,7 +50,7 @@ internal fun InlineCodeBlock(
     val currentSpan = androidx.compose.runtime.rememberUpdatedState(span)
     val style = span.style as? MarkupStyle.CodeBlock ?: return
     val currentHeight = state.getCodeBlockHeight(style)
-    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val density = LocalDensity.current
 
     val isDark = isSystemInDarkTheme()
@@ -124,8 +121,7 @@ internal fun InlineCodeBlock(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .clickable {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                cm?.setPrimaryClip(ClipData.newPlainText("code", style.content))
+                                clipboardManager.setText(AnnotatedString(style.content))
                             }
                             .padding(horizontal = 4.dp, vertical = 1.dp)
                     )

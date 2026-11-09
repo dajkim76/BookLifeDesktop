@@ -1,8 +1,5 @@
 package com.denser.hyphen.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,10 +45,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.ParagraphStyle
@@ -1573,7 +1569,7 @@ private fun ViewerFootnoteDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text(
-                    text = stringResource(android.R.string.ok),
+                    text = "확인",
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -1589,9 +1585,8 @@ private fun ViewerImage(
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
 ) {
-    val context = LocalContext.current
     val imageModel: Any = remember(style.url, imageConfig.baseDir) {
-        com.denser.hyphen.ui.image.resolveImageModel(context, style.url, imageConfig.baseDir)
+        com.denser.hyphen.ui.image.resolveImageModel(style.url, imageConfig.baseDir)
     }
 
     val clickHandler = onImageClick ?: imageConfig.onImageClick
@@ -1814,7 +1809,7 @@ private fun ViewerCodeBlock(
     textStyle: TextStyle = TextStyle.Default,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val isDark = isSystemInDarkTheme()
     val highlightedContent = remember(style.content, style.language, isDark) {
         if (style.content.isEmpty()) {
@@ -1871,8 +1866,7 @@ private fun ViewerCodeBlock(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .clickable {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("code", style.content))
+                            clipboardManager.setText(AnnotatedString(style.content))
                         }
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 )

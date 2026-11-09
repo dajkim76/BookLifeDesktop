@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -92,6 +93,7 @@ internal fun InlineTable(
     span: MarkupStyleRange,
     state: HyphenTextState,
     styleConfig: HyphenStyleConfig = HyphenStyleConfig(),
+    textStyle: TextStyle = TextStyle.Default,
     modifier: Modifier = Modifier,
 ) {
     val isReadOnly = LocalHyphenReadOnly.current
@@ -120,9 +122,11 @@ internal fun InlineTable(
             val density = LocalDensity.current
             val resolvedFontSize = if (styleConfig.tableFontSize.isSpecified) styleConfig.tableFontSize else 12.sp
             val resolvedLineHeight = (resolvedFontSize.value * (16f / 12f)).sp
+            val resolvedFontFamily = styleConfig.tableFontFamily ?: textStyle.fontFamily
             val baseTableTextStyle = MaterialTheme.typography.bodySmall.copy(
                 fontSize = resolvedFontSize,
-                lineHeight = resolvedLineHeight
+                lineHeight = resolvedLineHeight,
+                fontFamily = resolvedFontFamily
             )
             val headerStyle = baseTableTextStyle.copy(
                 fontWeight = FontWeight.Bold,

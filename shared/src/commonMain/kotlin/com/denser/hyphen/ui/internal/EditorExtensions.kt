@@ -2,6 +2,8 @@ package com.denser.hyphen.ui.internal
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.insert
 import androidx.compose.ui.Modifier
@@ -19,12 +21,18 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -122,6 +130,10 @@ internal fun handleHardwareKeyEvent(
             when (event.key) {
                 Key.B -> {
                     state.toggleStyle(MarkupStyle.Bold); true
+                }
+
+                Key.D -> {
+                    state.deleteLine(); true
                 }
 
                 Key.I -> {
@@ -352,7 +364,12 @@ internal fun applyMarkdownStyles(
                 }
 
                 is MarkupStyle.Blockquote -> {
-                    safeAddStyle(styleConfig.blockquoteSpanStyle, visualStart, visualEnd)
+                    val bqStyle = if (styleConfig.blockquoteFontFamily != null) {
+                        styleConfig.blockquoteSpanStyle.copy(fontFamily = styleConfig.blockquoteFontFamily)
+                    } else {
+                        styleConfig.blockquoteSpanStyle
+                    }
+                    safeAddStyle(bqStyle, visualStart, visualEnd)
                 }
 
                 is MarkupStyle.BulletList -> {
@@ -630,6 +647,7 @@ private fun TextFieldBuffer.prepareBlockParagraphStyles(
     val pendingStyles = mutableListOf<PendingParagraphStyle>()
     var lastVisualEnd = 0
     var prevRunNewline = -2
+    var trailingHeadingNlVisual = -1
 
     runs.forEach { run ->
         val first = run.first()
@@ -642,8 +660,8 @@ private fun TextFieldBuffer.prepareBlockParagraphStyles(
         }
         if (visualStart >= rawVisualEnd) return@forEach
 
-        val isBlockOrHeading = first.blockHeightDp != null || first.headingFontSizeSp != null
-        val endsWithFinalBufferNewline = isBlockOrHeading && last.newline != -1 && rawVisualEnd == length
+        val isBlockElement = first.blockHeightDp != null
+        val endsWithFinalBufferNewline = isBlockElement && last.newline != -1 && rawVisualEnd == length
         val visualEnd = if (endsWithFinalBufferNewline) {
             toVisual(last.newline).coerceIn(visualStart, length)
         } else {
@@ -702,6 +720,11 @@ private fun TextFieldBuffer.prepareBlockParagraphStyles(
             if (endsWithFinalBufferNewline) {
                 val nlVisual = toVisual(last.newline)
                 newlinesToHide.add(nlVisual)
+            } else if (first.headingFontSizeSp != null && rawVisualEnd == length) {
+                // Heading ending the buffer with '\n': hide it and append a body-styled
+                // trailing line so the heading keeps its own line height (no jump on typing)
+                // while the empty last line keeps a body-sized cursor.
+                trailingHeadingNlVisual = toVisual(last.newline)
             } else if (visualEnd < length) {
                 val nlVisual = visualEnd - 1
                 newlinesToHide.add(nlVisual)
@@ -719,6 +742,9 @@ private fun TextFieldBuffer.prepareBlockParagraphStyles(
         if (idx in 0 until length && text[idx] == '\n') {
             replace(idx, idx + 1, "\u200B")
         }
+    }
+    if (trailingHeadingNlVisual == length - 1 && text[trailingHeadingNlVisual] == '\n') {
+        replace(trailingHeadingNlVisual, trailingHeadingNlVisual + 1, "\u200B\u200B")
     }
 
     return {
@@ -962,4 +988,119 @@ internal fun Modifier.drawBlockquotes(
             }
         }
     }
+}
+
+internal fun Modifier.interceptLineEndTap(
+    state: HyphenTextState,
+    styleConfig: HyphenStyleConfig,
+    textLayoutResult: () -> TextLayoutResult?,
+    scrollState: ScrollState,
+    readOnly: Boolean,
+    keyboardController: SoftwareKeyboardController?,
+    horizontalPadding: Dp = 0.dp,
+): Modifier = this.pointerInput(state, readOnly, styleConfig, horizontalPadding, keyboardController) {
+    val viewConfig = viewConfiguration
+    val horizontalPaddingPx = horizontalPadding.toPx()
+    awaitEachGesture {
+        // Observe in Main pass without consuming DOWN so child overlays consume first,
+        // while still running before BasicTextField's outer tap handler on UP.
+        val down = awaitFirstDown(pass = PointerEventPass.Main, requireUnconsumed = true)
+        val downTime = down.uptimeMillis
+        val downPos = down.position
+
+        while (true) {
+            val event = awaitPointerEvent(pass = PointerEventPass.Main)
+            if (event.changes.size > 1) break
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (change.isConsumed || (change.position - downPos).getDistance() > viewConfig.touchSlop) {
+                break
+            }
+            if (change.pressed) continue
+
+            if (change.changedToUp() &&
+                (change.uptimeMillis - downTime) <= viewConfig.longPressTimeoutMillis
+            ) {
+                val layout = textLayoutResult()
+                val contentY = change.position.y + scrollState.value
+                val contentX = change.position.x - horizontalPaddingPx
+                if (layout != null && contentY in 0f..layout.size.height.toFloat()) {
+                    val lineIndex = layout.getLineForVerticalPosition(contentY)
+                    val lineTop = layout.getLineTop(lineIndex)
+                    val lineBottom = layout.getLineBottom(lineIndex)
+                    if (contentY in lineTop..lineBottom) {
+                        val visualLineStart = layout.getLineStart(lineIndex)
+                        val visualLineEnd = layout.getLineEnd(lineIndex)
+                        val classified = state.getClassifiedSpans(styleConfig.indentSpaces)
+                        val targetVisualOffset = resolveLineEndTapVisualOffset(
+                            visualText = layout.layoutInput.text,
+                            visualLineStart = visualLineStart,
+                            visualLineEnd = visualLineEnd,
+                            classified = classified,
+                        )
+                        if (targetVisualOffset != -1) {
+                            val isRtl = layout.getParagraphDirection(
+                                visualLineStart.coerceIn(0, layout.layoutInput.text.length)
+                            ) == ResolvedTextDirection.Rtl
+                            val tapOffset = layout.getOffsetForPosition(
+                                Offset(contentX.coerceIn(0f, layout.size.width.toFloat()), contentY)
+                            )
+                            val isLineEndTap = isHiddenNewlineLineEndTap(
+                                isRtl = isRtl,
+                                contentX = contentX,
+                                lineLeft = layout.getLineLeft(lineIndex),
+                                lineRight = layout.getLineRight(lineIndex),
+                                tapOffset = tapOffset,
+                                targetVisualOffset = targetVisualOffset,
+                            )
+                            if (isLineEndTap) {
+                                val originalOffset = HyphenOffsetMapper.toOriginal(targetVisualOffset, classified)
+                                state.textFieldState.edit {
+                                    selection = TextRange(originalOffset.coerceIn(0, length))
+                                }
+                                state.focusRequester.requestFocus()
+                                if (!readOnly) {
+                                    keyboardController?.show()
+                                }
+                                change.consume()
+                            }
+                        }
+                    }
+                }
+            }
+            break
+        }
+    }
+}
+
+internal fun isHiddenNewlineLineEndTap(
+    isRtl: Boolean,
+    contentX: Float,
+    lineLeft: Float,
+    lineRight: Float,
+    tapOffset: Int,
+    targetVisualOffset: Int,
+): Boolean {
+    val isInTrailingWhitespace = if (isRtl) contentX <= lineLeft else contentX >= lineRight
+    return isInTrailingWhitespace || tapOffset > targetVisualOffset
+}
+
+internal fun resolveLineEndTapVisualOffset(
+    visualText: CharSequence,
+    visualLineStart: Int,
+    visualLineEnd: Int,
+    classified: HyphenOffsetMapper.ClassifiedSpans,
+): Int {
+    // Only intervene on non-final lines whose '\n' was hidden as '\u200B' to isolate a
+    // ParagraphStyle boundary; regular '\n' lines and EOF empty lines use BasicTextField's
+    // native tap handling.
+    if (visualLineStart >= visualLineEnd || visualLineEnd >= visualText.length) return -1
+    if (visualText[visualLineEnd - 1] != '\u200B') return -1
+
+    val isReplacedBlockLine = classified.replacedSpans.any { rep ->
+        val repVisual = HyphenOffsetMapper.toVisual(rep.start, classified)
+        repVisual in visualLineStart until visualLineEnd
+    }
+    if (isReplacedBlockLine) return -1
+
+    return visualLineEnd - 1
 }

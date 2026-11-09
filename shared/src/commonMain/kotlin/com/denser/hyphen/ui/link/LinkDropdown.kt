@@ -16,15 +16,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.denser.hyphen.R
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
-import org.jetbrains.compose.resources.painterResource
-import writer.shared.generated.resources.Res
-import writer.shared.generated.resources.edit_square_24dp
-import writer.shared.generated.resources.open_in_new_24dp
 
 @Composable
 internal fun LinkDropdown(
@@ -81,7 +79,7 @@ internal fun LinkDropdown(
             },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(Res.drawable.open_in_new_24dp),
+                    painter = painterResource(R.drawable.open_in_new_24dp),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
@@ -98,7 +96,7 @@ internal fun LinkDropdown(
             },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(Res.drawable.edit_square_24dp),
+                    painter = painterResource(R.drawable.edit_square_24dp),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )

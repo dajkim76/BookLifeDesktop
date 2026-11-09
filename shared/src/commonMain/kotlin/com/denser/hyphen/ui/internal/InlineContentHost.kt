@@ -106,6 +106,7 @@ internal fun InlineContentHost(
                             span = span,
                             state = state,
                             styleConfig = styleConfig,
+                            textStyle = textStyle,
                         )
                     }
 
@@ -121,6 +122,7 @@ internal fun InlineContentHost(
                             span = span,
                             state = state,
                             styleConfig = styleConfig,
+                            textStyle = textStyle,
                         )
                     }
 

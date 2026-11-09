@@ -45,22 +45,17 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.denser.hyphen.R
 import com.denser.hyphen.model.TableData
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.painterResource
-import writer.shared.generated.resources.Res
-import writer.shared.generated.resources.ic_delete_24dp
-import writer.shared.generated.resources.ic_table_col_add
-import writer.shared.generated.resources.ic_table_col_remove
-import writer.shared.generated.resources.ic_table_row_add
-import writer.shared.generated.resources.ic_table_row_remove
 
 internal object TableEditOperations {
     fun getAddColumnIndex(selectedCol: Int?, colCount: Int): Int {
@@ -160,7 +155,7 @@ fun TableEditDialog(
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
-                                painter = painterResource(Res.drawable.ic_delete_24dp),
+                                painter = painterResource(com.denser.hyphen.R.drawable.ic_delete_24dp),
                                 contentDescription = "Delete Table",
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(22.dp)
@@ -204,7 +199,7 @@ fun TableEditDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            painter = painterResource(Res.drawable.ic_table_col_add),
+                            painter = painterResource(id = R.drawable.ic_table_col_add),
                             contentDescription = "Add Column",
                             modifier = Modifier.size(20.dp)
                         )
@@ -231,7 +226,7 @@ fun TableEditDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            painter = painterResource(Res.drawable.ic_table_col_remove),
+                            painter = painterResource(id = R.drawable.ic_table_col_remove),
                             contentDescription = "Remove Column",
                             modifier = Modifier.size(20.dp)
                         )
@@ -257,7 +252,7 @@ fun TableEditDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            painter = painterResource(Res.drawable.ic_table_row_add),
+                            painter = painterResource(id = R.drawable.ic_table_row_add),
                             contentDescription = "Add Row",
                             modifier = Modifier.size(20.dp)
                         )
@@ -279,7 +274,7 @@ fun TableEditDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            painter = painterResource(Res.drawable.ic_table_row_remove),
+                            painter = painterResource(id = R.drawable.ic_table_row_remove),
                             contentDescription = "Remove Row",
                             modifier = Modifier.size(20.dp)
                         )

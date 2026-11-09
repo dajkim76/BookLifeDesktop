@@ -209,4 +209,12 @@ sealed interface MarkupStyle {
      * @property rawMarkdown The raw Markdown string to emit verbatim during serialization.
      */
     data class Passthrough(val rawMarkdown: String) : MarkupStyle
+
+    /**
+     * Backslash-escaped ASCII punctuation character (e.g. `\*`, `\#`, `\\`).
+     * Renders as normal text in the editor/viewer and serializes back to its escaped form.
+     *
+     * @property raw The raw escape sequence (e.g. "\\*", "\\#", "\\\\").
+     */
+    data class Escape(val raw: String) : MarkupStyle
 }

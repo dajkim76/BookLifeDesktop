@@ -121,7 +121,7 @@ object MarkdownConstants {
 
     // | at line start (at least 2 consecutive table lines)
     val TABLE_BLOCK_REGEX = Regex(
-        pattern = """^(\|[^\r\n]+?\|[ \t]*(?:\r?\n|$)){2,}""",
+        pattern = """^\|[^\r\n]+\|[ \t]*(?:\r?\n\|[^\r\n]+\|[ \t]*)+$""",
         option = RegexOption.MULTILINE
     )
 

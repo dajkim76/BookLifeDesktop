@@ -11,22 +11,11 @@ import kotlinx.coroutines.launch
 internal class FootnoteScrollState(
     private val scope: CoroutineScope
 ) {
-    private val footerRequesters = mutableMapOf<String, BringIntoViewRequester>()
     private val refPositions = mutableMapOf<String, Pair<BringIntoViewRequester, Rect>>()
-
-    fun registerFooterRequester(id: String, requester: BringIntoViewRequester) {
-        footerRequesters[id] = requester
-    }
 
     fun registerRefPosition(id: String, requester: BringIntoViewRequester, rect: Rect) {
         if (!refPositions.containsKey(id)) {
             refPositions[id] = requester to rect
-        }
-    }
-
-    fun scrollToDef(id: String) {
-        scope.launch {
-            footerRequesters[id]?.bringIntoView()
         }
     }
 

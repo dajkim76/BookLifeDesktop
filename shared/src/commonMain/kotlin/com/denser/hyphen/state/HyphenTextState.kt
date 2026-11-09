@@ -821,7 +821,7 @@ class HyphenTextState(
             }
         }
 
-        val markdownResult = MarkdownProcessor.process(newText, cursorPosition, triggerConfigs, parseRange)
+        val markdownResult = MarkdownProcessor.process(newText, cursorPosition, triggerConfigs, parseRange, existingSpans = safeSpans)
         var updatedSpans: List<MarkupStyleRange>
 
         if (markdownResult != null && markdownResult.cleanText != newText) {
@@ -1473,7 +1473,8 @@ class HyphenTextState(
 
         if (end < fullText.length && fullText[end] == '\n') {
             end += 1
-        } else if (start > 0 && fullText[start - 1] == '\n') {
+        }
+        if (start > 0 && fullText[start - 1] == '\n') {
             start -= 1
         }
 
@@ -1512,9 +1513,11 @@ class HyphenTextState(
 
         val fullText = text
         val start = targetSpan.start.coerceIn(0, fullText.length)
-        val end = targetSpan.end.coerceIn(start, fullText.length)
+        val end = targetSpan.end.coerceIn(start, fullText.length).let {
+            if (it > start && (fullText[it - 1] == '\n' || fullText[it - 1] == '\r')) it - 1 else it
+        }
 
-        val newMarkdown = newTable.toMarkdown()
+        val newMarkdown = newTable.toMarkdown().trimEnd('\n', '\r')
         val lengthDiff = newMarkdown.length - (end - start)
 
         val newSpan = MarkupStyleRange(MarkupStyle.Table(newTable), start, start + newMarkdown.length)
@@ -1546,6 +1549,7 @@ class HyphenTextState(
         val fullText = text
         val (selStart, selEnd) = resolvedSelection()
         val insertPos = minOf(selStart, selEnd).coerceIn(0, fullText.length)
+        val replaceEnd = maxOf(selStart, selEnd).coerceIn(insertPos, fullText.length)
 
         val leadingNewlines = when {
             insertPos == 0 -> ""
@@ -1554,9 +1558,9 @@ class HyphenTextState(
             else -> "\n\n"
         }
         val trailingNewlines = when {
-            insertPos >= fullText.length -> ""
-            insertPos <= fullText.length - 2 && fullText.substring(insertPos, insertPos + 2) == "\n\n" -> ""
-            fullText[insertPos] == '\n' -> "\n"
+            replaceEnd >= fullText.length -> "\n"
+            replaceEnd <= fullText.length - 2 && fullText.substring(replaceEnd, replaceEnd + 2) == "\n\n" -> ""
+            fullText[replaceEnd] == '\n' -> "\n"
             else -> "\n\n"
         }
 
@@ -1565,7 +1569,7 @@ class HyphenTextState(
             (1..cols).map { "" }
         }
         val tableData = TableData(headers = headers, rows = dataRows)
-        val tableMarkdown = tableData.toMarkdown()
+        val tableMarkdown = tableData.toMarkdown().trimEnd('\n', '\r')
 
         val fullInsertedText = buildString {
             append(leadingNewlines)

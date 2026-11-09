@@ -20,6 +20,7 @@ internal object SpanManager {
                     span.style is MarkupStyle.Image ||
                     span.style is MarkupStyle.Table ||
                     span.style is MarkupStyle.Passthrough ||
+                    span.style is MarkupStyle.Escape ||
                     span.style is MarkupStyle.CodeBlock ||
                     span.style is MarkupStyle.HorizontalRule
 
@@ -99,6 +100,7 @@ internal object SpanManager {
                     style is MarkupStyle.Table ||
                     style is MarkupStyle.CheckboxChecked || style is MarkupStyle.CheckboxUnchecked ||
                     style is MarkupStyle.Passthrough ||
+                    style is MarkupStyle.Escape ||
                     style is MarkupStyle.CodeBlock ||
                     style is MarkupStyle.HorizontalRule
 

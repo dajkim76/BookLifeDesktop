@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -49,6 +50,7 @@ internal fun InlineImage(
     val isReadOnly = LocalHyphenReadOnly.current
     val currentSpan = androidx.compose.runtime.rememberUpdatedState(span)
     val style = span.style as? MarkupStyle.Image ?: return
+    val context = LocalContext.current
 
     val currentHeight = state.getImageHeight(style)
 
@@ -71,8 +73,8 @@ internal fun InlineImage(
         val density = androidx.compose.ui.platform.LocalDensity.current.density
 
         val imageModel: Any = remember(style.url, style.width, style.height, imageConfig.baseDir) {
-            precomputeImageHeight(style.url, style.width, style.height, imageConfig.baseDir, state)
-            resolveImageModel(style.url, imageConfig.baseDir)
+            precomputeImageHeight(context, style.url, style.width, style.height, imageConfig.baseDir, state)
+            resolveImageModel(context, style.url, imageConfig.baseDir)
         }
 
         val maxWidthDp = (maxWidthPx / density).dp

@@ -1,5 +1,8 @@
 package com.denser.hyphen.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,9 +24,12 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,9 +48,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.ParagraphStyle
@@ -79,16 +86,15 @@ import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.code.SyntaxHighlighter
+import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.internal.FootnoteScrollState
 import com.denser.hyphen.ui.internal.rememberFootnoteScrollState
 import com.denser.hyphen.ui.internal.toAlphaMarker
 import com.denser.hyphen.ui.internal.toRomanMarker
-import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.link.HyphenLinkConfig
 import com.denser.hyphen.ui.mention.HyphenMentionConfig
 import com.denser.hyphen.ui.style.HyphenStyleConfig
 import com.denser.hyphen.ui.table.formatTableCellMarkdown
-import java.io.File
 
 /**
  * A high-performance, lightweight read-only Markdown viewer composable.
@@ -124,12 +130,22 @@ fun HyphenViewer(
     imageConfig: HyphenImageConfig = HyphenImageConfig(),
     linkConfig: HyphenLinkConfig = HyphenLinkConfig(),
     mentionConfig: HyphenMentionConfig = HyphenMentionConfig(),
+    codeBlockFontFamily: FontFamily? = null,
+    tableFontFamily: FontFamily? = null,
+    blockquoteFontFamily: FontFamily? = null,
     onClick: (() -> Unit)? = null,
     onLinkClick: ((url: String) -> Unit)? = null,
     onImageClick: ((url: String) -> Unit)? = null,
     onOverflowChange: ((Boolean) -> Unit)? = null,
     onTextLayout: (Density.(getResult: () -> TextLayoutResult?) -> Unit)? = null,
 ) {
+    val effectiveStyleConfig = remember(styleConfig, codeBlockFontFamily, tableFontFamily, blockquoteFontFamily) {
+        styleConfig.copy(
+            codeBlockFontFamily = codeBlockFontFamily ?: styleConfig.codeBlockFontFamily,
+            tableFontFamily = tableFontFamily ?: styleConfig.tableFontFamily,
+            blockquoteFontFamily = blockquoteFontFamily ?: styleConfig.blockquoteFontFamily,
+        )
+    }
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
 
@@ -167,6 +183,21 @@ fun HyphenViewer(
     val footnotes = footnoteParseResult.footnotes
     val footnoteLabels = footnoteParseResult.labelMap
     val footnoteScrollState = rememberFootnoteScrollState()
+    var selectedFootnoteId by remember(markdown) { mutableStateOf<String?>(null) }
+    val selectedFootnote = remember(selectedFootnoteId, footnotes) {
+        selectedFootnoteId?.let { id -> footnotes.find { it.id == id } }
+    }
+    if (selectedFootnote != null) {
+        ViewerFootnoteDialog(
+            footnote = selectedFootnote,
+            textStyle = textStyle,
+            styleConfig = effectiveStyleConfig,
+            linkConfig = linkConfig,
+            onLinkClick = onLinkClick,
+            uriHandler = uriHandler,
+            onDismiss = { selectedFootnoteId = null },
+        )
+    }
 
     val parseResult = parsedData.markdownResult
     val cleanText = parseResult?.cleanText ?: cleanBodyMarkdown
@@ -185,17 +216,17 @@ fun HyphenViewer(
         val fastPathRequester = remember { BringIntoViewRequester() }
         var footnoteOffsets by remember(cleanText, footnoteLabels) { mutableStateOf<Map<String, Int>>(emptyMap()) }
 
-        val annotatedString = remember(cleanText, spans, styleConfig, textStyle, onLinkClick, linkConfig, footnoteLabels) {
+        val annotatedString = remember(cleanText, spans, effectiveStyleConfig, textStyle, onLinkClick, linkConfig, footnoteLabels) {
             buildViewerAnnotatedString(
                 text = cleanText,
                 spans = spans,
-                styleConfig = styleConfig,
+                styleConfig = effectiveStyleConfig,
                 linkConfig = linkConfig,
                 onLinkClick = onLinkClick,
                 uriHandler = uriHandler,
                 baseTextStyle = textStyle,
                 footnoteLabels = footnoteLabels,
-                onFootnoteClick = { id -> footnoteScrollState.scrollToDef(id) },
+                onFootnoteClick = { id -> selectedFootnoteId = id },
                 onFootnoteRefPositions = { offsets -> footnoteOffsets = offsets }
             )
         }
@@ -234,7 +265,7 @@ fun HyphenViewer(
                 ViewerFootnotes(
                     footnotes = footnotes,
                     textStyle = textStyle,
-                    styleConfig = styleConfig,
+                    styleConfig = effectiveStyleConfig,
                     footnoteScrollState = footnoteScrollState,
                     linkConfig = linkConfig,
                     onLinkClick = onLinkClick,
@@ -244,8 +275,8 @@ fun HyphenViewer(
 
             if (expandable && !isExpanded && isFastPathOverflow) {
                 MoreTextButton(
-                    text = styleConfig.moreText,
-                    styleConfig = styleConfig,
+                    text = effectiveStyleConfig.moreText,
+                    styleConfig = effectiveStyleConfig,
                     textStyle = textStyle,
                     onClick = { isExpanded = true }
                 )
@@ -339,7 +370,7 @@ fun HyphenViewer(
                         segment = segment,
                         segMaxLines = segMaxLines,
                         textStyle = textStyle,
-                        styleConfig = styleConfig,
+                        styleConfig = effectiveStyleConfig,
                         linkConfig = linkConfig,
                         onLinkClick = onLinkClick,
                         uriHandler = uriHandler,
@@ -355,6 +386,7 @@ fun HyphenViewer(
                         expandable = expandable,
                         footnoteLabels = footnoteLabels,
                         footnoteScrollState = footnoteScrollState,
+                        onFootnoteClick = { id -> selectedFootnoteId = id },
                     )
                 }
 
@@ -363,7 +395,7 @@ fun HyphenViewer(
                         segment = segment,
                         segMaxLines = segMaxLines,
                         textStyle = textStyle,
-                        styleConfig = styleConfig,
+                        styleConfig = effectiveStyleConfig,
                         linkConfig = linkConfig,
                         onLinkClick = onLinkClick,
                         uriHandler = uriHandler,
@@ -371,6 +403,7 @@ fun HyphenViewer(
                         expandable = expandable,
                         footnoteLabels = footnoteLabels,
                         footnoteScrollState = footnoteScrollState,
+                        onFootnoteClick = { id -> selectedFootnoteId = id },
                     )
                 }
 
@@ -386,14 +419,16 @@ fun HyphenViewer(
                 is ViewerSegment.TableSegment -> {
                     ViewerTable(
                         style = segment.style,
-                        styleConfig = styleConfig
+                        styleConfig = effectiveStyleConfig,
+                        textStyle = textStyle,
                     )
                 }
 
                 is ViewerSegment.CodeBlockSegment -> {
                     ViewerCodeBlock(
                         style = segment.style,
-                        styleConfig = styleConfig
+                        styleConfig = effectiveStyleConfig,
+                        textStyle = textStyle,
                     )
                 }
 
@@ -413,7 +448,7 @@ fun HyphenViewer(
             ViewerFootnotes(
                 footnotes = footnotes,
                 textStyle = textStyle,
-                styleConfig = styleConfig,
+                styleConfig = effectiveStyleConfig,
                 footnoteScrollState = footnoteScrollState,
                 linkConfig = linkConfig,
                 onLinkClick = onLinkClick,
@@ -423,8 +458,8 @@ fun HyphenViewer(
 
         if (expandable && !isExpanded && (hasTruncatedSegments || isBlockPathOverflow)) {
             MoreTextButton(
-                text = styleConfig.moreText,
-                styleConfig = styleConfig,
+                text = effectiveStyleConfig.moreText,
+                styleConfig = effectiveStyleConfig,
                 textStyle = textStyle,
                 onClick = { isExpanded = true }
             )
@@ -450,6 +485,7 @@ private fun ViewerText(
     expandable: Boolean = false,
     footnoteLabels: Map<String, String> = emptyMap(),
     footnoteScrollState: FootnoteScrollState? = null,
+    onFootnoteClick: ((id: String) -> Unit)? = null,
 ) {
     val textRequester = remember { BringIntoViewRequester() }
     var footnoteOffsets by remember(segment.text, footnoteLabels) { mutableStateOf<Map<String, Int>>(emptyMap()) }
@@ -464,7 +500,7 @@ private fun ViewerText(
             uriHandler = uriHandler,
             baseTextStyle = textStyle,
             footnoteLabels = footnoteLabels,
-            onFootnoteClick = { id -> footnoteScrollState?.scrollToDef(id) },
+            onFootnoteClick = onFootnoteClick,
             onFootnoteRefPositions = { offsets -> footnoteOffsets = offsets }
         )
     }
@@ -510,6 +546,7 @@ private fun ViewerBlockquote(
     expandable: Boolean = false,
     footnoteLabels: Map<String, String> = emptyMap(),
     footnoteScrollState: FootnoteScrollState? = null,
+    onFootnoteClick: ((id: String) -> Unit)? = null,
 ) {
     val bqStyle = styleConfig.blockquoteStyle
     val items = segment.items
@@ -551,7 +588,7 @@ private fun ViewerBlockquote(
                         uriHandler = uriHandler,
                         baseTextStyle = textStyle,
                         footnoteLabels = footnoteLabels,
-                        onFootnoteClick = { id -> footnoteScrollState?.scrollToDef(id) },
+                        onFootnoteClick = onFootnoteClick,
                         onFootnoteRefPositions = { offsets -> itemFootnoteOffsets = offsets }
                     )
                 }
@@ -567,6 +604,12 @@ private fun ViewerBlockquote(
                         val isBottom = !isNextHasBar
                         isTop to isBottom
                     }
+                }
+
+                val resolvedBqFontFamily = styleConfig.blockquoteFontFamily ?: textStyle.fontFamily
+                val bqTextStyle = remember(textStyle, styleConfig.blockquoteSpanStyle, resolvedBqFontFamily) {
+                    val merged = textStyle.merge(styleConfig.blockquoteSpanStyle)
+                    if (resolvedBqFontFamily != null) merged.copy(fontFamily = resolvedBqFontFamily) else merged
                 }
 
                 Box(
@@ -631,7 +674,7 @@ private fun ViewerBlockquote(
                         modifier = Modifier
                             .fillMaxWidth()
                             .bringIntoViewRequester(itemRequester),
-                        style = textStyle.merge(styleConfig.blockquoteSpanStyle),
+                        style = bqTextStyle,
                         maxLines = segMaxLines,
                         overflow = if (segMaxLines < Int.MAX_VALUE && !expandable) TextOverflow.Ellipsis else TextOverflow.Clip,
                         onTextLayout = { result: TextLayoutResult ->
@@ -693,6 +736,9 @@ fun HyphenViewer(
     imageConfig: HyphenImageConfig = HyphenImageConfig(),
     linkConfig: HyphenLinkConfig = HyphenLinkConfig(),
     mentionConfig: HyphenMentionConfig = HyphenMentionConfig(),
+    codeBlockFontFamily: FontFamily? = null,
+    tableFontFamily: FontFamily? = null,
+    blockquoteFontFamily: FontFamily? = null,
     onClick: (() -> Unit)? = null,
     onLinkClick: ((url: String) -> Unit)? = null,
     onImageClick: ((url: String) -> Unit)? = null,
@@ -709,6 +755,9 @@ fun HyphenViewer(
         imageConfig = imageConfig,
         linkConfig = linkConfig,
         mentionConfig = mentionConfig,
+        codeBlockFontFamily = codeBlockFontFamily,
+        tableFontFamily = tableFontFamily,
+        blockquoteFontFamily = blockquoteFontFamily,
         onClick = onClick,
         onLinkClick = onLinkClick,
         onImageClick = onImageClick,
@@ -1194,7 +1243,12 @@ internal fun buildViewerAnnotatedString(
                     val level = s.level.coerceIn(1, 3)
                     addStringAnnotation(tag = "blockquote", annotation = "$level", start = start, end = end)
                     if (start < end) {
-                        addStyle(styleConfig.blockquoteSpanStyle, start, end)
+                        val bqStyle = if (styleConfig.blockquoteFontFamily != null) {
+                            styleConfig.blockquoteSpanStyle.copy(fontFamily = styleConfig.blockquoteFontFamily)
+                        } else {
+                            styleConfig.blockquoteSpanStyle
+                        }
+                        addStyle(bqStyle, start, end)
                     }
                 }
 
@@ -1394,15 +1448,9 @@ private fun ViewerFootnotes(
         )
 
         footnotes.forEach { fn ->
-            val requester = remember(fn.id) { BringIntoViewRequester() }
-            androidx.compose.runtime.LaunchedEffect(fn.id, requester) {
-                footnoteScrollState.registerFooterRequester(fn.id, requester)
-            }
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .bringIntoViewRequester(requester)
                     .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -1467,6 +1515,73 @@ private fun ViewerFootnotes(
 }
 
 @Composable
+private fun ViewerFootnoteDialog(
+    footnote: FootnoteDefinition,
+    textStyle: TextStyle,
+    styleConfig: HyphenStyleConfig,
+    linkConfig: HyphenLinkConfig,
+    onLinkClick: ((url: String) -> Unit)?,
+    uriHandler: androidx.compose.ui.platform.UriHandler,
+    onDismiss: () -> Unit,
+) {
+    val defaultContentStyle = styleConfig.footnoteContentStyle ?: SpanStyle()
+    val contentTextStyle = remember(textStyle, defaultContentStyle) {
+        textStyle.merge(defaultContentStyle)
+    }
+    val annotatedContent = remember(footnote.content, styleConfig, linkConfig, onLinkClick, textStyle) {
+        val mdResult = MarkdownProcessor.process(footnote.content, -1)
+        val cleanText = mdResult?.cleanText ?: footnote.content
+        val spans = mdResult?.newSpans ?: emptyList()
+        buildViewerAnnotatedString(
+            text = cleanText,
+            spans = spans,
+            styleConfig = styleConfig,
+            linkConfig = linkConfig,
+            onLinkClick = onLinkClick,
+            uriHandler = uriHandler,
+            baseTextStyle = textStyle,
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 6.dp,
+        title = {
+            Text(
+                text = "[${footnote.label}]",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = textStyle.fontFamily,
+                    fontWeight = FontWeight.Bold,
+                    color = styleConfig.linkStyle.color,
+                ),
+            )
+        },
+        text = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = annotatedContent,
+                    style = contentTextStyle,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = stringResource(android.R.string.ok),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        },
+    )
+}
+
+@Composable
 private fun ViewerImage(
     style: MarkupStyle.Image,
     imageConfig: HyphenImageConfig,
@@ -1474,8 +1589,9 @@ private fun ViewerImage(
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
 ) {
+    val context = LocalContext.current
     val imageModel: Any = remember(style.url, imageConfig.baseDir) {
-        com.denser.hyphen.ui.image.resolveImageModel(style.url, imageConfig.baseDir)
+        com.denser.hyphen.ui.image.resolveImageModel(context, style.url, imageConfig.baseDir)
     }
 
     val clickHandler = onImageClick ?: imageConfig.onImageClick
@@ -1541,6 +1657,7 @@ private fun ViewerImage(
 private fun ViewerTable(
     style: MarkupStyle.Table,
     styleConfig: HyphenStyleConfig,
+    textStyle: TextStyle = TextStyle.Default,
     modifier: Modifier = Modifier,
 ) {
     val tableData = style.data
@@ -1559,9 +1676,11 @@ private fun ViewerTable(
         val density = LocalDensity.current
         val resolvedFontSize = if (styleConfig.tableFontSize.isSpecified) styleConfig.tableFontSize else 12.sp
         val resolvedLineHeight = (resolvedFontSize.value * (16f / 12f)).sp
+        val resolvedFontFamily = styleConfig.tableFontFamily ?: textStyle.fontFamily
         val baseTableTextStyle = MaterialTheme.typography.bodySmall.copy(
             fontSize = resolvedFontSize,
-            lineHeight = resolvedLineHeight
+            lineHeight = resolvedLineHeight,
+            fontFamily = resolvedFontFamily
         )
         val headerStyle = baseTableTextStyle.copy(
             fontWeight = FontWeight.Bold,
@@ -1692,9 +1811,10 @@ private fun ViewerTable(
 private fun ViewerCodeBlock(
     style: MarkupStyle.CodeBlock,
     styleConfig: HyphenStyleConfig = HyphenStyleConfig(),
+    textStyle: TextStyle = TextStyle.Default,
     modifier: Modifier = Modifier,
 ) {
-    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
     val isDark = isSystemInDarkTheme()
     val highlightedContent = remember(style.content, style.language, isDark) {
         if (style.content.isEmpty()) {
@@ -1705,9 +1825,10 @@ private fun ViewerCodeBlock(
     }
 
     val resolvedFontSize = if (styleConfig.codeBlockFontSize.isSpecified) styleConfig.codeBlockFontSize else 11.sp
-    val codeTextStyle = remember(resolvedFontSize) {
+    val resolvedFontFamily = styleConfig.codeBlockFontFamily ?: FontFamily.Monospace
+    val codeTextStyle = remember(resolvedFontSize, resolvedFontFamily) {
         TextStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = resolvedFontFamily,
             fontSize = resolvedFontSize,
             lineHeight = (resolvedFontSize.value * (17f / 11f)).sp,
             fontWeight = FontWeight.Normal
@@ -1750,7 +1871,8 @@ private fun ViewerCodeBlock(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .clickable {
-                            clipboardManager.setText(AnnotatedString(style.content))
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("code", style.content))
                         }
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 )

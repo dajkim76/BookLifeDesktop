@@ -3,6 +3,7 @@ package com.denser.hyphen.ui
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -27,8 +28,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -54,6 +57,7 @@ import com.denser.hyphen.ui.internal.InlineContentHost
 import com.denser.hyphen.ui.internal.applyMarkdownStyles
 import com.denser.hyphen.ui.internal.drawBlockquotes
 import com.denser.hyphen.ui.internal.handleHardwareKeyEvent
+import com.denser.hyphen.ui.internal.interceptLineEndTap
 import com.denser.hyphen.ui.internal.processMarkdownInput
 import com.denser.hyphen.ui.internal.rememberMarkdownClipboard
 import com.denser.hyphen.ui.link.HyphenLinkConfig
@@ -186,6 +190,16 @@ fun HyphenBasicTextEditor(
         LocalHyphenReadOnly provides readOnly,
     ) {
         var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+        val keyboardController = LocalSoftwareKeyboardController.current
+        val lineEndTapModifier = Modifier.interceptLineEndTap(
+            state = state,
+            styleConfig = styleConfig,
+            textLayoutResult = { textLayoutResult },
+            scrollState = scrollState,
+            readOnly = readOnly,
+            keyboardController = keyboardController,
+            horizontalPadding = horizontalPadding,
+        )
 
         val wrappedDecorator = TextFieldDecorator { innerTextField ->
             val hostContent = @Composable {
@@ -201,10 +215,18 @@ fun HyphenBasicTextEditor(
                     textStyle = textStyle,
                     styleConfig = styleConfig,
                     modifier = Modifier
+                        .fillMaxWidth()
                         .clipToBounds()
                         .drawBlockquotes(state, styleConfig, { textLayoutResult }, scrollState, horizontalPadding)
+                        .then(lineEndTapModifier)
                         .padding(horizontal = horizontalPadding),
                 ) {
+                    val decoratedInnerTextField = @Composable {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            innerTextField()
+                        }
+                    }
+
                     val effectiveHint = hint ?: state.hint
                     if (decorator == null && !effectiveHint.isNullOrEmpty() && state.text.isEmpty()) {
                         Box {
@@ -214,10 +236,10 @@ fun HyphenBasicTextEditor(
                                     color = textStyle.color.copy(alpha = 0.5f)
                                 )
                             )
-                            innerTextField()
+                            decoratedInnerTextField()
                         }
                     } else {
-                        innerTextField()
+                        decoratedInnerTextField()
                     }
                 }
             }
@@ -345,6 +367,7 @@ fun HyphenBasicTextEditor(
             }
         }
 
+        val context = LocalContext.current
         val activeImage = state.activeImageForEditing
         if (activeImage != null) {
             val imageStyle = activeImage.style as? MarkupStyle.Image
@@ -357,7 +380,7 @@ fun HyphenBasicTextEditor(
                     imageConfig = imageConfig,
                     onDismiss = { state.activeImageForEditing = null },
                     onConfirm = { newUrl, newAlt, newWidth, newHeight ->
-                        precomputeImageHeight(newUrl, newWidth, newHeight, imageConfig.baseDir, state)
+                        precomputeImageHeight(context, newUrl, newWidth, newHeight, imageConfig.baseDir, state)
                         state.updateImage(activeImage, newUrl, newAlt, newWidth, newHeight)
                         state.activeImageForEditing = null
                     },
@@ -376,7 +399,7 @@ fun HyphenBasicTextEditor(
                 imageConfig = imageConfig,
                 onDismiss = { state.showImageInsertDialog = false },
                 onConfirm = { url, alt, width, height ->
-                    precomputeImageHeight(url, width, height, imageConfig.baseDir, state)
+                    precomputeImageHeight(context, url, width, height, imageConfig.baseDir, state)
                     state.insertImage(url, alt, width, height)
                     state.showImageInsertDialog = false
                 }

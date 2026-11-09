@@ -51,19 +51,35 @@ object MarkdownSerializer {
 
     fun serialize(text: String, spans: List<MarkupStyleRange>): String {
         var currentText = text
-        var activeSpans = spans.filter { it.style !is MarkupStyle.Passthrough }
+        var activeSpans = spans.filter { it.style !is MarkupStyle.Passthrough && it.style !is MarkupStyle.Escape }
         val passthroughSpans = spans
-            .filter { it.style is MarkupStyle.Passthrough }
+            .filter { it.style is MarkupStyle.Passthrough || it.style is MarkupStyle.Escape }
             .sortedByDescending { it.start }
 
         for (pSpan in passthroughSpans) {
-            val style = pSpan.style as MarkupStyle.Passthrough
+            val raw = when (val style = pSpan.style) {
+                is MarkupStyle.Passthrough -> style.rawMarkdown
+                is MarkupStyle.Escape -> style.raw
+                else -> ""
+            }
             val safeStart = pSpan.start.coerceIn(0, currentText.length)
             val safeEnd = pSpan.end.coerceIn(safeStart, currentText.length)
-            val diff = style.rawMarkdown.length - (safeEnd - safeStart)
-            currentText = currentText.replaceRange(safeStart, safeEnd, style.rawMarkdown)
+            val diff = raw.length - (safeEnd - safeStart)
+            currentText = currentText.replaceRange(safeStart, safeEnd, raw)
             if (diff != 0) {
-                activeSpans = SpanManager.shiftSpans(activeSpans, safeStart, diff, push = true)
+                activeSpans = activeSpans.map { span ->
+                    val newStart = when {
+                        span.start <= safeStart -> span.start
+                        span.start >= safeEnd -> span.start + diff
+                        else -> safeStart + raw.length
+                    }
+                    val newEnd = when {
+                        span.end <= safeStart -> span.end
+                        span.end >= safeEnd -> span.end + diff
+                        else -> safeStart + raw.length
+                    }
+                    if (newStart < newEnd) span.copy(start = newStart, end = newEnd) else span
+                }
             }
         }
 

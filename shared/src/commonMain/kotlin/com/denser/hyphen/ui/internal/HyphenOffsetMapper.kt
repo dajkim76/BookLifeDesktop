@@ -221,6 +221,29 @@ internal object HyphenOffsetMapper {
     fun toVisual(originalOffset: Int, state: HyphenTextState, indentSpaces: Int = 4): Int {
         return toVisual(originalOffset, state.getClassifiedSpans(indentSpaces))
     }
+
+    fun toOriginal(visualOffset: Int, classified: ClassifiedSpans): Int {
+        val srcLen = classified.sourceText.length
+        if (srcLen == 0) return 0
+        var low = 0
+        var high = srcLen
+        var result = srcLen
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val v = toVisual(mid, classified)
+            if (v >= visualOffset) {
+                result = mid
+                high = mid - 1
+            } else {
+                low = mid + 1
+            }
+        }
+        return result
+    }
+
+    fun toOriginal(visualOffset: Int, state: HyphenTextState, indentSpaces: Int = 4): Int {
+        return toOriginal(visualOffset, state.getClassifiedSpans(indentSpaces))
+    }
 }
 
 internal fun toAlphaMarker(num: Int): String {

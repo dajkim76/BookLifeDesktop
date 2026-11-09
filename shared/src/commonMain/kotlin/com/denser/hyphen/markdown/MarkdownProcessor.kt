@@ -15,12 +15,83 @@ internal object MarkdownProcessor {
         val explicitlyClosedStyles: Set<MarkupStyle> = emptySet(),
     )
 
+    private const val PUA_ESCAPE_BASE = 0xE100
+
+    private fun isAsciiPunctuation(c: Char): Boolean =
+        c in '!'..'/' || c in ':'..'@' || c in '['..'`' || c in '{'..'~'
+
+    private fun isEscapePlaceholder(c: Char): Boolean =
+        c.code in (PUA_ESCAPE_BASE + 33)..(PUA_ESCAPE_BASE + 126)
+
+    private fun decodeEscapePlaceholder(c: Char): Char =
+        (c.code - PUA_ESCAPE_BASE).toChar()
+
+    private fun findClosingBacktick(text: String, startIndex: Int, count: Int): Int {
+        var i = startIndex
+        val len = text.length
+        while (i < len) {
+            val nextBacktick = text.indexOf('`', i)
+            if (nextBacktick == -1) return -1
+            if (text.substring(i, nextBacktick).contains("\n\n")) return -1
+            var runLength = 0
+            var j = nextBacktick
+            while (j < len && text[j] == '`') {
+                runLength++
+                j++
+            }
+            if (runLength == count) {
+                return j
+            }
+            i = j
+        }
+        return -1
+    }
+
+    private fun findCodeRanges(text: String, inlineOnly: Boolean): List<IntRange> {
+        val ranges = mutableListOf<IntRange>()
+        if (!inlineOnly) {
+            MarkdownConstants.FENCED_CODE_REGEX.findAll(text).forEach { match ->
+                ranges.add(match.range)
+            }
+            MarkdownConstants.TABLE_BLOCK_REGEX.findAll(text).forEach { match ->
+                ranges.add(match.range)
+            }
+        }
+        var i = 0
+        val len = text.length
+        while (i < len) {
+            val block = ranges.firstOrNull { i in it }
+            if (block != null) {
+                i = block.last + 1
+                continue
+            }
+            if (text[i] == '`') {
+                val start = i
+                while (i < len && text[i] == '`') {
+                    i++
+                }
+                val backtickCount = i - start
+                val matchEnd = findClosingBacktick(text, i, backtickCount)
+                if (matchEnd != -1) {
+                    ranges.add(start until matchEnd)
+                    i = matchEnd
+                }
+            } else if (text[i] == '\\' && i + 1 < len) {
+                i += 2
+            } else {
+                i++
+            }
+        }
+        return ranges
+    }
+
     fun process(
         rawText: String,
         cursorPosition: Int,
         triggerConfigs: List<TriggerConfig> = emptyList(),
         parseRange: IntRange? = null,
-        inlineOnly: Boolean = false
+        inlineOnly: Boolean = false,
+        existingSpans: List<MarkupStyleRange> = emptyList()
     ): ProcessResult? {
         if (parseRange != null) {
             val rangeStart = parseRange.first.coerceIn(0, rawText.length)
@@ -28,9 +99,20 @@ internal object MarkdownProcessor {
             val lineText = rawText.substring(rangeStart, rangeEnd)
 
             val localCursor = (cursorPosition - rangeStart).coerceIn(0, lineText.length)
+            val localExistingSpans = existingSpans.mapNotNull { span ->
+                val s = maxOf(0, span.start - rangeStart)
+                val e = minOf(lineText.length, span.end - rangeStart)
+                if (s < e) span.copy(start = s, end = e) else null
+            }
 
-            val localResult = process(lineText, localCursor, triggerConfigs, parseRange = null, inlineOnly = inlineOnly)
-                ?: return null
+            val localResult = process(
+                rawText = lineText,
+                cursorPosition = localCursor,
+                triggerConfigs = triggerConfigs,
+                parseRange = null,
+                inlineOnly = inlineOnly,
+                existingSpans = localExistingSpans
+            ) ?: return null
 
             val shiftedSpans = localResult.newSpans.map { span ->
                 span.copy(start = span.start + rangeStart, end = span.end + rangeStart)
@@ -49,6 +131,56 @@ internal object MarkdownProcessor {
         var currentCursor = cursorPosition
         var hasChanges = false
         val closedStyles = mutableSetOf<MarkupStyle>()
+
+        val hasBackslash = rawText.contains('\\')
+        val existingEscapes = existingSpans.filter { it.style is MarkupStyle.Escape }
+        val hasExistingEscapes = existingEscapes.isNotEmpty()
+        var hasEscapes = false
+
+        if (hasBackslash || hasExistingEscapes) {
+            val codeRanges = findCodeRanges(rawText, inlineOnly)
+            val sb = StringBuilder(rawText.length)
+            var i = 0
+            val len = rawText.length
+            var newCursor = currentCursor
+
+            while (i < len) {
+                val codeRange = codeRanges.firstOrNull { i in it }
+                if (codeRange != null) {
+                    val end = minOf(codeRange.last + 1, len)
+                    sb.append(rawText, i, end)
+                    i = end
+                    continue
+                }
+
+                val existingEscapeSpan = existingEscapes.firstOrNull { i in it.start until it.end }
+                if (existingEscapeSpan != null && isAsciiPunctuation(rawText[i])) {
+                    hasEscapes = true
+                    val escapedChar = rawText[i]
+                    val placeholder = (PUA_ESCAPE_BASE + escapedChar.code).toChar()
+                    sb.append(placeholder)
+                    i++
+                } else if (rawText[i] == '\\' && i + 1 < len && isAsciiPunctuation(rawText[i + 1])) {
+                    hasEscapes = true
+                    hasChanges = true
+                    val escapedChar = rawText[i + 1]
+                    val placeholder = (PUA_ESCAPE_BASE + escapedChar.code).toChar()
+                    sb.append(placeholder)
+                    if (currentCursor > i) {
+                        newCursor--
+                    }
+                    i += 2
+                } else {
+                    sb.append(rawText[i])
+                    i++
+                }
+            }
+
+            if (hasEscapes) {
+                processedText = sb.toString()
+                currentCursor = newCursor
+            }
+        }
 
         fun applyRule(
             regex: Regex,
@@ -525,6 +657,29 @@ internal object MarkdownProcessor {
                 getPrefixRemoved = { 1 },
                 getSuffixRemoved = { 1 }
             )
+        }
+
+        if (hasEscapes) {
+            val restoredBuilder = StringBuilder(processedText.length)
+            val escapeSpans = mutableListOf<MarkupStyleRange>()
+            for (idx in 0 until processedText.length) {
+                val c = processedText[idx]
+                if (isEscapePlaceholder(c)) {
+                    val origChar = decodeEscapePlaceholder(c)
+                    restoredBuilder.append(origChar)
+                    escapeSpans.add(
+                        MarkupStyleRange(
+                            MarkupStyle.Escape("\\$origChar"),
+                            idx,
+                            idx + 1
+                        )
+                    )
+                } else {
+                    restoredBuilder.append(c)
+                }
+            }
+            processedText = restoredBuilder.toString()
+            extractedSpans = extractedSpans + escapeSpans
         }
 
         if (!hasChanges) return null

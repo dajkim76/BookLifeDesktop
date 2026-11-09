@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.SoftwareKeyboardController
@@ -101,6 +102,16 @@ internal fun handleHardwareKeyEvent(
                 styleConfig = styleConfig,
                 layout = textLayoutResult(),
                 up = event.key == Key.DirectionUp,
+            )
+        }
+
+        ((event.key == Key.MoveEnd && !isPrimaryModifier && !isAlt) ||
+            (event.key == Key.DirectionRight && event.isMetaPressed && !event.isCtrlPressed && !isAlt)) -> {
+            moveCursorToLineEndBeforeHiddenNewline(
+                state = state,
+                styleConfig = styleConfig,
+                layout = textLayoutResult(),
+                extendSelection = isShift,
             )
         }
 
@@ -812,6 +823,42 @@ private fun moveCursorAcrossHiddenNewlineLine(
     return true
 }
 
+/**
+ * END (or Cmd+Right on macOS) on a line whose '\n' was hidden as '\u200B':
+ * `getLineEnd(line, visibleEnd = true)` does not strip '\u200B', so the default handler lands
+ * at `lineEnd` (the start of the next paragraph/line). Land at `lineEnd - 1` (before '\u200B')
+ * instead.
+ */
+private fun moveCursorToLineEndBeforeHiddenNewline(
+    state: HyphenTextState,
+    styleConfig: HyphenStyleConfig,
+    layout: TextLayoutResult?,
+    extendSelection: Boolean,
+): Boolean {
+    if (layout == null) return false
+    val classified = state.getClassifiedSpans(styleConfig.indentSpaces)
+    val visualText = layout.layoutInput.text.text
+    val cursorVisual = HyphenOffsetMapper.toVisual(state.selection.end, classified)
+        .coerceIn(0, visualText.length)
+    val line = layout.getLineForOffset(cursorVisual)
+    if (line !in 0 until layout.lineCount) return false
+
+    val lineStart = layout.getLineStart(line)
+    val lineEnd = layout.getLineEnd(line)
+    if (lineEnd >= visualText.length || lineEnd <= lineStart || visualText[lineEnd - 1] != '\u200B') {
+        return false
+    }
+
+    val targetVisual = lineEnd - 1
+    val targetOriginal = HyphenOffsetMapper.toOriginal(targetVisual, classified)
+    state.textFieldState.edit {
+        val clampedEnd = targetOriginal.coerceIn(0, length)
+        val newStart = if (extendSelection) selection.start.coerceIn(0, length) else clampedEnd
+        selection = TextRange(newStart, clampedEnd)
+    }
+    return true
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 internal fun processMarkdownInput(
     state: HyphenTextState,
@@ -1049,10 +1096,74 @@ internal fun Modifier.interceptLineEndTap(
 ): Modifier = this.pointerInput(state, readOnly, styleConfig, horizontalPadding, keyboardController) {
     val viewConfig = viewConfiguration
     val horizontalPaddingPx = horizontalPadding.toPx()
+
+    fun resolveTapTargetOriginalOffset(position: Offset): Int {
+        val layout = textLayoutResult() ?: return -1
+        val contentY = position.y + scrollState.value
+        val contentX = position.x - horizontalPaddingPx
+        if (contentY !in 0f..layout.size.height.toFloat()) return -1
+        val lineIndex = layout.getLineForVerticalPosition(contentY)
+        val lineTop = layout.getLineTop(lineIndex)
+        val lineBottom = layout.getLineBottom(lineIndex)
+        if (contentY !in lineTop..lineBottom) return -1
+        val visualLineStart = layout.getLineStart(lineIndex)
+        val visualLineEnd = layout.getLineEnd(lineIndex)
+        val classified = state.getClassifiedSpans(styleConfig.indentSpaces)
+        val targetVisualOffset = resolveLineEndTapVisualOffset(
+            visualText = layout.layoutInput.text,
+            visualLineStart = visualLineStart,
+            visualLineEnd = visualLineEnd,
+            classified = classified,
+        )
+        if (targetVisualOffset == -1) return -1
+        val isRtl = layout.getParagraphDirection(
+            visualLineStart.coerceIn(0, layout.layoutInput.text.length)
+        ) == ResolvedTextDirection.Rtl
+        val tapOffset = layout.getOffsetForPosition(
+            Offset(contentX.coerceIn(0f, layout.size.width.toFloat()), contentY)
+        )
+        val isLineEndTap = isHiddenNewlineLineEndTap(
+            isRtl = isRtl,
+            contentX = contentX,
+            lineLeft = layout.getLineLeft(lineIndex),
+            lineRight = layout.getLineRight(lineIndex),
+            tapOffset = tapOffset,
+            targetVisualOffset = targetVisualOffset,
+        )
+        if (!isLineEndTap) return -1
+        return HyphenOffsetMapper.toOriginal(targetVisualOffset, classified)
+    }
+
+    fun placeCursorAt(originalOffset: Int) {
+        state.textFieldState.edit {
+            selection = TextRange(originalOffset.coerceIn(0, length))
+        }
+        state.focusRequester.requestFocus()
+        if (!readOnly) {
+            keyboardController?.show()
+        }
+    }
+
     awaitEachGesture {
-        // Observe in Main pass without consuming DOWN so child overlays consume first,
-        // while still running before BasicTextField's outer tap handler on UP.
-        val down = awaitFirstDown(pass = PointerEventPass.Main, requireUnconsumed = true)
+        // For mouse input, BasicTextField moves the caret on DOWN in the Main pass.
+        // Intercepting in Initial pass on mouse DOWN prevents the caret from transiently
+        // jumping to the next line before release.
+        val down = awaitFirstDown(pass = PointerEventPass.Initial, requireUnconsumed = true)
+        if (down.type == PointerType.Mouse) {
+            val originalOffset = resolveTapTargetOriginalOffset(down.position)
+            if (originalOffset != -1) {
+                placeCursorAt(originalOffset)
+                down.consume()
+                while (true) {
+                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    change.consume()
+                    if (!change.pressed) break
+                }
+            }
+            return@awaitEachGesture
+        }
+
         val downTime = down.uptimeMillis
         val downPos = down.position
 
@@ -1068,51 +1179,10 @@ internal fun Modifier.interceptLineEndTap(
             if (change.changedToUp() &&
                 (change.uptimeMillis - downTime) <= viewConfig.longPressTimeoutMillis
             ) {
-                val layout = textLayoutResult()
-                val contentY = change.position.y + scrollState.value
-                val contentX = change.position.x - horizontalPaddingPx
-                if (layout != null && contentY in 0f..layout.size.height.toFloat()) {
-                    val lineIndex = layout.getLineForVerticalPosition(contentY)
-                    val lineTop = layout.getLineTop(lineIndex)
-                    val lineBottom = layout.getLineBottom(lineIndex)
-                    if (contentY in lineTop..lineBottom) {
-                        val visualLineStart = layout.getLineStart(lineIndex)
-                        val visualLineEnd = layout.getLineEnd(lineIndex)
-                        val classified = state.getClassifiedSpans(styleConfig.indentSpaces)
-                        val targetVisualOffset = resolveLineEndTapVisualOffset(
-                            visualText = layout.layoutInput.text,
-                            visualLineStart = visualLineStart,
-                            visualLineEnd = visualLineEnd,
-                            classified = classified,
-                        )
-                        if (targetVisualOffset != -1) {
-                            val isRtl = layout.getParagraphDirection(
-                                visualLineStart.coerceIn(0, layout.layoutInput.text.length)
-                            ) == ResolvedTextDirection.Rtl
-                            val tapOffset = layout.getOffsetForPosition(
-                                Offset(contentX.coerceIn(0f, layout.size.width.toFloat()), contentY)
-                            )
-                            val isLineEndTap = isHiddenNewlineLineEndTap(
-                                isRtl = isRtl,
-                                contentX = contentX,
-                                lineLeft = layout.getLineLeft(lineIndex),
-                                lineRight = layout.getLineRight(lineIndex),
-                                tapOffset = tapOffset,
-                                targetVisualOffset = targetVisualOffset,
-                            )
-                            if (isLineEndTap) {
-                                val originalOffset = HyphenOffsetMapper.toOriginal(targetVisualOffset, classified)
-                                state.textFieldState.edit {
-                                    selection = TextRange(originalOffset.coerceIn(0, length))
-                                }
-                                state.focusRequester.requestFocus()
-                                if (!readOnly) {
-                                    keyboardController?.show()
-                                }
-                                change.consume()
-                            }
-                        }
-                    }
+                val originalOffset = resolveTapTargetOriginalOffset(change.position)
+                if (originalOffset != -1) {
+                    placeCursorAt(originalOffset)
+                    change.consume()
                 }
             }
             break

@@ -75,7 +75,7 @@ fun BookLineMarkdownEditor(
     hintText: String = "내용을 입력하세요",
     minHeight: Dp = 120.dp,
     showBorder: Boolean = false,
-    fontSize: TextUnit = 15.sp,
+    fontSize: TextUnit = 20.sp,
     lineHeight: TextUnit = 1.5.em,
     codeBlockFontSize: TextUnit = 11.sp,
     tableFontSize: TextUnit = 12.sp,

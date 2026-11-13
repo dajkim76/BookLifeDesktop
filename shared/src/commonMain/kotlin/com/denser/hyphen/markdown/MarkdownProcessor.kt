@@ -196,6 +196,7 @@ internal object MarkdownProcessor {
             while (match != null) {
                 val style = styleFactory(match)
                 val matchRange = match.range.first..(match.range.last + 1)
+                var overlapPrefixEnd = -1
 
                 val overlaps = extractedSpans.any { existing ->
                     if (existing.style in StyleSets.allHeadings) return@any false
@@ -230,6 +231,7 @@ internal object MarkdownProcessor {
                         val matchStart = match.range.first
                         val matchEnd = match.range.last + 1
                         if (matchStart < prefixEnd && matchEnd > lineStart) {
+                            overlapPrefixEnd = maxOf(overlapPrefixEnd, prefixEnd)
                             return@any true
                         }
                         return@any false
@@ -276,7 +278,12 @@ internal object MarkdownProcessor {
                 }
 
                 if (overlaps) {
-                    match = regex.find(processedText, match.range.last + 1)
+                    val nextSearchStart = if (overlapPrefixEnd > match.range.first) {
+                        maxOf(match.range.first + 1, overlapPrefixEnd)
+                    } else {
+                        match.range.last + 1
+                    }
+                    match = regex.find(processedText, nextSearchStart)
                     continue
                 }
                 val innerText = getInnerText(match)
@@ -530,7 +537,7 @@ internal object MarkdownProcessor {
             val lookahead = if (lookaheads.isNotEmpty()) "(?!${lookaheads.joinToString("|")})" else ""
             val lookbehind = if (lookbehinds.isNotEmpty()) "(?<!${lookbehinds.joinToString("|")})" else ""
 
-            if (config.scheme != "book" && !config.trigger.startsWith("[")) {    // 멘션기능을 이용해서 문서 링크 자동 완성을 사용하기 때문에 멘션처리로 타지 않도록 여기서 처리한다.
+            if (config.isMention && config.scheme != "book" && !config.trigger.startsWith("[")) {    // 멘션기능을 이용해서 문서 링크 자동 완성을 사용하기 때문에 멘션처리로 타지 않도록 여기서 처리한다.
                 val pattern = if (config.endTrigger.isNullOrEmpty()) {
                     """(?<![\w\[])$lookbehind$escapedTrigger$lookahead([^\s]+)"""
                 } else {

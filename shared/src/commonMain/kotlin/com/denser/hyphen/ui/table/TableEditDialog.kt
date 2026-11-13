@@ -55,12 +55,8 @@ import com.denser.hyphen.model.TableData
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
-import writer.shared.generated.resources.Res
-import writer.shared.generated.resources.ic_delete_24dp
-import writer.shared.generated.resources.ic_table_col_add
-import writer.shared.generated.resources.ic_table_col_remove
-import writer.shared.generated.resources.ic_table_row_add
-import writer.shared.generated.resources.ic_table_row_remove
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.*
 
 internal object TableEditOperations {
     fun getAddColumnIndex(selectedCol: Int?, colCount: Int): Int {
@@ -150,7 +146,7 @@ fun TableEditDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Edit Table",
+                        text = stringResource(Res.string.hyphen_table_edit),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -161,7 +157,7 @@ fun TableEditDialog(
                         ) {
                             Icon(
                                 painter = painterResource(Res.drawable.ic_delete_24dp),
-                                contentDescription = "Delete Table",
+                                contentDescription = stringResource(Res.string.hyphen_table_delete),
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -205,7 +201,7 @@ fun TableEditDialog(
                     ) {
                         Icon(
                             painter = painterResource(Res.drawable.ic_table_col_add),
-                            contentDescription = "Add Column",
+                            contentDescription = stringResource(Res.string.hyphen_table_add_col),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -232,7 +228,7 @@ fun TableEditDialog(
                     ) {
                         Icon(
                             painter = painterResource(Res.drawable.ic_table_col_remove),
-                            contentDescription = "Remove Column",
+                            contentDescription = stringResource(Res.string.hyphen_table_remove_col),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -258,7 +254,7 @@ fun TableEditDialog(
                     ) {
                         Icon(
                             painter = painterResource(Res.drawable.ic_table_row_add),
-                            contentDescription = "Add Row",
+                            contentDescription = stringResource(Res.string.hyphen_table_add_row),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -280,7 +276,7 @@ fun TableEditDialog(
                     ) {
                         Icon(
                             painter = painterResource(Res.drawable.ic_table_row_remove),
-                            contentDescription = "Remove Row",
+                            contentDescription = stringResource(Res.string.hyphen_table_remove_row),
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -436,7 +432,7 @@ fun TableEditDialog(
                 ) {
                     TextButton(onClick = onDismiss) {
                         Text(
-                            text = "Cancel",
+                            text = stringResource(Res.string.hyphen_cancel),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -446,7 +442,7 @@ fun TableEditDialog(
                         val resultRows = rows.map { it.toList() }
                         onConfirm(TableData(headers = resultHeaders, rows = resultRows))
                     }) {
-                        Text("OK", fontWeight = FontWeight.Bold)
+                        Text(stringResource(Res.string.hyphen_ok), fontWeight = FontWeight.Bold)
                     }
                 }
             }

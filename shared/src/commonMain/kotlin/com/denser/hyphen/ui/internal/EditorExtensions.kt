@@ -522,6 +522,28 @@ internal fun applyMarkdownStyles(
             }
         }
 
+        val highlights = state.searchHighlights
+        val activeIdx = state.activeSearchIndex
+        if (highlights.isNotEmpty()) {
+            highlights.forEachIndexed { index, range ->
+                val visualStart = cachedToVisual(range.start).coerceIn(0, length)
+                val visualEnd = cachedToVisual(range.end).coerceIn(0, length)
+                if (visualStart < visualEnd) {
+                    val style = if (index == activeIdx) {
+                        SpanStyle(
+                            background = Color(0xCCFFA726),
+                            color = Color.Black
+                        )
+                    } else {
+                        SpanStyle(
+                            background = Color(0x55FFE082)
+                        )
+                    }
+                    safeAddStyle(style, visualStart, visualEnd)
+                }
+            }
+        }
+
         applyPendingBlockStyles()
     }
 }
@@ -859,11 +881,325 @@ private fun moveCursorToLineEndBeforeHiddenNewline(
     return true
 }
 
+private data class SentinelRepair(
+    val start: Int,
+    val end: Int,
+    val replacement: String
+)
+
+private fun isOutputSentinel(c: Char, hasMentions: Boolean): Boolean =
+    c == '\u200B' || c == '\uFEFF' || (hasMentions && c == '\u200E')
+
+private fun matchBlockquotePrefixAt(
+    origText: String,
+    origAbs: Int,
+    origAbsLimit: Int,
+    state: HyphenTextState
+): Int {
+    if (origAbs < 0 || origAbs >= origAbsLimit) return 0
+    if (origAbs > 0 && origText[origAbs - 1] != '\n') return 0
+    if (!state.isStyleAt(origAbs, MarkupStyle.Blockquote)) return 0
+    val rawLineEnd = origText.indexOf('\n', origAbs).let { if (it == -1) origText.length else it }
+    val match = MarkdownConstants.BLOCKQUOTE_REGEX.find(origText.substring(origAbs, rawLineEnd)) ?: return 0
+    val prefixLen = match.value.length - match.groupValues[2].length
+    return if (prefixLen > 0 && origAbs + prefixLen <= origAbsLimit) prefixLen else 0
+}
+
+private fun findBlockquotePrefixStartEndingAt(
+    origText: String,
+    origAbsMin: Int,
+    origAbsEnd: Int,
+    state: HyphenTextState
+): Int {
+    if (origAbsEnd <= origAbsMin) return -1
+    val prevNl = origText.lastIndexOf('\n', origAbsEnd - 1)
+    val lineStart = if (prevNl == -1) 0 else prevNl + 1
+    if (lineStart < origAbsMin) return -1
+    val prefixLen = matchBlockquotePrefixAt(origText, lineStart, origAbsEnd, state)
+    return if (prefixLen > 0 && lineStart + prefixLen == origAbsEnd) lineStart else -1
+}
+
+private fun findNextBlockquotePrefixInRange(
+    origText: String,
+    searchStart: Int,
+    origAbsLimit: Int,
+    state: HyphenTextState
+): Pair<Int, Int>? {
+    if (searchStart >= origAbsLimit) return null
+    var candidate = if (searchStart == 0 || origText[searchStart - 1] == '\n') {
+        searchStart
+    } else {
+        val nextNl = origText.indexOf('\n', searchStart)
+        if (nextNl == -1 || nextNl + 1 >= origAbsLimit) return null
+        nextNl + 1
+    }
+    while (candidate < origAbsLimit) {
+        val prefixLen = matchBlockquotePrefixAt(origText, candidate, origAbsLimit, state)
+        if (prefixLen > 0) return candidate to prefixLen
+        val nextNl = origText.indexOf('\n', candidate)
+        if (nextNl == -1 || nextNl + 1 >= origAbsLimit) break
+        candidate = nextNl + 1
+    }
+    return null
+}
+
+private fun collectSentinelRepairs(
+    state: HyphenTextState,
+    classified: HyphenOffsetMapper.ClassifiedSpans,
+    origText: String,
+    newSeq: CharSequence,
+    origMin: Int,
+    origMax: Int,
+    newMin: Int,
+    newMax: Int,
+    hasMentions: Boolean,
+    out: MutableList<SentinelRepair>
+) {
+    var origLeft = origMin
+    var origRight = origMax
+    var newLeft = newMin
+    var newRight = newMax
+
+    while (newLeft < newRight) {
+        val cNew = newSeq[newLeft]
+        if (origLeft < origRight && origText[origLeft] == cNew) {
+            origLeft++
+            newLeft++
+        } else if (cNew == '\u200B') {
+            if (origLeft < origRight &&
+                origText[origLeft] == '\n' &&
+                origLeft == origText.length - 1 &&
+                newLeft + 1 < newRight &&
+                newSeq[newLeft + 1] == '\u200B'
+            ) {
+                out.add(SentinelRepair(newLeft, newLeft + 2, "\n"))
+                origLeft++
+                newLeft += 2
+            } else if (origLeft < origRight && origText[origLeft] == '\n') {
+                out.add(SentinelRepair(newLeft, newLeft + 1, "\n"))
+                origLeft++
+                newLeft++
+            } else {
+                val rep = classified.replacedSpans.firstOrNull { it.start == origLeft && it.end <= origRight }
+                if (rep != null) {
+                    out.add(SentinelRepair(newLeft, newLeft + 1, origText.substring(rep.start, rep.end)))
+                    origLeft = rep.end
+                    newLeft++
+                } else {
+                    break
+                }
+            }
+        } else if (cNew == '\uFEFF' && origLeft < origRight) {
+            val prefixLen = matchBlockquotePrefixAt(origText, origLeft, origRight, state)
+            if (prefixLen > 0) {
+                out.add(SentinelRepair(newLeft, newLeft + 1, origText.substring(origLeft, origLeft + prefixLen)))
+                origLeft += prefixLen
+                newLeft++
+            } else {
+                break
+            }
+        } else if (hasMentions && cNew == '\u200E') {
+            out.add(SentinelRepair(newLeft, newLeft + 1, ""))
+            newLeft++
+        } else {
+            break
+        }
+    }
+
+    while (newLeft < newRight) {
+        val cNew = newSeq[newRight - 1]
+        if (origRight > origLeft && origText[origRight - 1] == cNew) {
+            origRight--
+            newRight--
+        } else if (cNew == '\u200B') {
+            if (origRight > origLeft &&
+                origText[origRight - 1] == '\n' &&
+                origRight - 1 == origText.length - 1 &&
+                newRight - 2 >= newLeft &&
+                newSeq[newRight - 2] == '\u200B'
+            ) {
+                out.add(SentinelRepair(newRight - 2, newRight, "\n"))
+                origRight--
+                newRight -= 2
+            } else if (origRight > origLeft && origText[origRight - 1] == '\n') {
+                out.add(SentinelRepair(newRight - 1, newRight, "\n"))
+                origRight--
+                newRight--
+            } else {
+                val rep = classified.replacedSpans.firstOrNull { it.end == origRight && it.start >= origLeft }
+                if (rep != null) {
+                    out.add(SentinelRepair(newRight - 1, newRight, origText.substring(rep.start, rep.end)))
+                    origRight = rep.start
+                    newRight--
+                } else {
+                    break
+                }
+            }
+        } else if (cNew == '\uFEFF' && origRight > origLeft) {
+            val bqStart = findBlockquotePrefixStartEndingAt(origText, origLeft, origRight, state)
+            if (bqStart != -1) {
+                out.add(SentinelRepair(newRight - 1, newRight, origText.substring(bqStart, origRight)))
+                origRight = bqStart
+                newRight--
+            } else {
+                break
+            }
+        } else if (hasMentions && cNew == '\u200E') {
+            out.add(SentinelRepair(newRight - 1, newRight, ""))
+            newRight--
+        } else {
+            break
+        }
+    }
+
+    var middleOrigCursor = origLeft
+    var j = newLeft
+    while (j < newRight) {
+        when (newSeq[j]) {
+            '\u200B' -> {
+                val nlIdx = origText.indexOf('\n', middleOrigCursor).let {
+                    if (it in middleOrigCursor until origRight) it else -1
+                }
+                val rep = classified.replacedSpans.firstOrNull { it.start >= middleOrigCursor && it.end <= origRight }
+                if (nlIdx != -1 && (rep == null || nlIdx < rep.start)) {
+                    if (nlIdx == origText.length - 1 && j + 1 < newRight && newSeq[j + 1] == '\u200B') {
+                        out.add(SentinelRepair(j, j + 2, "\n"))
+                        middleOrigCursor = nlIdx + 1
+                        j += 2
+                    } else {
+                        out.add(SentinelRepair(j, j + 1, "\n"))
+                        middleOrigCursor = nlIdx + 1
+                        j++
+                    }
+                } else if (rep != null) {
+                    out.add(SentinelRepair(j, j + 1, origText.substring(rep.start, rep.end)))
+                    middleOrigCursor = rep.end
+                    j++
+                } else {
+                    out.add(SentinelRepair(j, j + 1, ""))
+                    j++
+                }
+            }
+            '\uFEFF' -> {
+                val bqMatch = findNextBlockquotePrefixInRange(origText, middleOrigCursor, origRight, state)
+                if (bqMatch != null) {
+                    val (bqStart, prefixLen) = bqMatch
+                    out.add(SentinelRepair(j, j + 1, origText.substring(bqStart, bqStart + prefixLen)))
+                    middleOrigCursor = bqStart + prefixLen
+                } else {
+                    out.add(SentinelRepair(j, j + 1, ""))
+                }
+                j++
+            }
+            '\u200E' -> {
+                if (hasMentions) {
+                    out.add(SentinelRepair(j, j + 1, ""))
+                }
+                j++
+            }
+            else -> j++
+        }
+    }
+}
+
+private fun adjustOffsetForRepair(offset: Int, repair: SentinelRepair): Int {
+    val delta = repair.replacement.length - (repair.end - repair.start)
+    return when {
+        offset <= repair.start -> offset
+        offset >= repair.end -> offset + delta
+        else -> repair.start + repair.replacement.length
+    }
+}
+
+/**
+ * Prevents IME feedback of visual-only [applyMarkdownStyles] sentinels (`\u200B`, `\uFEFF`, `\u200E`)
+ * from overwriting markdown tokens (`\n`, `> `, replaced blocks) or leaking into [HyphenTextState].
+ */
+@OptIn(ExperimentalFoundationApi::class)
+private fun sanitizeOutputSentinels(
+    state: HyphenTextState,
+    buffer: TextFieldBuffer
+) {
+    val changes = buffer.changes
+    val changeCount = changes.changeCount
+    if (changeCount == 0) return
+
+    val newSeq = buffer.asCharSequence()
+    var hasZwOrBom = false
+    var hasLrm = false
+    for (i in 0 until changeCount) {
+        val r = changes.getRange(i)
+        val min = r.min.coerceIn(0, newSeq.length)
+        val max = r.max.coerceIn(min, newSeq.length)
+        for (j in min until max) {
+            when (newSeq[j]) {
+                '\u200B', '\uFEFF' -> hasZwOrBom = true
+                '\u200E' -> hasLrm = true
+            }
+        }
+        if (hasZwOrBom) break
+    }
+    if (!hasZwOrBom && !hasLrm) return
+
+    val origText = buffer.originalText.toString()
+    val classified = state.getClassifiedSpans(sourceText = origText)
+    val hasMentions = classified.mentionPrefixStarts.isNotEmpty()
+    if (!hasZwOrBom && !hasMentions) return
+
+    val repairs = mutableListOf<SentinelRepair>()
+    for (i in 0 until changeCount) {
+        val newRange = changes.getRange(i)
+        val origRange = changes.getOriginalRange(i)
+        val newMin = newRange.min.coerceIn(0, newSeq.length)
+        val newMax = newRange.max.coerceIn(newMin, newSeq.length)
+        val origMin = origRange.min.coerceIn(0, origText.length)
+        val origMax = origRange.max.coerceIn(origMin, origText.length)
+
+        var rangeHasSentinel = false
+        for (j in newMin until newMax) {
+            if (isOutputSentinel(newSeq[j], hasMentions)) {
+                rangeHasSentinel = true
+                break
+            }
+        }
+        if (!rangeHasSentinel) continue
+
+        collectSentinelRepairs(
+            state = state,
+            classified = classified,
+            origText = origText,
+            newSeq = newSeq,
+            origMin = origMin,
+            origMax = origMax,
+            newMin = newMin,
+            newMax = newMax,
+            hasMentions = hasMentions,
+            out = repairs
+        )
+    }
+    if (repairs.isEmpty()) return
+
+    var selStart = buffer.selection.start
+    var selEnd = buffer.selection.end
+    repairs.sortByDescending { it.start }
+    for (repair in repairs) {
+        buffer.replace(repair.start, repair.end, repair.replacement)
+        selStart = adjustOffsetForRepair(selStart, repair)
+        selEnd = adjustOffsetForRepair(selEnd, repair)
+    }
+    buffer.selection = TextRange(
+        selStart.coerceIn(0, buffer.length),
+        selEnd.coerceIn(0, buffer.length)
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 internal fun processMarkdownInput(
     state: HyphenTextState,
     buffer: TextFieldBuffer
 ) {
+    sanitizeOutputSentinels(state, buffer)
+
     val previousText = state.text
     val newLength = buffer.length
     val bufferCharSequence = buffer.asCharSequence()
@@ -1138,6 +1474,7 @@ internal fun Modifier.interceptLineEndTap(
         state.textFieldState.edit {
             selection = TextRange(originalOffset.coerceIn(0, length))
         }
+        state.clearUnfocusedCursor()
         state.focusRequester.requestFocus()
         if (!readOnly) {
             keyboardController?.show()

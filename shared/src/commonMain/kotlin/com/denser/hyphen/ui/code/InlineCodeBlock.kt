@@ -37,6 +37,11 @@ import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.LocalHyphenReadOnly
 import com.denser.hyphen.ui.style.HyphenStyleConfig
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.hyphen_code_copy
+import writer.shared.generated.resources.hyphen_code_edit
+import writer.shared.generated.resources.hyphen_empty_code_block
 
 @Composable
 internal fun InlineCodeBlock(
@@ -54,9 +59,10 @@ internal fun InlineCodeBlock(
     val density = LocalDensity.current
 
     val isDark = isSystemInDarkTheme()
-    val highlightedContent = remember(style.content, style.language, isDark) {
+    val emptyCodeBlockLabel = stringResource(Res.string.hyphen_empty_code_block)
+    val highlightedContent = remember(style.content, style.language, isDark, emptyCodeBlockLabel) {
         if (style.content.isEmpty()) {
-            AnnotatedString("(Empty code block)")
+            AnnotatedString(emptyCodeBlockLabel)
         } else {
             SyntaxHighlighter.highlight(style.content, style.language, isDark)
         }
@@ -115,7 +121,7 @@ internal fun InlineCodeBlock(
                 ) {
                     // Copy button
                     Text(
-                        text = "Copy",
+                        text = stringResource(Res.string.hyphen_code_copy),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.primary,
@@ -129,7 +135,7 @@ internal fun InlineCodeBlock(
                     // Edit button (only in editor mode)
                     if (!isReadOnly) {
                         Text(
-                            text = "Edit",
+                            text = stringResource(Res.string.hyphen_code_edit),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.primary,

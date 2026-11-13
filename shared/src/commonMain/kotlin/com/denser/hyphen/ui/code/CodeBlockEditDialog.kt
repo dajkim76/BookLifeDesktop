@@ -42,8 +42,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.jetbrains.compose.resources.painterResource
-import writer.shared.generated.resources.Res
-import writer.shared.generated.resources.ic_delete_24dp
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.*
 
 @Composable
 fun CodeBlockEditDialog(
@@ -81,7 +81,7 @@ fun CodeBlockEditDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Edit Code Block",
+                        text = stringResource(Res.string.hyphen_edit_code_block),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -93,7 +93,7 @@ fun CodeBlockEditDialog(
                         ) {
                             Icon(
                                 painter = painterResource(Res.drawable.ic_delete_24dp),
-                                contentDescription = "Delete Code Block",
+                                contentDescription = stringResource(Res.string.hyphen_delete_code_block),
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -105,7 +105,7 @@ fun CodeBlockEditDialog(
 
                 // Language input field
                 Text(
-                    text = "Language",
+                    text = stringResource(Res.string.hyphen_code_language),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -142,7 +142,7 @@ fun CodeBlockEditDialog(
                         ) {
                             if (language.isEmpty()) {
                                 Text(
-                                    text = "e.g. kotlin, python, json",
+                                    text = stringResource(Res.string.hyphen_code_language_hint),
                                     fontSize = 14.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -157,7 +157,7 @@ fun CodeBlockEditDialog(
 
                 // Code content input field
                 Text(
-                    text = "Code Content",
+                    text = stringResource(Res.string.hyphen_code_content),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -198,7 +198,7 @@ fun CodeBlockEditDialog(
                         ) {
                             if (content.isEmpty()) {
                                 Text(
-                                    text = "// Write your code here...",
+                                    text = stringResource(Res.string.hyphen_code_content_hint),
                                     fontSize = 13.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
@@ -219,7 +219,7 @@ fun CodeBlockEditDialog(
                 ) {
                     TextButton(onClick = onDismiss) {
                         Text(
-                            text = "Cancel",
+                            text = stringResource(Res.string.hyphen_cancel),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -230,7 +230,7 @@ fun CodeBlockEditDialog(
                         }
                     ) {
                         Text(
-                            text = "OK",
+                            text = stringResource(Res.string.hyphen_ok),
                             fontWeight = FontWeight.Bold
                         )
                     }

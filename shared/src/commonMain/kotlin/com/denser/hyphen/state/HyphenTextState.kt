@@ -20,6 +20,8 @@ import androidx.compose.ui.text.TextRange
 import com.denser.hyphen.markdown.MarkdownConstants
 import com.denser.hyphen.markdown.MarkdownProcessor
 import com.denser.hyphen.markdown.MarkdownSerializer
+import com.denser.hyphen.model.HyphenHeadingItem
+import com.denser.hyphen.model.HyphenTextCounts
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.model.StyleSets
@@ -146,6 +148,28 @@ class HyphenTextState(
     private var _cachedText: String? = null
     var spansVersion by mutableIntStateOf(0)
         internal set
+    var searchHighlights by mutableStateOf<List<TextRange>>(emptyList())
+        private set
+    var activeSearchIndex by mutableIntStateOf(-1)
+        private set
+    data class HyphenJumpRequest(
+        val offset: Int,
+        val nonce: Long,
+        val showUnfocusedCursor: Boolean
+    )
+
+    var jumpRequest by mutableStateOf<HyphenJumpRequest?>(null)
+        private set
+    internal var showUnfocusedCursor by mutableStateOf(false)
+        private set
+    private var unfocusedCursorExpectedText: String? = null
+    private var nextJumpNonce = 0L
+    internal var editorOverlay: Any? = null
+
+    internal fun isUnfocusedCursorActive(): Boolean {
+        // 매 드로우/커서 점멸마다 전체 문자열을 새로 할당하지 않도록 캐시된 text 프로퍼티를 재사용
+        return showUnfocusedCursor && !isFocused && unfocusedCursorExpectedText == text
+    }
     private var _cachedClassifiedSpans: com.denser.hyphen.ui.internal.HyphenOffsetMapper.ClassifiedSpans? = null
     private var _cachedClassifiedVersion: Int = -1
     private var _cachedClassifiedIndent: Int = -1
@@ -405,6 +429,41 @@ class HyphenTextState(
     }
 
     /**
+     * Removes the currently active trigger text (e.g. "/query"), shifts spans accordingly,
+     * places the cursor at the trigger start index, and clears the active trigger state.
+     */
+    fun consumeActiveTrigger(trigger: TriggerState? = null) {
+        val active = trigger ?: activeTrigger ?: return
+        val start = active.startIndex.coerceIn(0, text.length)
+        val end = (active.startIndex + active.config.trigger.length + active.query.length)
+            .coerceIn(start, text.length)
+        val removedLength = end - start
+
+        val baseSpans = _spans.filterNot {
+            it.style is MarkupStyle.Mention && it.style.id.isEmpty()
+        }
+
+        if (removedLength > 0) {
+            saveSnapshot(force = true)
+            textFieldState.edit {
+                replace(start, end, "")
+                selection = TextRange(start)
+            }
+            val shiftedSpans = SpanManager.shiftSpans(baseSpans, start, -removedLength)
+            updateSpansWithRefreshedBlocks(SpanManager.consolidateSpans(shiftedSpans))
+        } else {
+            replaceSpans(SpanManager.consolidateSpans(baseSpans))
+            // 제거할 텍스트가 없을 때만 커서 위치를 별도로 설정하여 중복 edit 트랜잭션 방지
+            textFieldState.edit {
+                selection = TextRange(start.coerceIn(0, length))
+            }
+        }
+
+        selectionManager.clear()
+        updateActiveTrigger(null)
+    }
+
+    /**
      * Programmatically activates a trigger at the current cursor position.
      * 
      * @param config The [TriggerConfig] to activate.
@@ -461,6 +520,223 @@ class HyphenTextState(
         selectionManager.clear()
     }
 
+    fun setSearchHighlights(
+        ranges: List<TextRange>,
+        activeIndex: Int = if (ranges.isNotEmpty()) 0 else -1
+    ) {
+        searchHighlights = ranges
+        activeSearchIndex = if (ranges.isEmpty()) -1 else activeIndex.coerceIn(0, ranges.lastIndex)
+    }
+
+    fun clearSearchHighlights() {
+        searchHighlights = emptyList()
+        activeSearchIndex = -1
+    }
+
+    /**
+     * Selects [start]..[end] for an active search match without requesting focus or marking
+     * [hasUserCursorInteraction], allowing toolbar styles to operate on the matched keyword
+     * without overwriting the saved cursor position on search navigation alone.
+     */
+    fun selectSearchMatch(start: Int, end: Int) {
+        val len = textFieldState.text.length
+        val safeStart = start.coerceIn(0, len)
+        val safeEnd = end.coerceIn(safeStart, len)
+        textFieldState.edit {
+            selection = TextRange(safeStart, safeEnd)
+        }
+        selectionManager.clear()
+        clearUnfocusedCursor()
+    }
+
+    /**
+     * Returns the current cursor character offset within [text].
+     */
+    fun getCursorOffset(): Int {
+        return textFieldState.selection.start.coerceIn(0, textFieldState.text.length)
+    }
+
+    /**
+     * Returns the 0-based line index of the current cursor position within [text].
+     */
+    fun getCursorLine(): Int {
+        val text = textFieldState.text
+        val cursor = getCursorOffset()
+        var line = 0
+        for (i in 0 until cursor) {
+            if (text[i] == '\n') line++
+        }
+        return line
+    }
+
+    /**
+     * Returns the starting character offset of the specified 0-based [line] within [text].
+     */
+    fun getOffsetForLine(line: Int): Int {
+        if (line <= 0) return 0
+        val text = textFieldState.text
+        var currentLine = 0
+        for (i in 0 until text.length) {
+            if (text[i] == '\n') {
+                currentLine++
+                if (currentLine == line) {
+                    return i + 1
+                }
+            }
+        }
+        // Clamp out-of-range lines to the start of the last line.
+        for (i in text.length - 1 downTo 0) {
+            if (text[i] == '\n') {
+                return i + 1
+            }
+        }
+        return 0
+    }
+
+    /**
+     * Moves the cursor to [offset] and requests the editor to scroll that position into view.
+     */
+    fun scrollToOffset(offset: Int) {
+        requestJumpToOffset(offset, showCursorWithoutFocus = false)
+    }
+
+    /**
+     * Moves the cursor to [offset], scrolls that position into view, and shows the cursor
+     * indicator even when unfocused without requesting focus or raising the soft keyboard.
+     */
+    fun scrollToOffsetWithoutKeyboard(offset: Int) {
+        requestJumpToOffset(offset, showCursorWithoutFocus = true)
+    }
+
+    /**
+     * Moves the cursor to the start of 0-based [line], scrolls it into view, and shows the
+     * cursor indicator even when unfocused without requesting focus or raising the soft keyboard.
+     */
+    fun scrollToLineWithoutKeyboard(line: Int) {
+        scrollToOffsetWithoutKeyboard(getOffsetForLine(line))
+    }
+
+    /**
+     * Clears the unfocused cursor indicator if currently shown.
+     */
+    fun clearUnfocusedCursor() {
+        showUnfocusedCursor = false
+        unfocusedCursorExpectedText = null
+    }
+
+    private fun requestJumpToOffset(offset: Int, showCursorWithoutFocus: Boolean) {
+        val rawMarkdown = currentRawMarkdown
+        if (rawMarkdown != null) {
+            // Raw 마크다운 모드에서는 raw 문자열 길이를 기준으로 오프셋을 보정하고 Rich textFieldState는 건드리지 않음
+            val safeRawOffset = offset.coerceIn(0, rawMarkdown.length)
+            if (!showCursorWithoutFocus) {
+                hasUserCursorInteraction = true
+            }
+            showUnfocusedCursor = false
+            unfocusedCursorExpectedText = null
+            nextJumpNonce += 1L
+            jumpRequest = HyphenJumpRequest(
+                offset = safeRawOffset,
+                nonce = nextJumpNonce,
+                showUnfocusedCursor = false
+            )
+            return
+        }
+
+        // 캐시된 text 프로퍼티를 재사용하여 불필요한 toString() 할당 방지
+        val currentText = text
+        val safeOffset = offset.coerceIn(0, currentText.length)
+        textFieldState.edit {
+            selection = TextRange(safeOffset)
+        }
+        if (!showCursorWithoutFocus) {
+            hasUserCursorInteraction = true
+        }
+        val shouldShow = showCursorWithoutFocus && !isFocused
+        showUnfocusedCursor = shouldShow
+        unfocusedCursorExpectedText = if (shouldShow) currentText else null
+        nextJumpNonce += 1L
+        jumpRequest = HyphenJumpRequest(
+            offset = safeOffset,
+            nonce = nextJumpNonce,
+            showUnfocusedCursor = shouldShow
+        )
+    }
+
+    // 치환 블록(이미지/테이블/코드블록/구분선) 및 Passthrough 스팬의 내부 플레이스홀더가 깨지지 않도록 치환 대상에서 제외
+    private fun overlapsProtectedSpan(
+        start: Int,
+        end: Int,
+        spans: List<MarkupStyleRange> = _spans
+    ): Boolean {
+        return spans.any { span ->
+            val isProtected = span.style is MarkupStyle.Image ||
+                span.style is MarkupStyle.Table ||
+                span.style is MarkupStyle.CodeBlock ||
+                span.style is MarkupStyle.HorizontalRule ||
+                span.style is MarkupStyle.Passthrough
+            isProtected && start < span.end && span.start < end
+        }
+    }
+
+    /**
+     * Replaces the given [start]..[end] range in [text] with [replacement], preserving spans and undo history.
+     */
+    fun replaceRange(start: Int, end: Int, replacement: String) {
+        val len = textFieldState.text.length
+        val safeStart = start.coerceIn(0, len)
+        val safeEnd = end.coerceIn(safeStart, len)
+        if (overlapsProtectedSpan(safeStart, safeEnd)) return
+        saveSnapshot(force = true)
+
+        textFieldState.edit {
+            replace(safeStart, safeEnd, replacement)
+            this.selection = TextRange(safeStart + replacement.length)
+        }
+
+        val lengthDiff = replacement.length - (safeEnd - safeStart)
+        val shiftedSpans = SpanManager.shiftSpans(_spans, safeStart, lengthDiff)
+        updateSpansWithRefreshedBlocks(shiftedSpans)
+        selectionManager.clear()
+    }
+
+    /**
+     * Replaces all given [ranges] with [replacement] in a single undoable operation.
+     */
+    fun replaceAll(ranges: List<TextRange>, replacement: String) {
+        if (ranges.isEmpty()) return
+        val textLen = textFieldState.text.length
+        // 치환 블록 및 Passthrough 구간과 겹치는 범위는 건너뛰어 블록 데이터 정합성 유지
+        val validRanges = ranges.filterNot { range ->
+            val safeStart = range.start.coerceIn(0, textLen)
+            val safeEnd = range.end.coerceIn(safeStart, textLen)
+            overlapsProtectedSpan(safeStart, safeEnd)
+        }
+        if (validRanges.isEmpty()) return
+        val sortedDesc = validRanges.sortedByDescending { it.start }
+        saveSnapshot(force = true)
+
+        var updatedSpans = _spans.toList()
+        textFieldState.edit {
+            for (range in sortedDesc) {
+                val len = this.length
+                val safeStart = range.start.coerceIn(0, len)
+                val safeEnd = range.end.coerceIn(safeStart, len)
+                replace(safeStart, safeEnd, replacement)
+                val lengthDiff = replacement.length - (safeEnd - safeStart)
+                updatedSpans = SpanManager.shiftSpans(updatedSpans, safeStart, lengthDiff)
+            }
+            val lastReplaced = sortedDesc.lastOrNull()
+            if (lastReplaced != null) {
+                val cursor = (lastReplaced.start + replacement.length).coerceIn(0, this.length)
+                this.selection = TextRange(cursor)
+            }
+        }
+
+        updateSpansWithRefreshedBlocks(updatedSpans)
+        selectionManager.clear()
+    }
+
     private fun updateSpansWithRefreshedBlocks(
         spans: List<MarkupStyleRange>,
         textSeq: CharSequence = textFieldState.text
@@ -480,6 +756,13 @@ class HyphenTextState(
     }
 
     /**
+     * Whether the user has explicitly focused the editor or triggered a user-initiated
+     * cursor movement since initialization or the last [setMarkdownAsync] load.
+     */
+    var hasUserCursorInteraction: Boolean = false
+        private set
+
+    /**
      * Whether the text field currently has input focus.
      *
      * Kept in sync by [com.denser.hyphen.ui.HyphenBasicTextEditor] via `onFocusChanged`. Used by [SelectionManager]
@@ -491,6 +774,10 @@ class HyphenTextState(
         get() = selectionManager.isFocused
         set(value) {
             selectionManager.isFocused = value
+            if (value) {
+                hasUserCursorInteraction = true
+                clearUnfocusedCursor()
+            }
         }
 
     val focusRequester = FocusRequester()
@@ -856,7 +1143,7 @@ class HyphenTextState(
             }
 
             var finalSpans: List<MarkupStyleRange>
-            activeTrigger?.let { trigger ->
+            activeTrigger?.takeIf { it.config.isMention }?.let { trigger ->
                 val cleanLengthDifference = markdownResult.cleanText.length - newText.length
                 val shiftedStart = if (trigger.startIndex >= changeOrigin) {
                     trigger.startIndex + cleanLengthDifference
@@ -927,7 +1214,7 @@ class HyphenTextState(
 
             val inlineShifted = updatedSpans.filterNot { BlockStyleManager.isBlockStyle(it.style) }
 
-            activeTrigger?.let { trigger ->
+            activeTrigger?.takeIf { it.config.isMention }?.let { trigger ->
                 val safeStart = trigger.startIndex.coerceIn(0, newText.length)
                 val safeEnd = cursorPosition.coerceIn(safeStart, newText.length)
                 val triggerSpan = MarkupStyleRange(
@@ -1980,6 +2267,47 @@ class HyphenTextState(
     }
 
     /**
+     * Computes line, word, and character counts from the visible body text of this editor state.
+     * Works seamlessly in both rich mode and raw-Markdown mode.
+     */
+    fun getTextCounts(): HyphenTextCounts = HyphenTextCounter.count(this)
+
+    /**
+     * Extracts heading outline items (`H1`–`H6`) in document order along with their character offsets.
+     * Works in both rich mode (via [spans] and [text]) and active raw-Markdown mode ([currentRawMarkdown]).
+     */
+    fun getHeadingOutline(): List<HyphenHeadingItem> {
+        val raw = currentRawMarkdown
+        if (raw != null) {
+            return extractMarkdownHeadingOutline(raw)
+        }
+        val currentText = text
+        if (currentText.isEmpty()) return emptyList()
+        return _spans
+            .mapNotNull { span ->
+                val level = headingLevelForStyle(span.style) ?: return@mapNotNull null
+                val safeStart = span.start.coerceIn(0, currentText.length)
+                val safeEnd = span.end.coerceIn(safeStart, currentText.length)
+                val title = currentText.substring(safeStart, safeEnd)
+                    .replace("\u200B", "")
+                    .trim()
+                if (title.isEmpty()) return@mapNotNull null
+                HyphenHeadingItem(level = level, title = title, offset = safeStart)
+            }
+            .sortedBy { it.offset }
+    }
+
+    private fun headingLevelForStyle(style: MarkupStyle): Int? = when (style) {
+        MarkupStyle.H1 -> 1
+        MarkupStyle.H2 -> 2
+        MarkupStyle.H3 -> 3
+        MarkupStyle.H4 -> 4
+        MarkupStyle.H5 -> 5
+        MarkupStyle.H6 -> 6
+        else -> null
+    }
+
+    /**
      * Programmatically replaces the entire contents of the editor with new Markdown.
      * This resets the undo/redo history and clears any pending overrides.
      * * @param markdown The Markdown string to parse and display.
@@ -2051,6 +2379,7 @@ class HyphenTextState(
                 rawInitialMarkdown = null
                 selectionManager.clear()
                 historyManager.clear()
+                hasUserCursorInteraction = false
             }
             delay(50)
         } finally {
@@ -2116,16 +2445,22 @@ class HyphenTextState(
                     }
                     if (isInsideCompletedMention) break
 
-                    val candidateStart = currentText.substring(searchStart, (searchStart + config.trigger.length).coerceAtMost(currentText.length))
-                    if (candidateStart == config.trigger) {
-                        val textSinceTrigger = currentText.substring(searchStart + config.trigger.length, cursor)
+                    // 역방향 탐색 루프에서 매 위치마다 substring을 할당하지 않고 startsWith로 비교
+                    if (currentText.startsWith(config.trigger, searchStart)) {
+                        val hasValidLeading = !config.requireLeadingWhitespace ||
+                            searchStart == 0 ||
+                            currentText[searchStart - 1].let { it.isWhitespace() || it == '\n' || it == '\u00A0' }
 
-                        val isAlreadyClosed = config.endTrigger?.let { textSinceTrigger.contains(it) } ?: false
+                        if (hasValidLeading) {
+                            val textSinceTrigger = currentText.substring(searchStart + config.trigger.length, cursor)
 
-                        if (!isAlreadyClosed) {
-                            val query = textSinceTrigger
-                            updateActiveTrigger(TriggerState(config, searchStart, query))
-                            return@forEach
+                            val isAlreadyClosed = config.endTrigger?.let { textSinceTrigger.contains(it) } ?: false
+
+                            if (!isAlreadyClosed) {
+                                val query = textSinceTrigger
+                                updateActiveTrigger(TriggerState(config, searchStart, query))
+                                return@forEach
+                            }
                         }
                     }
                     searchStart--
@@ -2297,6 +2632,7 @@ class HyphenTextState(
     }
 
     internal fun saveSnapshot(force: Boolean = false) {
+        hasUserCursorInteraction = true
         historyManager.saveSnapshot({ getCurrentSnapshot() }, force)
     }
 
@@ -2351,6 +2687,49 @@ class HyphenTextState(
             nl = text.indexOf('\n', j + 1)
         }
         return len
+    }
+
+    companion object {
+        private val ATX_HEADING_REGEX = Regex("""^(#{1,6})[ \t]+(.+?)[ \t]*#*$""")
+        private val FENCE_OPEN_REGEX = Regex("""^(`{3,}|~{3,})""")
+
+        /**
+         * Parses ATX headings (`# H1` through `###### H6`) and their starting character offsets
+         * from a raw Markdown string, ignoring headings inside fenced code blocks.
+         */
+        fun extractMarkdownHeadingOutline(markdown: String): List<HyphenHeadingItem> {
+            if (markdown.isEmpty()) return emptyList()
+            val result = mutableListOf<HyphenHeadingItem>()
+            var offset = 0
+            var activeFenceChar: Char? = null
+            var activeFenceLen = 0
+
+            for (line in markdown.split('\n')) {
+                val trimmedStart = line.trimStart()
+                val fenceMatch = FENCE_OPEN_REGEX.find(trimmedStart)
+                if (fenceMatch != null) {
+                    val fence = fenceMatch.groupValues[1]
+                    if (activeFenceChar == null) {
+                        activeFenceChar = fence[0]
+                        activeFenceLen = fence.length
+                    } else if (fence[0] == activeFenceChar && fence.length >= activeFenceLen) {
+                        activeFenceChar = null
+                        activeFenceLen = 0
+                    }
+                } else if (activeFenceChar == null) {
+                    val match = ATX_HEADING_REGEX.matchEntire(line)
+                    if (match != null) {
+                        val level = match.groupValues[1].length
+                        val title = match.groupValues[2].trim()
+                        if (title.isNotEmpty()) {
+                            result.add(HyphenHeadingItem(level = level, title = title, offset = offset))
+                        }
+                    }
+                }
+                offset += line.length + 1
+            }
+            return result
+        }
     }
 }
 

@@ -59,6 +59,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
@@ -66,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -93,6 +95,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.channels.Channel
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.*
 
 private fun Modifier.mouseWheelHorizontalScroll(scrollState: ScrollState): Modifier = this.pointerInput(scrollState) {
@@ -114,9 +117,44 @@ private fun Modifier.mouseWheelHorizontalScroll(scrollState: ScrollState): Modif
     }
 }
 
+class HyphenEditorOverlayState {
+    val findReplaceVisible = mutableStateOf(false)
+    val outlineDialogVisible = mutableStateOf(false)
+    val textCountDialogVisible = mutableStateOf(false)
+    val findQuery = mutableStateOf("")
+    val replaceQuery = mutableStateOf("")
+    val caseSensitive = mutableStateOf(false)
+    val activeMatchIndex = mutableIntStateOf(0)
+    val searchNavigationNonce = mutableIntStateOf(0)
+    val hasAccessoryBar = mutableStateOf(false)
+    val findFocusRequester = FocusRequester()
+    var onMarkdownChange: () -> Unit = {}
+
+    var isFindReplaceVisible: Boolean
+        get() = findReplaceVisible.value
+        set(value) {
+            findReplaceVisible.value = value
+        }
+    var isOutlineDialogVisible: Boolean
+        get() = outlineDialogVisible.value
+        set(value) {
+            outlineDialogVisible.value = value
+        }
+    var isTextCountDialogVisible: Boolean
+        get() = textCountDialogVisible.value
+        set(value) {
+            textCountDialogVisible.value = value
+        }
+}
+
 object HyphenToolbarDefaults {
     val scrollState = ScrollState(0)
     val accessoryScrollState = ScrollState(0)
+
+    fun getOverlayState(state: HyphenTextState): HyphenEditorOverlayState {
+        return (state.editorOverlay as? HyphenEditorOverlayState)
+            ?: HyphenEditorOverlayState().also { state.editorOverlay = it }
+    }
 }
 
 @Composable
@@ -128,8 +166,16 @@ fun HyphenAccessoryBar(
     onToggleRawMode: () -> Unit = {},
     scrollState: ScrollState = HyphenToolbarDefaults.accessoryScrollState
 ) {
+    val overlayState = remember(state) { HyphenToolbarDefaults.getOverlayState(state) }
+    DisposableEffect(overlayState) {
+        overlayState.hasAccessoryBar.value = true
+        onDispose {
+            overlayState.hasAccessoryBar.value = false
+        }
+    }
+
     AnimatedVisibility(
-        visible = state.isFocused,
+        visible = state.isFocused || overlayState.isFindReplaceVisible,
         enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
         exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
         modifier = modifier
@@ -139,13 +185,39 @@ fun HyphenAccessoryBar(
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 8.dp
         ) {
-            HyphenToolbar(
-                state = state,
-                isRawMode = isRawMode,
-                rawTextFieldState = rawTextFieldState,
-                onToggleRawMode = onToggleRawMode,
-                scrollState = scrollState
-            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AnimatedVisibility(visible = overlayState.isFindReplaceVisible) {
+                    EditorFindReplaceBar(
+                        state = state,
+                        overlayState = overlayState,
+                        isRawMode = isRawMode,
+                        rawTextFieldState = rawTextFieldState
+                    )
+                }
+                HyphenToolbar(
+                    state = state,
+                    isRawMode = isRawMode,
+                    rawTextFieldState = rawTextFieldState,
+                    onToggleRawMode = onToggleRawMode,
+                    showFindReplaceButton = true,
+                    isFindReplaceVisible = overlayState.isFindReplaceVisible,
+                    onToggleFindReplace = {
+                        overlayState.isFindReplaceVisible = !overlayState.isFindReplaceVisible
+                        if (!overlayState.isFindReplaceVisible) {
+                            state.clearSearchHighlights()
+                        }
+                    },
+                    showOutlineButton = true,
+                    onOpenOutline = {
+                        overlayState.isOutlineDialogVisible = true
+                    },
+                    showTextCountButton = true,
+                    onOpenTextCount = {
+                        overlayState.isTextCountDialogVisible = true
+                    },
+                    scrollState = scrollState
+                )
+            }
         }
     }
 }
@@ -158,36 +230,17 @@ fun HyphenToolbar(
     isRawMode: Boolean = false,
     rawTextFieldState: TextFieldState? = null,
     onToggleRawMode: () -> Unit = {},
+    showFindReplaceButton: Boolean = false,
+    isFindReplaceVisible: Boolean = false,
+    onToggleFindReplace: () -> Unit = {},
+    showOutlineButton: Boolean = false,
+    onOpenOutline: () -> Unit = {},
+    showTextCountButton: Boolean = false,
+    onOpenTextCount: () -> Unit = {},
     scrollState: ScrollState = HyphenToolbarDefaults.scrollState
 ) {
     val isDark = isSystemInDarkTheme()
-    val colorScheme = if (isDark) {
-        darkColorScheme(
-            primary = Color(0xFF90CAF9),
-            onPrimary = Color(0xFF003258),
-            primaryContainer = Color(0xFF004881),
-            onPrimaryContainer = Color(0xFFD1E4FF),
-            surface = Color(0xFF1E1E1E),
-            background = Color(0xFF121212),
-            onSurface = Color(0xFFE0E0E0),
-            onSurfaceVariant = Color(0xFF9E9E9E),
-            outlineVariant = Color(0xFF383838),
-            secondaryContainer = Color(0xFF3A3F4B),
-            onSecondaryContainer = Color(0xFF90CAF9)
-        )
-    } else {
-        lightColorScheme(
-            primary = Color(0xFF1976D2),
-            onPrimary = Color.White,
-            surface = Color(0xFFFFFFFF),
-            background = Color(0xFFF5F5F5),
-            onSurface = Color(0xFF212121),
-            onSurfaceVariant = Color(0xFF757575),
-            outlineVariant = Color(0xFFE0E0E0),
-            secondaryContainer = Color(0xFFE2E7F0),
-            onSecondaryContainer = Color(0xFF3F51B5)
-        )
-    }
+    val colorScheme = writerEditorColorScheme(isDark)
 
     MaterialTheme(colorScheme = colorScheme) {
         Surface(
@@ -246,7 +299,7 @@ fun HyphenToolbar(
                     // Headings
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_h1,
-                        contentDescription = "Heading 1",
+                        contentDescription = stringResource(Res.string.fmt_heading_1),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.H1),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -258,7 +311,7 @@ fun HyphenToolbar(
                     )
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_h2,
-                        contentDescription = "Heading 2",
+                        contentDescription = stringResource(Res.string.fmt_heading_2),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.H2),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -270,7 +323,7 @@ fun HyphenToolbar(
                     )
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_h3,
-                        contentDescription = "Heading 3",
+                        contentDescription = stringResource(Res.string.fmt_heading_3),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.H3),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -291,7 +344,7 @@ fun HyphenToolbar(
                     // Lists & Tasks
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_list_unordered,
-                        contentDescription = "Bullet List",
+                        contentDescription = stringResource(Res.string.fmt_bullet_list),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.BulletList),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -303,7 +356,7 @@ fun HyphenToolbar(
                     )
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_list_ordered,
-                        contentDescription = "Ordered List",
+                        contentDescription = stringResource(Res.string.fmt_ordered_list),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.OrderedList),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -315,7 +368,7 @@ fun HyphenToolbar(
                     )
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_checkbox,
-                        contentDescription = "Task List",
+                        contentDescription = stringResource(Res.string.fmt_checkbox),
                         isActive = !isRawMode && (state.hasStyle(MarkupStyle.CheckboxUnchecked) || state.hasStyle(MarkupStyle.CheckboxChecked)),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -329,7 +382,7 @@ fun HyphenToolbar(
                     // Indent & Line Delete
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_indent_decre,
-                        contentDescription = "Decrease Indent",
+                        contentDescription = stringResource(Res.string.fmt_outdent),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit { outdentRaw(this) }
@@ -341,7 +394,7 @@ fun HyphenToolbar(
 
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_indent_incre,
-                        contentDescription = "Increase Indent",
+                        contentDescription = stringResource(Res.string.fmt_indent),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit { insertRawMarkdown(this, "    ", isLineStart = true) }
@@ -354,7 +407,7 @@ fun HyphenToolbar(
                     // Insert Image
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_image,
-                        contentDescription = "Insert Image",
+                        contentDescription = stringResource(Res.string.fmt_insert_image),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit {
@@ -369,7 +422,7 @@ fun HyphenToolbar(
                     // Insert Link
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_link,
-                        contentDescription = "Insert Link",
+                        contentDescription = stringResource(Res.string.fmt_insert_link),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit {
@@ -383,7 +436,7 @@ fun HyphenToolbar(
 
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_delete_line,
-                        contentDescription = "Delete Line",
+                        contentDescription = stringResource(Res.string.fmt_delete_line),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit { deleteLineRaw(this) }
@@ -395,7 +448,7 @@ fun HyphenToolbar(
 
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_table,
-                        contentDescription = "Insert Table",
+                        contentDescription = stringResource(Res.string.fmt_insert_table),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit {
@@ -409,7 +462,7 @@ fun HyphenToolbar(
 
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_code_block,
-                        contentDescription = "Insert Code Block",
+                        contentDescription = stringResource(Res.string.fmt_code_block),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit {
@@ -423,7 +476,7 @@ fun HyphenToolbar(
 
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_hr,
-                        contentDescription = "Insert Divider",
+                        contentDescription = stringResource(Res.string.fmt_insert_divider),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit {
@@ -438,7 +491,7 @@ fun HyphenToolbar(
                     // Superscript & Subscript
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_superscript,
-                        contentDescription = "Superscript",
+                        contentDescription = stringResource(Res.string.fmt_superscript),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.Superscript),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -450,7 +503,7 @@ fun HyphenToolbar(
                     )
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_subscript,
-                        contentDescription = "Subscript",
+                        contentDescription = stringResource(Res.string.fmt_subscript),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.Subscript),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -471,7 +524,7 @@ fun HyphenToolbar(
                     // Undo / Redo
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_undo,
-                        contentDescription = "Undo",
+                        contentDescription = stringResource(Res.string.fmt_undo),
                         enabled = if (isRawMode && rawTextFieldState != null) rawTextFieldState.undoState.canUndo else state.canUndo,
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -484,7 +537,7 @@ fun HyphenToolbar(
 
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_redo,
-                        contentDescription = "Redo",
+                        contentDescription = stringResource(Res.string.fmt_redo),
                         enabled = if (isRawMode && rawTextFieldState != null) rawTextFieldState.undoState.canRedo else state.canRedo,
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -502,8 +555,49 @@ fun HyphenToolbar(
                         color = MaterialTheme.colorScheme.outlineVariant
                     )
 
+                    if (showFindReplaceButton) {
+                        ToolbarTooltip(tooltipText = stringResource(Res.string.find_and_replace)) {
+                            IconToggleButton(
+                                checked = isFindReplaceVisible,
+                                onCheckedChange = { onToggleFindReplace() },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .focusProperties { canFocus = false },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = IconButtonDefaults.iconToggleButtonColors(
+                                    checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    containerColor = Color.Transparent,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            ) {
+                                Icon(
+                                    painter = painterResource(Res.drawable.fmt_search),
+                                    contentDescription = stringResource(Res.string.find_and_replace),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (showOutlineButton) {
+                        ToolbarIconButton(
+                            iconRes = Res.drawable.fmt_outline,
+                            contentDescription = stringResource(Res.string.heading_outline),
+                            onClick = onOpenOutline
+                        )
+                    }
+
+                    if (showTextCountButton) {
+                        ToolbarIconButton(
+                            iconRes = Res.drawable.fmt_text_count,
+                            contentDescription = stringResource(Res.string.text_count_info),
+                            onClick = onOpenTextCount
+                        )
+                    }
+
                     // Markdown Raw Text Edit Toggle Button
-                    ToolbarTooltip(tooltipText = if (isRawMode) "Return to Rich Editor" else "Edit Raw Markdown") {
+                    ToolbarTooltip(tooltipText = if (isRawMode) stringResource(Res.string.fmt_return_rich_editor) else stringResource(Res.string.fmt_edit_raw_markdown)) {
                         IconToggleButton(
                             checked = isRawMode,
                             onCheckedChange = { onToggleRawMode() },
@@ -520,7 +614,7 @@ fun HyphenToolbar(
                         ) {
                             Icon(
                                 painter = painterResource(Res.drawable.ic_markdown),
-                                contentDescription = if (isRawMode) "Return to Rich Editor" else "Edit Raw Markdown",
+                                contentDescription = if (isRawMode) stringResource(Res.string.fmt_return_rich_editor) else stringResource(Res.string.fmt_edit_raw_markdown),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -550,7 +644,7 @@ internal fun HyphenTextStyleButtons(
 
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_bold,
-        contentDescription = "Bold",
+        contentDescription = stringResource(Res.string.fmt_bold),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.Bold),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -562,7 +656,7 @@ internal fun HyphenTextStyleButtons(
     )
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_italic,
-        contentDescription = "Italic",
+        contentDescription = stringResource(Res.string.fmt_italic),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.Italic),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -574,7 +668,7 @@ internal fun HyphenTextStyleButtons(
     )
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_under,
-        contentDescription = "Underline",
+        contentDescription = stringResource(Res.string.fmt_underline),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.Underline),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -586,7 +680,7 @@ internal fun HyphenTextStyleButtons(
     )
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_strike,
-        contentDescription = "Strikethrough",
+        contentDescription = stringResource(Res.string.fmt_strikethrough),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.Strikethrough),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -598,7 +692,7 @@ internal fun HyphenTextStyleButtons(
     )
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_highlight,
-        contentDescription = "Highlight",
+        contentDescription = stringResource(Res.string.fmt_highlight),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.Highlight),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -610,7 +704,7 @@ internal fun HyphenTextStyleButtons(
     )
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_code,
-        contentDescription = "Inline Code",
+        contentDescription = stringResource(Res.string.fmt_inline_code),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.InlineCode),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -625,7 +719,7 @@ internal fun HyphenTextStyleButtons(
     var showStyleMenu by remember { mutableStateOf(false) }
 
     Box {
-        ToolbarTooltip(tooltipText = "Text Style") {
+        ToolbarTooltip(tooltipText = stringResource(Res.string.fmt_text_style)) {
             IconButton(
                 onClick = { showStyleMenu = true },
                 modifier = Modifier
@@ -637,7 +731,7 @@ internal fun HyphenTextStyleButtons(
             ) {
                 Icon(
                     painter = painterResource(Res.drawable.fmt_style),
-                    contentDescription = "Text Style",
+                    contentDescription = stringResource(Res.string.fmt_text_style),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -668,7 +762,7 @@ internal fun HyphenTextStyleButtons(
                                 )
                         )
                         Text(
-                            text = "Reset Style",
+                            text = stringResource(Res.string.fmt_reset_style),
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -930,7 +1024,7 @@ private fun HyphenFloatingSelectionMenu(
                         )
 
                         Box {
-                            ToolbarTooltip(tooltipText = "More") {
+                            ToolbarTooltip(tooltipText = stringResource(Res.string.fmt_more)) {
                                 IconButton(
                                     onClick = { showMoreMenu = true },
                                     modifier = Modifier
@@ -942,7 +1036,7 @@ private fun HyphenFloatingSelectionMenu(
                                 ) {
                                     Icon(
                                         painter = painterResource(Res.drawable.fmt_more_vert),
-                                        contentDescription = "More",
+                                        contentDescription = stringResource(Res.string.fmt_more),
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }

@@ -37,7 +37,14 @@ fun HyphenInlinePopup(
 
                 var y = anchorBounds.bottom + verticalGap
                 if (y + popupContentSize.height > windowSize.height - screenPadding) {
-                    y = anchorBounds.top - popupContentSize.height - verticalGap
+                    val aboveY = anchorBounds.top - popupContentSize.height - verticalGap
+                    val spaceBelow = windowSize.height - screenPadding - (anchorBounds.bottom + verticalGap)
+                    val spaceAbove = anchorBounds.top - verticalGap - screenPadding
+                    y = if (aboveY >= screenPadding || spaceAbove > spaceBelow) {
+                        aboveY
+                    } else {
+                        windowSize.height - screenPadding - popupContentSize.height
+                    }
                 }
 
                 val maxY = (windowSize.height - popupContentSize.height - screenPadding).coerceAtLeast(screenPadding)

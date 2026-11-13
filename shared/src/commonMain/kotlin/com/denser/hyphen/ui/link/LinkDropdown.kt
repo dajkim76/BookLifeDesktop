@@ -22,9 +22,8 @@ import androidx.compose.ui.unit.dp
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import org.jetbrains.compose.resources.painterResource
-import writer.shared.generated.resources.Res
-import writer.shared.generated.resources.edit_square_24dp
-import writer.shared.generated.resources.open_in_new_24dp
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.*
 
 @Composable
 internal fun LinkDropdown(
@@ -75,7 +74,7 @@ internal fun LinkDropdown(
         DropdownMenuItem(
             text = {
                 Text(
-                    "Follow Link",
+                    stringResource(Res.string.hyphen_link_follow),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -92,7 +91,7 @@ internal fun LinkDropdown(
         DropdownMenuItem(
             text = {
                 Text(
-                    "Edit Link",
+                    stringResource(Res.string.hyphen_link_edit),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },

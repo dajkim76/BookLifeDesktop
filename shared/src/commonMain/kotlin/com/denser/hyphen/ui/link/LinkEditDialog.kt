@@ -50,8 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.painterResource
-import writer.shared.generated.resources.Res
-import writer.shared.generated.resources.link_24dp
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,7 +103,7 @@ internal fun LinkEditDialog(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "Edit link",
+                        text = stringResource(Res.string.hyphen_link_edit),
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -128,13 +128,13 @@ internal fun LinkEditDialog(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     LinkField(
-                        label = "Display text",
+                        label = stringResource(Res.string.hyphen_link_display_text),
                         value = text,
                         onValueChange = {
                             text = it
                             showSuggestions = true
                         },
-                        placeholder = "Link label",
+                        placeholder = stringResource(Res.string.hyphen_link_label_hint),
                         keyboardOptions = KeyboardOptions(
                             imeAction = ImeAction.Next,
                         ),
@@ -199,7 +199,7 @@ internal fun LinkEditDialog(
                         }
                     }
                     LinkField(
-                        label = "URL",
+                        label = stringResource(Res.string.hyphen_link_url),
                         value = url,
                         onValueChange = { url = it },
                         placeholder = "https://",
@@ -213,7 +213,7 @@ internal fun LinkEditDialog(
                     )
 
                     Text(
-                        text = "Long press a link to edit it.",
+                        text = stringResource(Res.string.hyphen_link_edit_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                     )
@@ -236,14 +236,14 @@ internal fun LinkEditDialog(
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                     ) {
-                        Text("Cancel", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(Res.string.hyphen_cancel), style = MaterialTheme.typography.labelLarge)
                     }
                     Button(
                         onClick = handleConfirm,
                         enabled = text.isNotBlank(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     ) {
-                        Text("Apply", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(Res.string.hyphen_apply), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

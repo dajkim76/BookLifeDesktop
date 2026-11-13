@@ -38,6 +38,9 @@ import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.LocalHyphenReadOnly
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.hyphen_image_load_failed
 
 @Composable
 internal fun InlineImage(
@@ -172,7 +175,7 @@ internal fun InlineImage(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = style.alt.ifEmpty { "Image load failed" },
+                        text = style.alt.ifEmpty { stringResource(Res.string.hyphen_image_load_failed) },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

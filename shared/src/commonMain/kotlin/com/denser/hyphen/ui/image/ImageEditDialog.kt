@@ -46,8 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.SubcomposeAsyncImage
 import org.jetbrains.compose.resources.painterResource
-import writer.shared.generated.resources.Res
-import writer.shared.generated.resources.ic_delete_24dp
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +79,7 @@ fun ImageEditDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (initialUrl.isEmpty()) "Insert Image" else "Edit Image",
+                    text = if (initialUrl.isEmpty()) stringResource(Res.string.hyphen_image_insert) else stringResource(Res.string.hyphen_image_edit),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
@@ -90,7 +90,7 @@ fun ImageEditDialog(
                     ) {
                         Icon(
                             painter = painterResource(Res.drawable.ic_delete_24dp),
-                            contentDescription = "Delete Image",
+                            contentDescription = stringResource(Res.string.hyphen_image_delete),
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(22.dp)
                         )
@@ -106,10 +106,10 @@ fun ImageEditDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ImageField(
-                    label = "Placeholder (Alt text)",
+                    label = stringResource(Res.string.hyphen_image_alt_label),
                     value = alt,
                     onValueChange = { alt = it },
-                    placeholder = "Image description",
+                    placeholder = stringResource(Res.string.hyphen_image_alt_hint),
                     keyboardOptions = KeyboardOptions(
                         imeAction = ImeAction.Next,
                     ),
@@ -117,10 +117,10 @@ fun ImageEditDialog(
                 )
 
                 ImageField(
-                    label = "Image URL or Path",
+                    label = stringResource(Res.string.hyphen_image_url_label),
                     value = url,
                     onValueChange = { url = it },
-                    placeholder = "https:// or image path",
+                    placeholder = stringResource(Res.string.hyphen_image_url_hint),
                     monospace = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Uri,
@@ -134,10 +134,10 @@ fun ImageEditDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ImageField(
-                        label = "Width (dp, opt)",
+                        label = stringResource(Res.string.hyphen_image_width_label),
                         value = widthText,
                         onValueChange = { widthText = it.filter { c -> c.isDigit() } },
-                        placeholder = "Auto",
+                        placeholder = stringResource(Res.string.hyphen_image_auto),
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Number,
@@ -146,10 +146,10 @@ fun ImageEditDialog(
                     )
 
                     ImageField(
-                        label = "Height (dp, opt)",
+                        label = stringResource(Res.string.hyphen_image_height_label),
                         value = heightText,
                         onValueChange = { heightText = it.filter { c -> c.isDigit() } },
-                        placeholder = "Auto",
+                        placeholder = stringResource(Res.string.hyphen_image_auto),
                         modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Number,
@@ -224,12 +224,12 @@ fun ImageEditDialog(
                 },
                 enabled = url.isNotBlank(),
             ) {
-                Text("Confirm")
+                Text(stringResource(Res.string.hyphen_ok))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(Res.string.hyphen_cancel))
             }
         },
     )

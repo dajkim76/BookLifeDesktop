@@ -18,6 +18,8 @@ data class TriggerConfig(
     val scheme: String = "mention",
     val endTrigger: String? = null,
     val addSpaceOnCompletion: Boolean = true,
+    val requireLeadingWhitespace: Boolean = false,
+    val isMention: Boolean = true,
 )
 
 /**

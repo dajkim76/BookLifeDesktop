@@ -6,24 +6,35 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import com.denser.hyphen.ui.bringTextRectIntoView
+import com.denser.hyphen.ui.buildJumpBringRect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -31,10 +42,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -45,6 +66,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.denser.hyphen.state.HyphenTextCounter
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.HyphenBasicTextEditor
 import com.denser.hyphen.ui.image.HyphenImageConfig
@@ -54,11 +78,78 @@ import com.denser.hyphen.ui.style.BlockquoteStyle
 import com.denser.hyphen.ui.style.HyphenStyleConfig
 import com.denser.hyphen.ui.style.ListItemStyle
 import kotlinx.coroutines.flow.collectLatest
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.loading
+
+internal fun writerEditorColorScheme(isDark: Boolean): ColorScheme = if (isDark) {
+    darkColorScheme(
+        primary = Color(0xFF90CAF9),
+        onPrimary = Color(0xFF003258),
+        primaryContainer = Color(0xFF004881),
+        onPrimaryContainer = Color(0xFFD1E4FF),
+        surface = Color(0xFF1E1E1E),
+        background = Color(0xFF121212),
+        onSurface = Color(0xFFE0E0E0),
+        onSurfaceVariant = Color(0xFF9E9E9E),
+        outlineVariant = Color(0xFF383838),
+        secondaryContainer = Color(0xFF3A3F4B),
+        onSecondaryContainer = Color(0xFF90CAF9)
+    )
+} else {
+    lightColorScheme(
+        primary = Color(0xFF1976D2),
+        onPrimary = Color.White,
+        surface = Color(0xFFFFFFFF),
+        background = Color(0xFFF5F5F5),
+        onSurface = Color(0xFF212121),
+        onSurfaceVariant = Color(0xFF757575),
+        outlineVariant = Color(0xFFE0E0E0),
+        secondaryContainer = Color(0xFFE2E7F0),
+        onSecondaryContainer = Color(0xFF3F51B5)
+    )
+}
 
 /**
  * Convenience extension to serialize Hyphen editor text to Markdown.
  */
 fun HyphenTextState.toMarkdownClean(): String = currentRawMarkdown ?: toMarkdown()
+
+/**
+ * Switches [state] between Rich Markdown editing and Raw Markdown editing via [rawTextFieldState].
+ * Returns the new `isRawMode` value (`!currentIsRawMode`).
+ */
+fun toggleHyphenRawMode(
+    state: HyphenTextState,
+    currentIsRawMode: Boolean,
+    rawTextFieldState: TextFieldState,
+    onMarkdownChange: () -> Unit = {},
+): Boolean {
+    val enteringRaw = !currentIsRawMode
+    if (enteringRaw) {
+        val currentCursor = state.textFieldState.selection.start
+        val currentMd = state.toMarkdownClean()
+        rawTextFieldState.edit {
+            replace(0, length, currentMd)
+            selection = TextRange(currentCursor.coerceIn(0, currentMd.length))
+        }
+        state.rawInitialMarkdown = currentMd
+        state.currentRawMarkdown = currentMd
+    } else {
+        val currentCursor = rawTextFieldState.selection.start
+        val md = rawTextFieldState.text.toString()
+        if (md != state.rawInitialMarkdown) {
+            state.setMarkdown(md)
+            onMarkdownChange()
+        }
+        state.textFieldState.edit {
+            selection = TextRange(currentCursor.coerceIn(0, length))
+        }
+        state.currentRawMarkdown = null
+        state.rawInitialMarkdown = null
+    }
+    return enteringRaw
+}
 
 @Composable
 fun BookLineMarkdownEditor(
@@ -86,33 +177,7 @@ fun BookLineMarkdownEditor(
     onMarkdownChange: () -> Unit = {}
 ) {
     val isDark = isSystemInDarkTheme()
-    val colorScheme = if (isDark) {
-        darkColorScheme(
-            primary = Color(0xFF90CAF9),
-            onPrimary = Color(0xFF003258),
-            primaryContainer = Color(0xFF004881),
-            onPrimaryContainer = Color(0xFFD1E4FF),
-            surface = Color(0xFF1E1E1E),
-            background = Color(0xFF121212),
-            onSurface = Color(0xFFE0E0E0),
-            onSurfaceVariant = Color(0xFF9E9E9E),
-            outlineVariant = Color(0xFF383838),
-            secondaryContainer = Color(0xFF3A3F4B),
-            onSecondaryContainer = Color(0xFF90CAF9)
-        )
-    } else {
-        lightColorScheme(
-            primary = Color(0xFF1976D2),
-            onPrimary = Color.White,
-            surface = Color(0xFFFFFFFF),
-            background = Color(0xFFF5F5F5),
-            onSurface = Color(0xFF212121),
-            onSurfaceVariant = Color(0xFF757575),
-            outlineVariant = Color(0xFFE0E0E0),
-            secondaryContainer = Color(0xFFE2E7F0),
-            onSecondaryContainer = Color(0xFF3F51B5)
-        )
-    }
+    val colorScheme = writerEditorColorScheme(isDark)
 
     val uriHandler = LocalUriHandler.current
 
@@ -180,36 +245,18 @@ fun BookLineMarkdownEditor(
     }
 
     val actualToggleRawMode: () -> Unit = {
+        if (state.isFocused) {
+            shouldRestoreFocus = true
+        }
         if (onToggleRawMode != null) {
             onToggleRawMode.invoke()
         } else {
-            val enteringRaw = !internalIsRawMode
-            if (enteringRaw) {
-                val currentCursor = state.textFieldState.selection.start
-                val currentMd = state.toMarkdownClean()
-                internalRawState.edit {
-                    replace(0, length, currentMd)
-                    selection = TextRange(currentCursor.coerceIn(0, currentMd.length))
-                }
-                state.rawInitialMarkdown = currentMd
-                state.currentRawMarkdown = currentMd
-            } else {
-                val currentCursor = internalRawState.selection.start
-                val md = internalRawState.text.toString()
-                if (md != state.rawInitialMarkdown) {
-                    state.setMarkdown(md)
-                    onMarkdownChange()
-                }
-                state.textFieldState.edit {
-                    selection = TextRange(currentCursor.coerceIn(0, length))
-                }
-                state.currentRawMarkdown = null
-                state.rawInitialMarkdown = null
-            }
-            if (state.isFocused) {
-                shouldRestoreFocus = true
-            }
-            internalIsRawMode = !internalIsRawMode
+            internalIsRawMode = toggleHyphenRawMode(
+                state = state,
+                currentIsRawMode = internalIsRawMode,
+                rawTextFieldState = internalRawState,
+                onMarkdownChange = onMarkdownChange,
+            )
         }
     }
 
@@ -232,19 +279,258 @@ fun BookLineMarkdownEditor(
 
     val effectiveTextColor = if (textColor != Color.Unspecified) textColor else MaterialTheme.colorScheme.onSurface
 
+    val overlayState = remember(state) { HyphenToolbarDefaults.getOverlayState(state) }
+    overlayState.onMarkdownChange = onMarkdownChange
+    var isFindReplaceVisible by overlayState.findReplaceVisible
+    var isOutlineDialogVisible by overlayState.outlineDialogVisible
+    var isTextCountDialogVisible by overlayState.textCountDialogVisible
+    var pendingRawJumpOffset by remember { mutableStateOf<Int?>(null) }
+    val findQuery by overlayState.findQuery
+    val caseSensitive by overlayState.caseSensitive
+    val activeMatchIndex by overlayState.activeMatchIndex
+    val searchNavigationNonce by overlayState.searchNavigationNonce
+
+    val currentSourceText = if (actualIsRawMode) actualRawState.text.toString() else state.text
+    val findMatches = remember(isFindReplaceVisible, currentSourceText, findQuery, caseSensitive) {
+        if (!isFindReplaceVisible || findQuery.isEmpty()) {
+            emptyList()
+        } else {
+            findTextMatches(currentSourceText, findQuery, caseSensitive)
+        }
+    }
+    val coercedActiveMatchIndex = if (findMatches.isEmpty()) -1 else activeMatchIndex.coerceIn(0, findMatches.lastIndex)
+
+    LaunchedEffect(isFindReplaceVisible, actualIsRawMode, findMatches, coercedActiveMatchIndex) {
+        if (!isFindReplaceVisible || actualIsRawMode) {
+            state.clearSearchHighlights()
+        } else {
+            state.setSearchHighlights(findMatches, coercedActiveMatchIndex)
+        }
+    }
+
+    LaunchedEffect(
+        isFindReplaceVisible,
+        actualIsRawMode,
+        findQuery,
+        caseSensitive,
+        coercedActiveMatchIndex,
+        searchNavigationNonce
+    ) {
+        if (isFindReplaceVisible && coercedActiveMatchIndex in findMatches.indices) {
+            val range = findMatches[coercedActiveMatchIndex]
+            if (actualIsRawMode) {
+                val len = actualRawState.text.length
+                val safeStart = range.start.coerceIn(0, len)
+                val safeEnd = range.end.coerceIn(safeStart, len)
+                actualRawState.edit {
+                    selection = TextRange(safeStart, safeEnd)
+                }
+            } else {
+                state.selectSearchMatch(range.start, range.end)
+            }
+        }
+    }
+
+    val rawBringIntoViewRequester = remember { BringIntoViewRequester() }
+    var rawTextLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val effectiveScrollState = editorScrollState ?: rememberScrollState()
+
+    LaunchedEffect(
+        isFindReplaceVisible,
+        actualIsRawMode,
+        coercedActiveMatchIndex,
+        findMatches,
+        searchNavigationNonce
+    ) {
+        if (isFindReplaceVisible && actualIsRawMode && coercedActiveMatchIndex in findMatches.indices) {
+            val layout = rawTextLayoutResult ?: return@LaunchedEffect
+            val targetOffset = findMatches[coercedActiveMatchIndex].start
+                .coerceIn(0, layout.layoutInput.text.length)
+            val rect = try {
+                layout.getBoundingBox(targetOffset)
+            } catch (_: Exception) {
+                null
+            }
+            if (rect != null) {
+                bringTextRectIntoView(effectiveScrollState, layout, rect, rawBringIntoViewRequester)
+            }
+        }
+    }
+
+    LaunchedEffect(pendingRawJumpOffset, rawTextLayoutResult) {
+        val offset = pendingRawJumpOffset ?: return@LaunchedEffect
+        val layout = rawTextLayoutResult ?: return@LaunchedEffect
+        withFrameNanos {}
+        val safeOffset = offset.coerceIn(0, layout.layoutInput.text.length)
+        val bringRect = try {
+            buildJumpBringRect(layout, safeOffset)
+        } catch (_: Exception) {
+            null
+        }
+        if (bringRect != null) {
+            bringTextRectIntoView(effectiveScrollState, layout, bringRect, rawBringIntoViewRequester)
+        }
+        pendingRawJumpOffset = null
+    }
+
+    var lastHandledRawJumpNonce by remember { mutableStateOf(state.jumpRequest?.nonce ?: 0L) }
+    LaunchedEffect(state.jumpRequest, actualIsRawMode) {
+        val request = state.jumpRequest ?: return@LaunchedEffect
+        if (!actualIsRawMode) {
+            lastHandledRawJumpNonce = request.nonce
+            return@LaunchedEffect
+        }
+        if (request.nonce == lastHandledRawJumpNonce) return@LaunchedEffect
+        lastHandledRawJumpNonce = request.nonce
+        // 드로어 등 외부에서 scrollToOffset() 호출 시 Raw 모드에서도 커서 이동 및 스크롤 수행
+        actualRawState.edit {
+            selection = TextRange(request.offset.coerceIn(0, length))
+        }
+        pendingRawJumpOffset = request.offset
+    }
+
+    val findFocusRequester = overlayState.findFocusRequester
+
     MaterialTheme(colorScheme = colorScheme) {
-        Column(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .onPreviewKeyEvent { event ->
+                    if (showToolbar && enabled && event.type == KeyEventType.KeyDown) {
+                        if ((event.isCtrlPressed || event.isMetaPressed) && event.key == Key.F) {
+                            if (isFindReplaceVisible) {
+                                try {
+                                    findFocusRequester.requestFocus()
+                                } catch (_: Exception) {
+                                }
+                            } else {
+                                isFindReplaceVisible = true
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        if (event.key == Key.Escape && isFindReplaceVisible) {
+                            isFindReplaceVisible = false
+                            state.clearSearchHighlights()
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    false
+                }
+        ) {
             if (showToolbar && enabled) {
                 HyphenToolbar(
                     state = state,
                     isRawMode = actualIsRawMode,
                     rawTextFieldState = actualRawState,
-                    onToggleRawMode = actualToggleRawMode
+                    onToggleRawMode = actualToggleRawMode,
+                    showFindReplaceButton = true,
+                    isFindReplaceVisible = isFindReplaceVisible,
+                    onToggleFindReplace = {
+                        isFindReplaceVisible = !isFindReplaceVisible
+                        if (!isFindReplaceVisible) {
+                            state.clearSearchHighlights()
+                        }
+                    },
+                    showOutlineButton = true,
+                    onOpenOutline = {
+                        isOutlineDialogVisible = true
+                    },
+                    showTextCountButton = true,
+                    onOpenTextCount = {
+                        isTextCountDialogVisible = true
+                    }
                 )
+
+                if (isFindReplaceVisible && !overlayState.hasAccessoryBar.value) {
+                    val density = LocalDensity.current
+                    var floatingBarHeightDp by remember { mutableStateOf(0.dp) }
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Spacer(modifier = Modifier.height(floatingBarHeightDp))
+                        Popup(
+                            alignment = Alignment.TopCenter,
+                            onDismissRequest = {
+                                isFindReplaceVisible = false
+                                state.clearSearchHighlights()
+                            },
+                            properties = PopupProperties(
+                                focusable = true,
+                                dismissOnBackPress = true,
+                                dismissOnClickOutside = false
+                            )
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .onSizeChanged { size ->
+                                        floatingBarHeightDp = with(density) { size.height.toDp() }
+                                    },
+                                shape = RoundedCornerShape(10.dp),
+                                shadowElevation = 8.dp
+                            ) {
+                                EditorFindReplaceBar(
+                                    state = state,
+                                    overlayState = overlayState,
+                                    isRawMode = actualIsRawMode,
+                                    rawTextFieldState = actualRawState
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (isOutlineDialogVisible) {
+                    val headings = remember(actualIsRawMode, state.text, state.spans.toList(), actualRawState.text) {
+                        if (actualIsRawMode) {
+                            extractRawHeadings(actualRawState.text.toString())
+                        } else {
+                            extractRichHeadings(state)
+                        }
+                    }
+                    val cursorOffset = when {
+                        !state.isFocused -> 0
+                        actualIsRawMode -> actualRawState.selection.start
+                        else -> state.selection.start
+                    }
+                    HeadingOutlineDialog(
+                        headings = headings,
+                        currentCursorOffset = cursorOffset,
+                        onSelectHeading = { item ->
+                            isOutlineDialogVisible = false
+                            if (actualIsRawMode) {
+                                actualRawState.edit {
+                                    selection = TextRange(item.offset.coerceIn(0, length))
+                                }
+                                pendingRawJumpOffset = item.offset
+                            } else {
+                                state.scrollToOffset(item.offset)
+                            }
+                        },
+                        onDismiss = { isOutlineDialogVisible = false }
+                    )
+                }
+
+                if (isTextCountDialogVisible) {
+                    val counts = remember(
+                        actualIsRawMode,
+                        state.text,
+                        state.spans.toList(),
+                        actualRawState.text,
+                    ) {
+                        if (actualIsRawMode) {
+                            HyphenTextCounter.countMarkdown(actualRawState.text.toString(), state.triggerConfigs)
+                        } else {
+                            state.getTextCounts()
+                        }
+                    }
+                    TextCountDialog(
+                        counts = counts,
+                        onDismiss = { isTextCountDialogVisible = false }
+                    )
+                }
             }
 
-            val effectiveCursorBrush = cursorBrush ?: SolidColor(MaterialTheme.colorScheme.primary)
-            val effectiveScrollState = editorScrollState ?: rememberScrollState()
+            val effectiveCursorBrush = cursorBrush ?: SolidColor(if (isDark) Color.White else Color.Black)
 
             val borderModifier = if (showBorder) {
                 val borderColor = if (state.isFocused) {
@@ -287,6 +573,7 @@ fun BookLineMarkdownEditor(
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = minHeight)
                                     .padding(vertical = 4.dp)
+                                    .bringIntoViewRequester(rawBringIntoViewRequester)
                                     .focusRequester(rawFocusRequester)
                                     .onFocusChanged { focusState ->
                                         if (!shouldRestoreFocus) {
@@ -302,6 +589,32 @@ fun BookLineMarkdownEditor(
                                     color = effectiveTextColor
                                 ),
                                 cursorBrush = effectiveCursorBrush,
+                                onTextLayout = { getResult ->
+                                    rawTextLayoutResult = getResult()
+                                },
+                                outputTransformation = if (isFindReplaceVisible && findMatches.isNotEmpty()) {
+                                    OutputTransformation {
+                                        findMatches.forEachIndexed { index, range ->
+                                            val safeStart = range.start.coerceIn(0, length)
+                                            val safeEnd = range.end.coerceIn(safeStart, length)
+                                            if (safeStart < safeEnd) {
+                                                val style = if (index == coercedActiveMatchIndex) {
+                                                    SpanStyle(
+                                                        background = Color(0xCCFFA726),
+                                                        color = Color.Black
+                                                    )
+                                                } else {
+                                                    SpanStyle(
+                                                        background = Color(0x55FFE082)
+                                                    )
+                                                }
+                                                addStyle(style, safeStart, safeEnd)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                                 decorator = { innerTextField ->
                                     Box(
                                         modifier = Modifier
@@ -341,6 +654,12 @@ fun BookLineMarkdownEditor(
                                 readOnly = !enabled,
                                 imageConfig = effectiveImageConfig,
                                 linkConfig = effectiveLinkConfig,
+                                showDefaultSuggestionsPopup = state.activeTrigger?.config?.scheme == "slash",
+                                triggerPopup = { trigger ->
+                                    if (trigger.config.scheme == "slash") {
+                                        SlashMenuPopup(state, trigger)
+                                    }
+                                },
                                 textStyle = TextStyle(
                                     fontFamily = fontFamily,
                                     fontSize = fontSize,
@@ -420,7 +739,7 @@ fun BookLineMarkdownEditor(
                                 contentAlignment = Alignment.TopCenter
                             ) {
                                 Text(
-                                    text = "Loading..",
+                                    text = stringResource(Res.string.loading),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = fontSize,
                                     fontFamily = fontFamily,

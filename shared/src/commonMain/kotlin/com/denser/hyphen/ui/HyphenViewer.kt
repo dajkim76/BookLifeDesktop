@@ -72,6 +72,12 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.isUnspecified
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.hyphen_code_copy
+import writer.shared.generated.resources.hyphen_empty_code_block
+import writer.shared.generated.resources.hyphen_more
+import writer.shared.generated.resources.hyphen_ok
 import com.denser.hyphen.markdown.FootnoteParser
 import com.denser.hyphen.markdown.HyphenViewerCache
 import com.denser.hyphen.markdown.HyphenViewerParsedData
@@ -271,7 +277,7 @@ fun HyphenViewer(
 
             if (expandable && !isExpanded && isFastPathOverflow) {
                 MoreTextButton(
-                    text = effectiveStyleConfig.moreText,
+                    text = effectiveStyleConfig.moreText.ifEmpty { stringResource(Res.string.hyphen_more) },
                     styleConfig = effectiveStyleConfig,
                     textStyle = textStyle,
                     onClick = { isExpanded = true }
@@ -454,7 +460,7 @@ fun HyphenViewer(
 
         if (expandable && !isExpanded && (hasTruncatedSegments || isBlockPathOverflow)) {
             MoreTextButton(
-                text = effectiveStyleConfig.moreText,
+                text = effectiveStyleConfig.moreText.ifEmpty { stringResource(Res.string.hyphen_more) },
                 styleConfig = effectiveStyleConfig,
                 textStyle = textStyle,
                 onClick = { isExpanded = true }
@@ -1569,7 +1575,7 @@ private fun ViewerFootnoteDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text(
-                    text = "확인",
+                    text = stringResource(Res.string.hyphen_ok),
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -1811,9 +1817,10 @@ private fun ViewerCodeBlock(
 ) {
     val clipboardManager = LocalClipboardManager.current
     val isDark = isSystemInDarkTheme()
-    val highlightedContent = remember(style.content, style.language, isDark) {
+    val emptyCodeBlockLabel = stringResource(Res.string.hyphen_empty_code_block)
+    val highlightedContent = remember(style.content, style.language, isDark, emptyCodeBlockLabel) {
         if (style.content.isEmpty()) {
-            AnnotatedString("(Empty code block)")
+            AnnotatedString(emptyCodeBlockLabel)
         } else {
             SyntaxHighlighter.highlight(style.content, style.language, isDark)
         }
@@ -1860,7 +1867,7 @@ private fun ViewerCodeBlock(
             ) {
                 // Copy button
                 Text(
-                    text = "Copy",
+                    text = stringResource(Res.string.hyphen_code_copy),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.primary,

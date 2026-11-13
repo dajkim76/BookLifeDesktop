@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.OutputTransformation
@@ -19,10 +21,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -52,6 +59,7 @@ import com.denser.hyphen.ui.code.CodeBlockEditDialog
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.image.ImageEditDialog
 import com.denser.hyphen.ui.image.precomputeImageHeight
+import com.denser.hyphen.ui.internal.HyphenOffsetMapper
 import com.denser.hyphen.ui.internal.InlineContentHost
 import com.denser.hyphen.ui.internal.applyMarkdownStyles
 import com.denser.hyphen.ui.internal.drawBlockquotes
@@ -64,9 +72,60 @@ import com.denser.hyphen.ui.link.LinkEditDialog
 import com.denser.hyphen.ui.mention.HyphenMentionConfig
 import com.denser.hyphen.ui.style.HyphenStyleConfig
 import com.denser.hyphen.ui.table.TableEditDialog
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.roundToInt
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.hyphen_clipboard_label
 
 internal val LocalHyphenReadOnly = androidx.compose.runtime.compositionLocalOf { false }
+
+/**
+ * Computes a padded target rectangle around [visualOffset] in [layout] for jump scrolling.
+ */
+internal fun buildJumpBringRect(layout: TextLayoutResult, visualOffset: Int): Rect {
+    val safeOffset = visualOffset.coerceIn(0, layout.layoutInput.text.length)
+    val cursorRect = layout.getCursorRect(safeOffset)
+    val lineHeight = (cursorRect.bottom - cursorRect.top).coerceAtLeast(1f)
+    val maxHeight = layout.size.height.toFloat().coerceAtLeast(cursorRect.bottom)
+    return Rect(
+        left = cursorRect.left,
+        top = (cursorRect.top - lineHeight).coerceAtLeast(0f),
+        right = cursorRect.right.coerceAtLeast(cursorRect.left + 1f),
+        bottom = (cursorRect.bottom + lineHeight * 2f).coerceAtMost(maxHeight),
+    )
+}
+
+/**
+ * Scrolls [scrollState] directly so [rect] (in [layout] coordinates) is visible when
+ * `BasicTextField` owns an internal scroll viewport (`scrollState.maxValue > 0`), and also
+ * notifies ancestor containers via [bringIntoViewRequester].
+ */
+internal suspend fun bringTextRectIntoView(
+    scrollState: ScrollState,
+    layout: TextLayoutResult,
+    rect: Rect,
+    bringIntoViewRequester: BringIntoViewRequester,
+) {
+    if (scrollState.maxValue > 0) {
+        val viewportHeight = (layout.size.height - scrollState.maxValue).toFloat().coerceAtLeast(1f)
+        val currentTop = scrollState.value.toFloat()
+        val currentBottom = currentTop + viewportHeight
+        val targetScroll = when {
+            rect.top < currentTop -> rect.top.roundToInt()
+            rect.bottom > currentBottom -> minOf(rect.bottom - viewportHeight, rect.top).roundToInt()
+            else -> null
+        }
+        if (targetScroll != null) {
+            scrollState.scrollTo(targetScroll.coerceIn(0, scrollState.maxValue))
+        }
+    }
+    try {
+        bringIntoViewRequester.bringIntoView(rect)
+    } catch (_: Exception) {
+    }
+}
 
 
 /**
@@ -138,7 +197,7 @@ fun HyphenBasicTextEditor(
     cursorBrush: Brush = SolidColor(Color.Black),
     decorator: TextFieldDecorator? = null,
     onTextLayout: (Density.(getResult: () -> TextLayoutResult?) -> Unit)? = null,
-    clipboardLabel: String = "Markdown Text",
+    clipboardLabel: String? = null,
     horizontalPadding: Dp = 9.dp,
     layoutDirection: LayoutDirection? = null,
     onTextChange: ((String) -> Unit)? = null,
@@ -146,12 +205,15 @@ fun HyphenBasicTextEditor(
     hint: String? = null,
 ) {
     val rawClipboard = LocalClipboard.current
-    val customClipboard = rememberMarkdownClipboard(state, clipboardLabel)
+    val resolvedClipboardLabel = clipboardLabel ?: stringResource(Res.string.hyphen_clipboard_label)
+    val customClipboard = rememberMarkdownClipboard(state, resolvedClipboardLabel)
     val effectiveLayoutDirection = layoutDirection ?: LocalLayoutDirection.current
 
     LaunchedEffect(state.selection) {
         state.updateSelection(state.selection)
     }
+
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
 
     var isInitialTextLaunch by remember { mutableStateOf(true) }
     LaunchedEffect(state) {
@@ -189,6 +251,67 @@ fun HyphenBasicTextEditor(
         LocalHyphenReadOnly provides readOnly,
     ) {
         var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+        var laidOutSourceText by remember { mutableStateOf<String?>(null) }
+        var lastHandledJumpNonce by remember { mutableStateOf(-1L) }
+        var unfocusedCursorBlinkVisible by remember { mutableStateOf(false) }
+
+        LaunchedEffect(state.activeSearchIndex, state.searchHighlights) {
+            val idx = state.activeSearchIndex
+            val highlights = state.searchHighlights
+            val layout = textLayoutResult
+            if (idx in highlights.indices && layout != null) {
+                val range = highlights[idx]
+                val classified = state.getClassifiedSpans(styleConfig.indentSpaces, state.text)
+                val visualStart = HyphenOffsetMapper.toVisual(range.start, classified)
+                    .coerceIn(0, layout.layoutInput.text.length)
+                val rect = try {
+                    layout.getBoundingBox(visualStart)
+                } catch (_: Exception) {
+                    null
+                }
+                if (rect != null) {
+                    bringTextRectIntoView(scrollState, layout, rect, bringIntoViewRequester)
+                }
+            }
+        }
+
+        LaunchedEffect(state.jumpRequest, textLayoutResult, laidOutSourceText) {
+            val request = state.jumpRequest ?: return@LaunchedEffect
+            if (request.nonce == lastHandledJumpNonce) return@LaunchedEffect
+            val layout = textLayoutResult ?: return@LaunchedEffect
+            val currentText = state.text
+            if (laidOutSourceText != currentText) return@LaunchedEffect
+
+            // Wait one frame so parent containers finish laying out updated editor height
+            // before scrolling the cursor rect into view.
+            withFrameNanos {}
+            lastHandledJumpNonce = request.nonce
+
+            val classified = state.getClassifiedSpans(styleConfig.indentSpaces, currentText)
+            val visualOffset = HyphenOffsetMapper.toVisual(request.offset, classified)
+                .coerceIn(0, layout.layoutInput.text.length)
+            val bringRect = try {
+                buildJumpBringRect(layout, visualOffset)
+            } catch (_: Exception) {
+                null
+            }
+            if (bringRect != null) {
+                bringTextRectIntoView(scrollState, layout, bringRect, bringIntoViewRequester)
+            }
+        }
+
+        LaunchedEffect(state.showUnfocusedCursor, state.isFocused, state.selection.start, state.text) {
+            if (state.isUnfocusedCursorActive()) {
+                unfocusedCursorBlinkVisible = true
+                while (true) {
+                    delay(530L)
+                    unfocusedCursorBlinkVisible = !unfocusedCursorBlinkVisible
+                }
+            } else {
+                unfocusedCursorBlinkVisible = false
+            }
+        }
+
         val keyboardController = LocalSoftwareKeyboardController.current
         val lineEndTapModifier = Modifier.interceptLineEndTap(
             state = state,
@@ -221,7 +344,37 @@ fun HyphenBasicTextEditor(
                         .padding(horizontal = horizontalPadding),
                 ) {
                     val decoratedInnerTextField = @Composable {
-                        Box(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .drawWithContent {
+                                    drawContent()
+                                    val layout = textLayoutResult
+                                    if (unfocusedCursorBlinkVisible &&
+                                        state.isUnfocusedCursorActive() &&
+                                        layout != null &&
+                                        laidOutSourceText == state.text
+                                    ) {
+                                        val classified = state.getClassifiedSpans(styleConfig.indentSpaces, state.text)
+                                        val safeOffset = state.getCursorOffset()
+                                        val visualOffset = HyphenOffsetMapper.toVisual(safeOffset, classified)
+                                            .coerceIn(0, layout.layoutInput.text.length)
+                                        val cursorRect = layout.getCursorRect(visualOffset)
+                                        val cursorWidthPx = 2.dp.toPx()
+                                        val cursorX = cursorRect.left.coerceIn(
+                                            0f,
+                                            (size.width - cursorWidthPx).coerceAtLeast(0f)
+                                        )
+                                        val cursorTop = cursorRect.top - scrollState.value
+                                        val cursorHeight = (cursorRect.bottom - cursorRect.top).coerceAtLeast(1f)
+                                        drawRect(
+                                            brush = cursorBrush,
+                                            topLeft = Offset(cursorX, cursorTop),
+                                            size = Size(cursorWidthPx, cursorHeight)
+                                        )
+                                    }
+                                }
+                        ) {
                             innerTextField()
                         }
                     }
@@ -275,6 +428,7 @@ fun HyphenBasicTextEditor(
         BasicTextField(
             state = state.textFieldState,
             modifier = modifier
+                .bringIntoViewRequester(bringIntoViewRequester)
                 .focusRequester(state.focusRequester)
                 .onPreviewKeyEvent { event -> handleHardwareKeyEvent(event, state, styleConfig) { textLayoutResult } }
                 .onFocusChanged { focusState ->
@@ -290,7 +444,12 @@ fun HyphenBasicTextEditor(
             cursorBrush = cursorBrush,
             decorator = wrappedDecorator,
             onTextLayout = { getResult ->
-                textLayoutResult = getResult()
+                val result = getResult()
+                textLayoutResult = result
+                if (result != null) {
+                    // 레이아웃마다 문자열을 새로 생성하지 않도록 캐시된 state.text 재사용
+                    laidOutSourceText = state.text
+                }
                 onTextLayout?.invoke(this, getResult)
             },
             outputTransformation = remember(state, styleConfig, textStyle, spPerDpRatio, horizontalPadding, density) {

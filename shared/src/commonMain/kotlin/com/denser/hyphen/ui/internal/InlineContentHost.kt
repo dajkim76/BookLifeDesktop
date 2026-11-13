@@ -2,14 +2,12 @@ package com.denser.hyphen.ui.internal
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -17,6 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.denser.hyphen.model.MarkupStyle
@@ -51,7 +50,8 @@ internal fun InlineContentHost(
     content: @Composable () -> Unit,
 ) {
     @OptIn(ExperimentalMaterial3Api::class)
-    SubcomposeLayout(modifier = modifier.clipToBounds()) { constraints ->
+    Box(modifier = modifier.clipToBounds()) {
+        SubcomposeLayout { constraints ->
         @Suppress("UNUSED_VARIABLE")
         val version = state.spansVersion
         @Suppress("UNUSED_VARIABLE")
@@ -170,26 +170,6 @@ internal fun InlineContentHost(
             }
         }
 
-        val triggerState = state.activeTrigger
-        val triggerPopupContent = if (showDefaultSuggestionsPopup && triggerState != null && layoutResult != null) {
-            subcompose("trigger_popup") {
-                val scrollY = scrollState.value
-                val density = LocalDensity.current
-                var maxAvailableHeight by remember { mutableStateOf(500.dp) }
-
-                Box(Modifier.size(0.dp)) {
-                    HyphenInlinePopup(
-                        onDismiss = { state.updateActiveTrigger(null) },
-                        focusable = false
-                    ) {
-                        Box(Modifier.heightIn(max = 300.dp)) {
-                            triggerPopup(triggerState)
-                        }
-                    }
-                }
-            }
-        } else null
-
         val layoutWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else contentPlaceable.width
         layout(layoutWidth, contentPlaceable.height) {
             contentPlaceable.placeRelative(0, 0)
@@ -226,21 +206,41 @@ internal fun InlineContentHost(
                         placeable.place(cbX, y)
                     }
                 }
+            }
+        }
+    }
 
-                if (triggerState != null && triggerPopupContent != null) {
-                    val textLen = layoutResult.layoutInput.text.length
-                    if (textLen > 0) {
-                        val transformedIndex = HyphenOffsetMapper.toVisual(triggerState.startIndex, classified)
-                            .coerceIn(0, textLen - 1)
-                        val boundingBox = layoutResult.getBoundingBox(transformedIndex)
+        // Render trigger popup in standard composition outside SubcomposeLayout so closing it
+        // disposes its Popup RootNodeOwner before CanvasLayersComposeSceneImpl measure/layout runs.
+        val triggerState = state.activeTrigger
+        val layoutResult = textLayoutResult()
+        if (showDefaultSuggestionsPopup && triggerState != null && layoutResult != null) {
+            val textLen = layoutResult.layoutInput.text.length
+            if (textLen > 0) {
+                @Suppress("UNUSED_VARIABLE")
+                val version = state.spansVersion
+                val classified = state.getClassifiedSpans(styleConfig.indentSpaces, state.text)
+                val transformedIndex = HyphenOffsetMapper.toVisual(triggerState.startIndex, classified)
+                    .coerceIn(0, textLen - 1)
+                val boundingBox = layoutResult.getBoundingBox(transformedIndex)
 
-                        val x = boundingBox.left.roundToInt()
-                        val y = (boundingBox.top - scrollY).roundToInt()
-                        val lineHeight = (boundingBox.bottom - boundingBox.top).roundToInt()
+                val x = boundingBox.left.roundToInt()
+                val y = (boundingBox.top - scrollState.value).roundToInt()
+                val lineHeightPx = (boundingBox.bottom - boundingBox.top).roundToInt().coerceAtLeast(1)
+                val lineHeightDp = with(LocalDensity.current) { lineHeightPx.toDp() }
 
-                        triggerPopupContent.forEach { measurable ->
-                            val placeable = measurable.measure(Constraints.fixed(0, lineHeight))
-                            placeable.placeRelative(x, y)
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(x, y) }
+                        .width(0.dp)
+                        .height(lineHeightDp)
+                ) {
+                    HyphenInlinePopup(
+                        onDismiss = { state.updateActiveTrigger(null) },
+                        focusable = false
+                    ) {
+                        Box(Modifier.heightIn(max = 400.dp)) {
+                            triggerPopup(triggerState)
                         }
                     }
                 }

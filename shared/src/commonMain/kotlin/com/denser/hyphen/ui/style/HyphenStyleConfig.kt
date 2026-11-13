@@ -146,7 +146,7 @@ data class HyphenStyleConfig(
     val footnoteBacklinkStyle: SpanStyle? = null,
     val indentSpaces: Int = 4,
     val moreTextStyle: SpanStyle? = null,
-    val moreText: String = "... More",
+    val moreText: String = "",
 )
 
 /**

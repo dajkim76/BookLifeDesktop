@@ -1,5 +1,45 @@
 package com.mdiwebma.writer
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import com.mdiwebma.writer.editor.HeadingOutlineDrawerPanel
+import com.mdiwebma.writer.editor.toggleHyphenRawMode
+import com.mdiwebma.writer.editor.writerEditorColorScheme
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.fmt_outline
+import writer.shared.generated.resources.heading_outline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,8 +56,8 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.crossfade
-import com.denser.hyphen.state.rememberHyphenTextState
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
+import com.mdiwebma.writer.editor.createBookLineHyphenState
 
 private const val INITIAL_MARKDOWN = """# Hyphen Markdown Editor
 
@@ -59,33 +99,136 @@ fun App() {
             .build()
     }
 
-    MaterialTheme {
+    WriterScreen()
+}
+
+@Composable
+fun WriterScreen() {
+    val isDark = isSystemInDarkTheme()
+    MaterialTheme(colorScheme = writerEditorColorScheme(isDark)) {
         val editorState = remember {
-            com.denser.hyphen.state.HyphenTextState().apply {
+            createBookLineHyphenState().apply {
                 setMarkdown(INITIAL_MARKDOWN)
             }
         }
+        var isRawMode by remember { mutableStateOf(false) }
+        val rawTextFieldState = remember { TextFieldState() }
+        val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+        val scope = rememberCoroutineScope()
+        val originalLayoutDirection = LocalLayoutDirection.current
 
-        Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .safeContentPadding()
-        ) { paddingValues ->
-            Column(
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                gesturesEnabled = drawerState.isOpen,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(paddingValues)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            event.key == Key.Escape &&
+                            drawerState.isOpen
+                        ) {
+                            scope.launch { drawerState.close() }
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                drawerContent = {
+                    CompositionLocalProvider(LocalLayoutDirection provides originalLayoutDirection) {
+                        ModalDrawerSheet(
+                            modifier = Modifier
+                                .width(280.dp)
+                                .fillMaxHeight(),
+                            drawerShape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp),
+                            drawerContainerColor = MaterialTheme.colorScheme.surface,
+                        ) {
+                            HeadingOutlineDrawerPanel(
+                                state = editorState,
+                                isRawMode = isRawMode,
+                                rawTextFieldState = rawTextFieldState,
+                                onSelectHeading = { item ->
+                                    scope.launch { drawerState.close() }
+                                    editorState.scrollToOffset(item.offset)
+                                },
+                                onClose = {
+                                    scope.launch { drawerState.close() }
+                                },
+                            )
+                        }
+                    }
+                },
             ) {
-                BookLineMarkdownEditor(
-                    state = editorState,
-                    showToolbar = true,
-                    showBorder = false,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 8.dp)
-                )
+                CompositionLocalProvider(LocalLayoutDirection provides originalLayoutDirection) {
+                    Scaffold(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.surface)
+                            .safeContentPadding(),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        topBar = {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "Writer",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    IconButton(
+                                        modifier = Modifier.focusProperties { canFocus = false },
+                                        onClick = {
+                                            scope.launch {
+                                                if (drawerState.isOpen) drawerState.close() else drawerState.open()
+                                            }
+                                        },
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(Res.drawable.fmt_outline),
+                                            contentDescription = stringResource(Res.string.heading_outline),
+                                            modifier = Modifier.size(20.dp),
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                )
+                            }
+                        },
+                    ) { paddingValues ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(paddingValues),
+                        ) {
+                            BookLineMarkdownEditor(
+                                state = editorState,
+                                showToolbar = true,
+                                showBorder = false,
+                                isRawMode = isRawMode,
+                                rawTextFieldState = rawTextFieldState,
+                                onToggleRawMode = {
+                                    isRawMode = toggleHyphenRawMode(
+                                        state = editorState,
+                                        currentIsRawMode = isRawMode,
+                                        rawTextFieldState = rawTextFieldState,
+                                    )
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .padding(horizontal = 8.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

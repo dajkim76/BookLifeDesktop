@@ -86,9 +86,13 @@ internal fun handleHardwareKeyEvent(
                     } else false
                 }
 
-                Key.Enter -> {
-                    state.suggestionSelectionRequested = true
-                    true
+                Key.Enter, Key.NumPadEnter -> {
+                    if (state.suggestionCount > 0) {
+                        state.suggestionSelectionRequested = true
+                        true
+                    } else {
+                        false
+                    }
                 }
 
                 else -> false

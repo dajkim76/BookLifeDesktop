@@ -268,6 +268,115 @@ class MigratedFeaturesUiTest {
     }
 
     @Test
+    fun slashCommandMenuNavigatesWithArrowsScrollsAndExecutesWithEnter() = withEnglishLocale {
+        runComposeUiTest {
+            val state = createBookLineHyphenState()
+
+            setContent {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    BookLineMarkdownEditor(
+                        state = state,
+                        showToolbar = true,
+                        showBorder = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            waitForIdle()
+
+            // Focus editor and open '/' menu
+            val editor = onNode(hasSetTextAction())
+            editor.performClick()
+            waitForIdle()
+            editor.performTextInput("/")
+            waitForIdle()
+
+            assertEquals(23, state.suggestionCount)
+            assertEquals(0, state.suggestionSelectedIndex)
+            onNodeWithText("Bold").assertIsDisplayed()
+
+            // Navigate Down x2 (0 -> 1 -> 2), then Up x1 (2 -> 1 = Italic), and execute with Enter
+            editor.performKeyInput {
+                pressKey(Key.DirectionDown)
+                pressKey(Key.DirectionDown)
+                pressKey(Key.DirectionUp)
+            }
+            waitForIdle()
+            assertEquals(1, state.suggestionSelectedIndex)
+
+            editor.performKeyInput {
+                pressKey(Key.Enter)
+            }
+            waitForIdle()
+            assertEquals(null, state.activeTrigger)
+            assertEquals(0, state.suggestionCount)
+
+            editor.performTextInput("hello")
+            waitForIdle()
+            assertEquals("*hello*", state.toMarkdown())
+
+            // Re-open '/' menu on clean content, wrap Up from 0 -> last item (22), and execute with Enter
+            state.setMarkdown("")
+            waitForIdle()
+            editor.performClick()
+            editor.performTextInput("/")
+            waitForIdle()
+            assertEquals(0, state.suggestionSelectedIndex)
+
+            editor.performKeyInput {
+                pressKey(Key.DirectionUp)
+            }
+            waitForIdle()
+            assertEquals(22, state.suggestionSelectedIndex)
+            onNodeWithText("Insert Current Time").assertIsDisplayed()
+
+            editor.performKeyInput {
+                pressKey(Key.Enter)
+            }
+            waitForIdle()
+            assertEquals(null, state.activeTrigger)
+            assertTrue(state.toMarkdown().isNotEmpty(), "Executing Insert Current Time should insert text")
+
+            // Navigate Down past initial viewport to Heading 1 (7) and execute via NumPadEnter
+            state.setMarkdown("")
+            waitForIdle()
+            editor.performClick()
+            editor.performTextInput("/")
+            waitForIdle()
+            editor.performKeyInput {
+                repeat(7) {
+                    pressKey(Key.DirectionDown)
+                }
+            }
+            waitForIdle()
+            assertEquals(7, state.suggestionSelectedIndex)
+            onNodeWithText("Heading 1").assertIsDisplayed()
+
+            editor.performKeyInput {
+                pressKey(Key.NumPadEnter)
+            }
+            waitForIdle()
+            editor.performTextInput("Title")
+            waitForIdle()
+            assertEquals("# Title", state.toMarkdown())
+
+            // When filtered list is empty, Enter must not be swallowed (inserts newline instead)
+            state.setMarkdown("")
+            waitForIdle()
+            editor.performClick()
+            editor.performTextInput("/zzz")
+            waitForIdle()
+            assertEquals(0, state.suggestionCount)
+
+            editor.performKeyInput {
+                pressKey(Key.Enter)
+            }
+            waitForIdle()
+            assertTrue(state.text.contains('\n'), "Enter on empty filtered slash menu should insert newline")
+        }
+    }
+
+    @Test
     fun outlineDrawerScrollsUnfocusedEditorInRichAndRawModes() = withEnglishLocale {
         runComposeUiTest {
             val filler = (1..35).joinToString("\n") { "Filler line $it for scroll overflow" }

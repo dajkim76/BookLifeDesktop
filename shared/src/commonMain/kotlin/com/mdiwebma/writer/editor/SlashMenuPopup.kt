@@ -1,17 +1,18 @@
 package com.mdiwebma.writer.editor
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -19,9 +20,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -133,7 +138,53 @@ fun SlashMenuPopup(
         }
     }
 
+    SideEffect {
+        state.suggestionCount = filteredItems.size
+        if (filteredItems.isNotEmpty() && state.suggestionSelectedIndex !in filteredItems.indices) {
+            state.suggestionSelectedIndex = 0
+        }
+    }
+
+    DisposableEffect(state) {
+        onDispose {
+            state.suggestionCount = 0
+            state.suggestionSelectionRequested = false
+        }
+    }
+
+    LaunchedEffect(query) {
+        state.suggestionSelectedIndex = 0
+    }
+
     if (filteredItems.isEmpty()) return
+
+    val selectedIndex = state.suggestionSelectedIndex.coerceIn(0, filteredItems.lastIndex)
+    val executeItem: (SlashMenuItem) -> Unit = { item ->
+        state.consumeActiveTrigger(trigger)
+        item.onExecute(state)
+    }
+
+    LaunchedEffect(state.suggestionSelectionRequested) {
+        if (state.suggestionSelectionRequested) {
+            state.suggestionSelectionRequested = false
+            val selected = filteredItems.getOrNull(selectedIndex)?.first
+            if (selected != null) {
+                executeItem(selected)
+            }
+        }
+    }
+
+    val lazyListState = rememberLazyListState()
+    LaunchedEffect(selectedIndex, filteredItems.size) {
+        val layoutInfo = lazyListState.layoutInfo
+        val visibleItem = layoutInfo.visibleItemsInfo.find { it.index == selectedIndex }
+        val isFullyVisible = visibleItem != null &&
+            visibleItem.offset >= layoutInfo.viewportStartOffset &&
+            (visibleItem.offset + visibleItem.size) <= layoutInfo.viewportEndOffset
+        if (!isFullyVisible) {
+            lazyListState.animateScrollToItem(selectedIndex)
+        }
+    }
 
     Card(
         modifier = modifier.width(220.dp),
@@ -143,20 +194,18 @@ fun SlashMenuPopup(
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
     ) {
-        Column(
+        LazyColumn(
+            state = lazyListState,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 370.dp)
-                .verticalScroll(rememberScrollState()),
+                .heightIn(max = 370.dp),
         ) {
-            filteredItems.forEachIndexed { index, (item, label) ->
+            itemsIndexed(filteredItems) { index, (item, label) ->
                 SlashMenuRow(
                     item = item,
                     label = label,
-                    onClick = {
-                        state.consumeActiveTrigger(trigger)
-                        item.onExecute(state)
-                    },
+                    isSelected = index == selectedIndex,
+                    onClick = { executeItem(item) },
                 )
                 if (index < filteredItems.lastIndex) {
                     HorizontalDivider(
@@ -172,11 +221,20 @@ fun SlashMenuPopup(
 private fun SlashMenuRow(
     item: SlashMenuItem,
     label: String,
+    isSelected: Boolean,
     onClick: () -> Unit,
 ) {
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(
+                if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -186,12 +244,12 @@ private fun SlashMenuRow(
             painter = painterResource(item.iconRes),
             contentDescription = label,
             modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = contentColor,
         )
         Text(
             text = label,
             fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),

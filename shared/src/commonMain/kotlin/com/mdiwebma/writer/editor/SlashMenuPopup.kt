@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -187,7 +188,7 @@ fun SlashMenuPopup(
     }
 
     Card(
-        modifier = modifier.width(220.dp),
+        modifier = modifier.width(248.dp),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -254,5 +255,20 @@ private fun SlashMenuRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        val commandHint = item.keywords.firstOrNull()?.let { "/$it" }
+        if (commandHint != null) {
+            Text(
+                text = commandHint,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                color = if (isSelected) {
+                    contentColor.copy(alpha = 0.8f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }

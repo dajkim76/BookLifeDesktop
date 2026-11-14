@@ -157,6 +157,47 @@ object HyphenToolbarDefaults {
     }
 }
 
+internal fun extractFirstSelectedLine(
+    text: String,
+    selectionStart: Int,
+    selectionEnd: Int,
+): String {
+    val start = minOf(selectionStart, selectionEnd).coerceIn(0, text.length)
+    val end = maxOf(selectionStart, selectionEnd).coerceIn(start, text.length)
+    if (start == end) return ""
+    val selected = text.substring(start, end)
+    val lineEndIndex = selected.indexOfFirst { it == '\n' || it == '\r' || it == '\u2028' || it == '\u2029' }
+    return if (lineEndIndex >= 0) selected.substring(0, lineEndIndex) else selected
+}
+
+internal fun openFindReplaceWithSelection(
+    state: HyphenTextState,
+    overlayState: HyphenEditorOverlayState,
+    isRawMode: Boolean,
+    rawTextFieldState: TextFieldState?,
+) {
+    val selectedKeyword = if (isRawMode && rawTextFieldState != null) {
+        val sel = rawTextFieldState.selection
+        extractFirstSelectedLine(rawTextFieldState.text.toString(), sel.start, sel.end)
+    } else {
+        val sel = state.selection
+        extractFirstSelectedLine(state.text, sel.start, sel.end)
+    }
+    if (selectedKeyword.isNotEmpty()) {
+        overlayState.findQuery.value = selectedKeyword
+        overlayState.activeMatchIndex.intValue = 0
+        overlayState.searchNavigationNonce.intValue++
+    }
+    if (overlayState.isFindReplaceVisible) {
+        try {
+            overlayState.findFocusRequester.requestFocus()
+        } catch (_: Exception) {
+        }
+    } else {
+        overlayState.isFindReplaceVisible = true
+    }
+}
+
 @Composable
 fun HyphenAccessoryBar(
     state: HyphenTextState,
@@ -202,9 +243,11 @@ fun HyphenAccessoryBar(
                     showFindReplaceButton = true,
                     isFindReplaceVisible = overlayState.isFindReplaceVisible,
                     onToggleFindReplace = {
-                        overlayState.isFindReplaceVisible = !overlayState.isFindReplaceVisible
-                        if (!overlayState.isFindReplaceVisible) {
+                        if (overlayState.isFindReplaceVisible) {
+                            overlayState.isFindReplaceVisible = false
                             state.clearSearchHighlights()
+                        } else {
+                            openFindReplaceWithSelection(state, overlayState, isRawMode, rawTextFieldState)
                         }
                     },
                     showOutlineButton = true,

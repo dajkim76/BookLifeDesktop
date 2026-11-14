@@ -44,8 +44,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -398,14 +400,15 @@ fun BookLineMarkdownEditor(
                 .onPreviewKeyEvent { event ->
                     if (showToolbar && enabled && event.type == KeyEventType.KeyDown) {
                         if ((event.isCtrlPressed || event.isMetaPressed) && event.key == Key.F) {
-                            if (isFindReplaceVisible) {
-                                try {
-                                    findFocusRequester.requestFocus()
-                                } catch (_: Exception) {
-                                }
-                            } else {
-                                isFindReplaceVisible = true
-                            }
+                            openFindReplaceWithSelection(state, overlayState, actualIsRawMode, actualRawState)
+                            return@onPreviewKeyEvent true
+                        }
+                        if ((event.isCtrlPressed || event.isMetaPressed) &&
+                            event.isShiftPressed &&
+                            !event.isAltPressed &&
+                            event.key == Key.O
+                        ) {
+                            isOutlineDialogVisible = true
                             return@onPreviewKeyEvent true
                         }
                         if (event.key == Key.Escape && isFindReplaceVisible) {
@@ -426,9 +429,11 @@ fun BookLineMarkdownEditor(
                     showFindReplaceButton = true,
                     isFindReplaceVisible = isFindReplaceVisible,
                     onToggleFindReplace = {
-                        isFindReplaceVisible = !isFindReplaceVisible
-                        if (!isFindReplaceVisible) {
+                        if (isFindReplaceVisible) {
+                            isFindReplaceVisible = false
                             state.clearSearchHighlights()
+                        } else {
+                            openFindReplaceWithSelection(state, overlayState, actualIsRawMode, actualRawState)
                         }
                     },
                     showOutlineButton = true,

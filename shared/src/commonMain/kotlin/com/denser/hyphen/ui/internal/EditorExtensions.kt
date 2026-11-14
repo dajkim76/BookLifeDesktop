@@ -166,6 +166,10 @@ internal fun handleHardwareKeyEvent(
                     state.toggleStyle(MarkupStyle.Italic); true
                 }
 
+                Key.J -> {
+                    state.toggleStyle(MarkupStyle.InlineCode); true
+                }
+
                 Key.U -> {
                     state.toggleStyle(MarkupStyle.Underline); true
                 }
@@ -178,7 +182,7 @@ internal fun handleHardwareKeyEvent(
                     state.redo(); true
                 }
 
-                Key.Spacebar -> {
+                Key.N -> {
                     state.clearAllStyles(); true
                 }
 
@@ -207,6 +211,10 @@ internal fun handleHardwareKeyEvent(
                 }
 
                 Key.K -> {
+                    state.toggleStyle(MarkupStyle.Highlight); true
+                }
+
+                Key.L -> {
                     state.toggleLink(); true
                 }
 
@@ -214,14 +222,38 @@ internal fun handleHardwareKeyEvent(
             }
         }
 
-        isPrimaryModifier && isShift -> {
+        isPrimaryModifier && isShift && !isAlt -> {
             when (event.key) {
-                Key.S -> {
-                    state.toggleStyle(MarkupStyle.Strikethrough); true
+                Key.C -> {
+                    state.toggleStyle(MarkupStyle.CheckboxUnchecked); true
                 }
 
                 Key.H -> {
                     state.toggleStyle(MarkupStyle.Highlight); true
+                }
+
+                Key.I -> {
+                    state.showImageInsertDialog = true; true
+                }
+
+                Key.J -> {
+                    state.insertCodeBlock(); true
+                }
+
+                Key.L -> {
+                    state.toggleStyle(MarkupStyle.BulletList); true
+                }
+
+                Key.N -> {
+                    state.toggleStyle(MarkupStyle.OrderedList); true
+                }
+
+                Key.S -> {
+                    state.toggleStyle(MarkupStyle.Strikethrough); true
+                }
+
+                Key.T -> {
+                    state.insertTable(); true
                 }
 
                 Key.X -> {

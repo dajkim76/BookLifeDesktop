@@ -11,10 +11,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -26,11 +29,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
+import com.denser.hyphen.model.MarkupStyle
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
 import com.mdiwebma.writer.editor.HeadingOutlineDrawerPanel
 import com.mdiwebma.writer.editor.HyphenToolbarDefaults
@@ -294,6 +299,8 @@ class MigratedFeaturesUiTest {
             assertEquals(23, state.suggestionCount)
             assertEquals(0, state.suggestionSelectedIndex)
             onNodeWithText("Bold").assertIsDisplayed()
+            onNodeWithText("/bold").assertIsDisplayed()
+            onNodeWithText("/italic").assertIsDisplayed()
 
             // Navigate Down x2 (0 -> 1 -> 2), then Up x1 (2 -> 1 = Italic), and execute with Enter
             editor.performKeyInput {
@@ -450,6 +457,347 @@ class MigratedFeaturesUiTest {
             assertTrue(
                 editorScrollState.value > 0,
                 "Drawer heading selection in Raw mode should scroll editor when unfocused (value=${editorScrollState.value})",
+            )
+        }
+    }
+
+    @Test
+    fun hardwareShortcutsReorganizedAndConflictFree() = withEnglishLocale {
+        runComposeUiTest {
+            val state = createBookLineHyphenState()
+
+            setContent {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    BookLineMarkdownEditor(
+                        state = state,
+                        showToolbar = true,
+                        showBorder = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            waitForIdle()
+
+            val editor = onNode(hasSetTextAction())
+
+            // Ctrl+Space no longer clears styles; Ctrl+N clears styles
+            state.setMarkdown("**bold**")
+            waitForIdle()
+            editor.performClick()
+            state.textFieldState.edit { selection = TextRange(0, length) }
+            waitForIdle()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.Spacebar)
+                }
+            }
+            waitForIdle()
+            assertTrue(state.spans.any { it.style == MarkupStyle.Bold })
+
+            state.textFieldState.edit { selection = TextRange(0, length) }
+            waitForIdle()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.N)
+                }
+            }
+            waitForIdle()
+            assertTrue(state.spans.none { it.style == MarkupStyle.Bold })
+            assertEquals("bold", state.toMarkdown())
+
+            // Ctrl+I stays Italic
+            state.setMarkdown("")
+            waitForIdle()
+            editor.performClick()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.I)
+                }
+            }
+            editor.performTextInput("ital")
+            waitForIdle()
+            assertEquals("*ital*", state.toMarkdown())
+
+            // Ctrl+J toggles InlineCode
+            state.setMarkdown("")
+            waitForIdle()
+            editor.performClick()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.J)
+                }
+            }
+            editor.performTextInput("code")
+            waitForIdle()
+            assertEquals("`code`", state.toMarkdown())
+
+            // Ctrl+K and Ctrl+Shift+H both toggle Highlight
+            state.setMarkdown("")
+            waitForIdle()
+            editor.performClick()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.K)
+                }
+            }
+            editor.performTextInput("hl1")
+            waitForIdle()
+            assertEquals("==hl1==", state.toMarkdown())
+
+            state.setMarkdown("")
+            waitForIdle()
+            editor.performClick()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.H)
+                    }
+                }
+            }
+            editor.performTextInput("hl2")
+            waitForIdle()
+            assertEquals("==hl2==", state.toMarkdown())
+
+            // Ctrl+L toggles Link
+            state.setMarkdown("site")
+            waitForIdle()
+            editor.performClick()
+            state.textFieldState.edit { selection = TextRange(0, length) }
+            waitForIdle()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.L)
+                }
+            }
+            waitForIdle()
+            assertTrue(state.spans.any { it.style is MarkupStyle.Link })
+            state.activeLinkForEditing = null
+            waitForIdle()
+
+            // Ctrl+Shift+N -> OrderedList; Ctrl+Shift+L -> BulletList; Ctrl+Shift+C -> Checkbox (+ Ctrl+Enter toggle)
+            state.setMarkdown("item")
+            waitForIdle()
+            editor.performClick()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.N)
+                    }
+                }
+            }
+            waitForIdle()
+            assertTrue(state.toMarkdown().startsWith("1. "), "Actual: ${state.toMarkdown()}")
+
+            state.setMarkdown("item")
+            waitForIdle()
+            editor.performClick()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.L)
+                    }
+                }
+            }
+            waitForIdle()
+            assertTrue(state.toMarkdown().startsWith("- "), "Actual: ${state.toMarkdown()}")
+
+            state.setMarkdown("todo")
+            waitForIdle()
+            editor.performClick()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.C)
+                    }
+                }
+            }
+            waitForIdle()
+            assertTrue(state.toMarkdown().startsWith("- [ ] "), "Actual: ${state.toMarkdown()}")
+
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.Enter)
+                }
+            }
+            waitForIdle()
+            assertTrue(state.toMarkdown().startsWith("- [x] "), "Actual: ${state.toMarkdown()}")
+
+            // Ctrl+Shift+J -> CodeBlock
+            state.setMarkdown("")
+            waitForIdle()
+            editor.performClick()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.J)
+                    }
+                }
+            }
+            waitForIdle()
+            assertTrue(state.spans.any { it.style is MarkupStyle.CodeBlock })
+
+            // Ctrl+Shift+T -> Table
+            state.setMarkdown("")
+            waitForIdle()
+            editor.performClick()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.T)
+                    }
+                }
+            }
+            waitForIdle()
+            assertTrue(state.spans.any { it.style is MarkupStyle.Table })
+
+            // Ctrl+Shift+I -> Image insert alert dialog
+            state.setMarkdown("")
+            waitForIdle()
+            editor.performClick()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.I)
+                    }
+                }
+            }
+            waitForIdle()
+            assertTrue(state.showImageInsertDialog)
+            onNodeWithText("Insert Image").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun outlineShortcutFindSelectionSeedingAndLinkUrlFocusEnterApply() = withEnglishLocale {
+        runComposeUiTest {
+            val state = createBookLineHyphenState().apply {
+                setMarkdown("# First Heading\n\nalpha beta\ngamma delta\n\n## Second Heading\n\nsite")
+            }
+            val overlayState = HyphenToolbarDefaults.getOverlayState(state)
+
+            setContent {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    BookLineMarkdownEditor(
+                        state = state,
+                        showToolbar = true,
+                        showBorder = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            waitForIdle()
+
+            val editor = onAllNodes(hasSetTextAction()).onFirst()
+            editor.performClick()
+            waitForIdle()
+
+            // 1. Ctrl+Shift+O opens HeadingOutlineDialog
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.O)
+                    }
+                }
+            }
+            waitForIdle()
+            assertTrue(overlayState.outlineDialogVisible.value, "Ctrl+Shift+O should open outline dialog")
+            onNodeWithText("Second Heading").assertIsDisplayed()
+            onNodeWithText("Second Heading").performClick()
+            waitForIdle()
+            assertFalse(overlayState.outlineDialogVisible.value)
+
+            // 2. Ctrl+F seeds find keyword from multi-line selection up to line separator
+            editor.performClick()
+            val multiLineStart = state.text.indexOf("beta")
+            val multiLineEnd = state.text.indexOf("delta")
+            state.textFieldState.edit { selection = TextRange(multiLineStart, multiLineEnd) }
+            waitForIdle()
+
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.F)
+                }
+            }
+            waitForIdle()
+            assertTrue(overlayState.findReplaceVisible.value)
+            assertEquals("beta", overlayState.findQuery.value)
+
+            // Collapsed selection on re-trigger must keep existing find query
+            state.textFieldState.edit { selection = TextRange(0, 0) }
+            waitForIdle()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.F)
+                }
+            }
+            waitForIdle()
+            assertEquals("beta", overlayState.findQuery.value)
+
+            // Selection starting with '\n' yields empty prefix before separator, so preserves existing query
+            val nlStart = state.text.indexOf("\ngamma")
+            state.textFieldState.edit { selection = TextRange(nlStart, nlStart + 4) }
+            waitForIdle()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.F)
+                }
+            }
+            waitForIdle()
+            assertEquals("beta", overlayState.findQuery.value)
+
+            // Close Find bar
+            onAllNodes(hasSetTextAction())[1].performKeyInput {
+                pressKey(Key.Escape)
+            }
+            waitForIdle()
+            assertFalse(overlayState.findReplaceVisible.value)
+
+            // Opening Find via toolbar button also seeds find query up to line separator
+            editor.performClick()
+            val alphaStart = state.text.indexOf("alpha")
+            val gammaEnd = state.text.indexOf("gamma") + 2
+            state.textFieldState.edit { selection = TextRange(alphaStart, gammaEnd) }
+            waitForIdle()
+            onNodeWithContentDescription("Find & Replace").performScrollTo().performClick()
+            waitForIdle()
+            assertTrue(overlayState.findReplaceVisible.value)
+            assertEquals("alpha beta", overlayState.findQuery.value)
+            onAllNodes(hasSetTextAction())[1].performKeyInput {
+                pressKey(Key.Escape)
+            }
+            waitForIdle()
+            assertFalse(overlayState.findReplaceVisible.value)
+
+            // 3. Ctrl+L opens Link dialog -> focuses URL input (not Display Text) -> Enter applies link
+            editor.performClick()
+            val siteStart = state.text.indexOf("site")
+            state.textFieldState.edit { selection = TextRange(siteStart, siteStart + 4) }
+            waitForIdle()
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.L)
+                }
+            }
+            waitForIdle()
+            assertTrue(state.activeLinkForEditing != null, "Ctrl+L should open link edit dialog")
+
+            val linkDialogInputs = onAllNodes(hasSetTextAction())
+            val displayTextInput = linkDialogInputs[1]
+            val urlInput = linkDialogInputs[2]
+            displayTextInput.assertIsNotFocused()
+            urlInput.assertIsFocused()
+
+            urlInput.performTextInput("example.com")
+            waitForIdle()
+
+            urlInput.performKeyInput {
+                pressKey(Key.Enter)
+            }
+            waitForIdle()
+            assertEquals(null, state.activeLinkForEditing, "Enter in URL field should apply and close link dialog")
+            assertTrue(
+                state.toMarkdown().contains("[site](https://example.com)"),
+                "Expected [site](https://example.com) in ${state.toMarkdown()}",
             )
         }
     }

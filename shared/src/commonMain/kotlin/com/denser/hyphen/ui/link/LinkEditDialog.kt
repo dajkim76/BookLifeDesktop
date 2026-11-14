@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
@@ -34,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +43,15 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -68,6 +79,14 @@ internal fun LinkEditDialog(
 
     var suggestions by remember { mutableStateOf<List<HyphenLinkSuggestion>>(emptyList()) }
     var showSuggestions by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        withFrameNanos {}
+        try {
+            urlFocusRequester.requestFocus()
+        } catch (_: Exception) {
+        }
+    }
 
     LaunchedEffect(text, showSuggestions) {
         if (showSuggestions && text.isNotBlank() && linkConfig.suggestionProvider != null) {
@@ -270,6 +289,24 @@ private fun LinkField(
         MaterialTheme.colorScheme.outlineVariant
 
     val fieldShape = RoundedCornerShape(8.dp)
+    val keyModifier = if (onImeAction != null) {
+        Modifier.onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown &&
+                (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
+                !event.isShiftPressed &&
+                !event.isCtrlPressed &&
+                !event.isMetaPressed &&
+                !event.isAltPressed
+            ) {
+                onImeAction()
+                true
+            } else {
+                false
+            }
+        }
+    } else {
+        Modifier
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -294,6 +331,7 @@ private fun LinkField(
                 )
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 .onFocusChanged { isFocused = it.isFocused }
+                .then(keyModifier)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(
@@ -304,6 +342,11 @@ private fun LinkField(
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = keyboardOptions,
+            keyboardActions = if (onImeAction != null) {
+                KeyboardActions(onAny = { onImeAction() })
+            } else {
+                KeyboardActions.Default
+            },
             decorationBox = { inner ->
                 if (value.isEmpty()) {
                     Text(

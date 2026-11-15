@@ -173,6 +173,7 @@ fun BookLineMarkdownEditor(
     lineHeight: TextUnit = 1.5.em,
     codeBlockFontSize: TextUnit = 11.sp,
     tableFontSize: TextUnit = 12.sp,
+    blockquoteFontSize: TextUnit = 16.sp,
     textSizePreset: EditorTextSizePreset? = null,
     textColor: Color = Color.Unspecified,
     cursorBrush: androidx.compose.ui.graphics.Brush? = null,
@@ -294,6 +295,7 @@ fun BookLineMarkdownEditor(
     val effectiveFontSize = textSizePreset?.bodyFontSize ?: fontSize
     val effectiveCodeBlockFontSize = textSizePreset?.codeBlockFontSize ?: codeBlockFontSize
     val effectiveTableFontSize = textSizePreset?.tableFontSize ?: tableFontSize
+    val effectiveBlockquoteFontSize = textSizePreset?.blockquoteFontSize ?: blockquoteFontSize
     val h1Size = textSizePreset?.h1FontSize ?: 26.sp
     val h2Size = textSizePreset?.h2FontSize ?: 22.sp
     val h3Size = textSizePreset?.h3FontSize ?: 18.sp
@@ -768,6 +770,10 @@ fun BookLineMarkdownEditor(
                                     customColorStyleResolver = { colorCode ->
                                         TextColorStyleHelper.getSpanStyle(colorCode)
                                     },
+                                    blockquoteSpanStyle = SpanStyle(
+                                        color = Color.Gray,
+                                        fontSize = effectiveBlockquoteFontSize
+                                    ),
                                     blockquoteStyle = BlockquoteStyle(startMargin = 9.dp, startPadding = 5.dp)
                                 ),
                                 cursorBrush = effectiveCursorBrush,

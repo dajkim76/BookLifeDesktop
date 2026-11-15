@@ -60,6 +60,9 @@ class WriterSettingsTest {
             assert(presets[i].h1FontSize < presets[i + 1].h1FontSize)
             assert(presets[i].codeBlockFontSize <= presets[i + 1].codeBlockFontSize)
             assert(presets[i].tableFontSize <= presets[i + 1].tableFontSize)
+            assert(presets[i].blockquoteFontSize <= presets[i + 1].blockquoteFontSize)
+            assertEquals(presets[i].h6FontSize, presets[i].blockquoteFontSize)
         }
+        assertEquals(presets.last().h6FontSize, presets.last().blockquoteFontSize)
     }
 }

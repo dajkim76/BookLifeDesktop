@@ -13,6 +13,7 @@ data class EditorTextSizePreset(
     val h4FontSize: TextUnit,
     val h5FontSize: TextUnit,
     val h6FontSize: TextUnit,
+    val blockquoteFontSize: TextUnit,
     val codeBlockFontSize: TextUnit,
     val tableFontSize: TextUnit,
 ) {
@@ -30,8 +31,9 @@ data class EditorTextSizePreset(
                 h4FontSize = 15.sp,
                 h5FontSize = 14.5.sp,
                 h6FontSize = 14.sp,
-                codeBlockFontSize = 10.sp,
-                tableFontSize = 10.sp,
+                blockquoteFontSize = 14.sp,
+                codeBlockFontSize = 14.sp,
+                tableFontSize = 14.sp,
             ),
             EditorTextSizePreset(
                 level = 1,
@@ -43,8 +45,9 @@ data class EditorTextSizePreset(
                 h4FontSize = 17.sp,
                 h5FontSize = 16.sp,
                 h6FontSize = 15.sp,
-                codeBlockFontSize = 11.sp,
-                tableFontSize = 11.sp,
+                blockquoteFontSize = 15.sp,
+                codeBlockFontSize = 15.sp,
+                tableFontSize = 15.sp,
             ),
             EditorTextSizePreset(
                 level = 2,
@@ -56,8 +59,9 @@ data class EditorTextSizePreset(
                 h4FontSize = 18.sp,
                 h5FontSize = 17.sp,
                 h6FontSize = 16.sp,
-                codeBlockFontSize = 12.sp,
-                tableFontSize = 12.sp,
+                blockquoteFontSize = 16.sp,
+                codeBlockFontSize = 16.sp,
+                tableFontSize = 16.sp,
             ),
             EditorTextSizePreset(
                 level = 3,
@@ -69,8 +73,9 @@ data class EditorTextSizePreset(
                 h4FontSize = 21.sp,
                 h5FontSize = 19.5.sp,
                 h6FontSize = 18.sp,
-                codeBlockFontSize = 14.sp,
-                tableFontSize = 14.sp,
+                blockquoteFontSize = 18.sp,
+                codeBlockFontSize = 18.sp,
+                tableFontSize = 18.sp,
             ),
             EditorTextSizePreset(
                 level = 4,
@@ -82,8 +87,9 @@ data class EditorTextSizePreset(
                 h4FontSize = 23.sp,
                 h5FontSize = 21.5.sp,
                 h6FontSize = 20.sp,
-                codeBlockFontSize = 16.sp,
-                tableFontSize = 16.sp,
+                blockquoteFontSize = 20.sp,
+                codeBlockFontSize = 20.sp,
+                tableFontSize = 20.sp,
             ),
         )
 

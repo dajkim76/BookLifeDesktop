@@ -1257,8 +1257,13 @@ internal fun buildViewerAnnotatedString(
                 is MarkupStyle.BulletList -> {
                     val lineText = text.substring(origStart, origEnd)
                     val leadingCharsLen = lineText.takeWhile { it == ' ' || it == '\t' || it == '\u00A0' }.length
-                    val prefixEnd = (start + leadingCharsLen + 2).coerceAtMost(end)
-                    styleConfig.bulletListStyle.prefixStyle?.let { addStyle(it, start, prefixEnd) }
+                    val markerStart = (start + leadingCharsLen).coerceAtMost(end)
+                    val bulletEnd = (markerStart + 1).coerceAtMost(end)
+                    val prefixEnd = (markerStart + 2).coerceAtMost(end)
+                    styleConfig.bulletListStyle.prefixStyle?.let { addStyle(it, markerStart, bulletEnd) }
+                    if (bulletEnd < prefixEnd) {
+                        addStyle(SpanStyle(letterSpacing = 0.25.em), bulletEnd, prefixEnd)
+                    }
                     styleConfig.bulletListStyle.contentStyle?.let { addStyle(it, prefixEnd, end) }
                 }
 

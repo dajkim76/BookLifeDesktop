@@ -490,7 +490,11 @@ internal fun applyMarkdownStyles(
                         }
                     }
                     if (isBulletMarker) {
-                        styleConfig.bulletListStyle.prefixStyle?.let { safeAddStyle(it, visualStart, prefixEnd) }
+                        val bulletEnd = (markerStart + 1).coerceAtMost(prefixEnd)
+                        styleConfig.bulletListStyle.prefixStyle?.let { safeAddStyle(it, markerStart, bulletEnd) }
+                        if (bulletEnd < prefixEnd) {
+                            safeAddStyle(SpanStyle(letterSpacing = 0.25.em), bulletEnd, prefixEnd)
+                        }
                         styleConfig.bulletListStyle.contentStyle?.let { safeAddStyle(it, prefixEnd, visualEnd) }
                     }
                 }

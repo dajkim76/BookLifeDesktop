@@ -1,9 +1,19 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+}
+
+val appVersion = "1.0.0"
+val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+val releaseBuildTime: String = if (isReleaseBuild) {
+    ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
+} else {
+    ""
 }
 
 dependencies {
@@ -31,7 +41,10 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "BookLife Desktop"
-            packageVersion = "1.0.0"
+            packageVersion = appVersion
+            if (isReleaseBuild) {
+                copyright = "Release · $releaseBuildTime"
+            }
 
             macOS {
                 bundleID = "com.mdiwebma.booklife.desktop"

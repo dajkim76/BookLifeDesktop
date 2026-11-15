@@ -1,6 +1,8 @@
 package com.mdiwebma.writer.document
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +30,8 @@ class TabDocument(
     var isRawMode by mutableStateOf(false)
     var editorState: HyphenTextState? by mutableStateOf(null)
     var rawTextFieldState: TextFieldState? by mutableStateOf(null)
+    val scrollState: ScrollState = ScrollState(0)
+    var pendingFocusRequest by mutableStateOf(false)
     internal var isApplyingLoadedContent: Boolean = false
 }
 
@@ -52,6 +56,7 @@ class WriterTabManager(
             )
             tabs.add(initialTab)
             activeTabId = initialTab.id
+            initialTab.pendingFocusRequest = true
             applyMarkdownToTab(initialTab, firstLaunchMarkdown, markDirty = false)
             persistTabs()
         } else {
@@ -69,6 +74,7 @@ class WriterTabManager(
             val targetId = persisted.selectedTabId?.takeIf { id -> tabs.any { it.id == id } }
                 ?: tabs.first().id
             activeTabId = targetId
+            activeTab.pendingFocusRequest = true
             ensureTabLoaded(activeTab)
         }
     }
@@ -76,6 +82,7 @@ class WriterTabManager(
     fun selectTab(id: String) {
         val target = tabs.firstOrNull { it.id == id } ?: return
         activeTabId = target.id
+        target.pendingFocusRequest = true
         ensureTabLoaded(target)
         persistTabs()
     }
@@ -102,6 +109,7 @@ class WriterTabManager(
         )
         tabs.add(tab)
         activeTabId = tab.id
+        tab.pendingFocusRequest = true
         applyMarkdownToTab(tab, "", markDirty = false)
         persistTabs()
         return tab
@@ -122,6 +130,7 @@ class WriterTabManager(
         )
         tabs.add(tab)
         activeTabId = tab.id
+        tab.pendingFocusRequest = true
         applyMarkdownToTab(tab, content, markDirty = false)
         settings.addRecentFile(path)
         persistTabs()
@@ -194,11 +203,13 @@ class WriterTabManager(
             )
             tabs.add(fresh)
             activeTabId = fresh.id
+            fresh.pendingFocusRequest = true
             applyMarkdownToTab(fresh, "", markDirty = false)
         } else if (activeTabId == id) {
             val nextIndex = index.coerceAtMost(tabs.lastIndex)
             val next = tabs[nextIndex]
             activeTabId = next.id
+            next.pendingFocusRequest = true
             ensureTabLoaded(next)
         }
         persistTabs()
@@ -247,9 +258,13 @@ class WriterTabManager(
         tab.isApplyingLoadedContent = true
         try {
             state.setMarkdown(markdown)
+            state.textFieldState.edit { selection = TextRange.Zero }
             val rawState = tab.rawTextFieldState ?: TextFieldState()
             if (tab.isRawMode) {
-                rawState.edit { replace(0, length, markdown) }
+                rawState.edit {
+                    replace(0, length, markdown)
+                    selection = TextRange.Zero
+                }
             }
             tab.editorState = state
             tab.rawTextFieldState = rawState

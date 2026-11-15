@@ -882,4 +882,132 @@ class MigratedFeaturesUiTest {
             onNodeWithText("md 확장자 기본 연결 프로그램으로 지정").assertDoesNotExist()
         }
     }
+
+    @Test
+    fun newTabAutomaticallyFocusesEditor() = withEnglishLocale {
+        runComposeUiTest {
+            val settings = com.mdiwebma.writer.settings.WriterSettings(com.russhwolf.settings.MapSettings())
+            setContent {
+                WriterScreen(
+                    writerSettings = settings,
+                    documentStorage = com.mdiwebma.writer.document.InMemoryDocumentStorage(),
+                )
+            }
+            waitForIdle()
+
+            onNodeWithContentDescription("New Tab").performClick()
+            waitForIdle()
+
+            onNodeWithText("Untitled 2").assertIsDisplayed()
+            onAllNodes(hasSetTextAction())[0].assertIsFocused()
+        }
+    }
+
+    @Test
+    fun switchingTabsPreservesScrollPositionAndCursor() = withEnglishLocale {
+        runComposeUiTest {
+            val settings = com.mdiwebma.writer.settings.WriterSettings(com.russhwolf.settings.MapSettings())
+            val storage = com.mdiwebma.writer.document.InMemoryDocumentStorage()
+            val longMarkdown = (1..120).joinToString("\n\n") { "Line $it with enough text to scroll vertically." }
+            val tabManager = com.mdiwebma.writer.document.WriterTabManager(settings, storage, longMarkdown)
+            setContent {
+                WriterScreen(
+                    writerSettings = settings,
+                    documentStorage = storage,
+                    tabManager = tabManager,
+                )
+            }
+            waitForIdle()
+
+            val firstTab = tabManager.tabs.first()
+            val targetOffset = 30
+            runOnIdle {
+                firstTab.editorState!!.textFieldState.edit {
+                    selection = androidx.compose.ui.text.TextRange(targetOffset)
+                }
+            }
+            waitForIdle()
+
+            runOnIdle {
+                kotlinx.coroutines.runBlocking {
+                    firstTab.scrollState.scrollTo(400)
+                }
+            }
+            waitForIdle()
+            val scrolledBeforeSwitch = firstTab.scrollState.value
+            assertTrue(scrolledBeforeSwitch > 0, "Expected scrollState.value > 0 before switching tabs, got $scrolledBeforeSwitch")
+
+            onNodeWithContentDescription("New Tab").performClick()
+            waitForIdle()
+            onNodeWithText("Untitled 2").assertIsDisplayed()
+
+            onNodeWithText(firstTab.title).performClick()
+            waitForIdle()
+
+            assertEquals(scrolledBeforeSwitch, firstTab.scrollState.value)
+            assertEquals(androidx.compose.ui.text.TextRange(targetOffset), firstTab.editorState!!.textFieldState.selection)
+            onAllNodes(hasSetTextAction())[0].assertIsFocused()
+        }
+    }
+
+    @Test
+    fun openFilePlacesCursorAtStartOfFirstLineAndKeepsTopScroll() = withEnglishLocale {
+        runComposeUiTest {
+            val settings = com.mdiwebma.writer.settings.WriterSettings(com.russhwolf.settings.MapSettings())
+            val storage = com.mdiwebma.writer.document.InMemoryDocumentStorage()
+            val longMarkdown = (1..120).joinToString("\n\n") { "Line $it with enough text to scroll vertically." }
+            storage.writeFile("/docs/long.md", longMarkdown)
+            val tabManager = com.mdiwebma.writer.document.WriterTabManager(settings, storage, "# Initial")
+            setContent {
+                WriterScreen(
+                    writerSettings = settings,
+                    documentStorage = storage,
+                    tabManager = tabManager,
+                )
+            }
+            waitForIdle()
+
+            runOnIdle {
+                tabManager.openFile("/docs/long.md")
+            }
+            waitForIdle()
+
+            val openedTab = tabManager.activeTab
+            assertEquals("long.md", openedTab.title)
+            assertEquals(androidx.compose.ui.text.TextRange.Zero, openedTab.editorState!!.textFieldState.selection)
+            assertEquals(0, openedTab.scrollState.value)
+            onAllNodes(hasSetTextAction())[0].assertIsFocused()
+        }
+    }
+
+    @Test
+    fun initialLaunchAndClosingTabWithShortcutFocusActiveEditor() = withEnglishLocale {
+        runComposeUiTest {
+            val settings = com.mdiwebma.writer.settings.WriterSettings(com.russhwolf.settings.MapSettings())
+            setContent {
+                WriterScreen(
+                    writerSettings = settings,
+                    documentStorage = com.mdiwebma.writer.document.InMemoryDocumentStorage(),
+                )
+            }
+            waitForIdle()
+
+            onAllNodes(hasSetTextAction())[0].assertIsFocused()
+
+            onNodeWithContentDescription("New Tab").performClick()
+            waitForIdle()
+            onNodeWithText("Untitled 2").assertIsDisplayed()
+            onAllNodes(hasSetTextAction())[0].assertIsFocused()
+
+            onAllNodes(hasSetTextAction())[0].performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.W)
+                }
+            }
+            waitForIdle()
+
+            onNodeWithText("Untitled 2").assertDoesNotExist()
+            onAllNodes(hasSetTextAction())[0].assertIsFocused()
+        }
+    }
 }

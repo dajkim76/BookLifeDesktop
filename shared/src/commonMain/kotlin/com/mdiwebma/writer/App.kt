@@ -342,6 +342,9 @@ fun WriterScreen(
                                     textSizePreset = textSizePreset,
                                     isRawMode = activeTab.isRawMode,
                                     rawTextFieldState = rawTextFieldState,
+                                    editorScrollState = activeTab.scrollState,
+                                    requestFocusOnMount = activeTab.pendingFocusRequest,
+                                    onFocusRequestConsumed = { activeTab.pendingFocusRequest = false },
                                     onToggleRawMode = {
                                         activeTab.isRawMode = toggleHyphenRawMode(
                                             state = editorState,

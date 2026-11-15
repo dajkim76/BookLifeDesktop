@@ -177,6 +177,8 @@ fun BookLineMarkdownEditor(
     textColor: Color = Color.Unspecified,
     cursorBrush: androidx.compose.ui.graphics.Brush? = null,
     editorScrollState: ScrollState? = null,
+    requestFocusOnMount: Boolean = false,
+    onFocusRequestConsumed: () -> Unit = {},
     fontFamily: FontFamily = FontFamily.Default,
     onMarkdownChange: () -> Unit = {}
 ) {
@@ -215,36 +217,44 @@ fun BookLineMarkdownEditor(
     var shouldRestoreFocus by remember { mutableStateOf(false) }
     var isInitialMode by remember { mutableStateOf(true) }
 
+    suspend fun focusActiveEditor() {
+        val savedScroll = editorScrollState?.value ?: 0
+        state.isFocused = true
+        kotlinx.coroutines.yield()
+        try {
+            if (actualIsRawMode) {
+                rawFocusRequester.requestFocus()
+            } else {
+                richFocusRequester.requestFocus()
+            }
+            keyboardController?.show()
+        } catch (_: Exception) {
+        }
+        if (savedScroll > 0 && editorScrollState != null) {
+            androidx.compose.runtime.withFrameNanos {}
+            if (editorScrollState.value != savedScroll) {
+                editorScrollState.scrollTo(savedScroll)
+            }
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(actualIsRawMode) {
         if (isInitialMode) {
             isInitialMode = false
             if (shouldRestoreFocus) {
-                state.isFocused = true
-                kotlinx.coroutines.yield()
-                try {
-                    if (actualIsRawMode) {
-                        rawFocusRequester.requestFocus()
-                    } else {
-                        richFocusRequester.requestFocus()
-                    }
-                    keyboardController?.show()
-                } catch (_: Exception) {
-                }
+                focusActiveEditor()
                 shouldRestoreFocus = false
             }
         } else {
             // Mode changed by user toggle, always request focus and show keyboard
-            state.isFocused = true
-            kotlinx.coroutines.yield()
-            try {
-                if (actualIsRawMode) {
-                    rawFocusRequester.requestFocus()
-                } else {
-                    richFocusRequester.requestFocus()
-                }
-                keyboardController?.show()
-            } catch (_: Exception) {
-            }
+            focusActiveEditor()
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(requestFocusOnMount) {
+        if (requestFocusOnMount) {
+            focusActiveEditor()
+            onFocusRequestConsumed()
         }
     }
 

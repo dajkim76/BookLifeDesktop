@@ -114,16 +114,57 @@ fun App() {
 }
 
 @Composable
+fun WriterDesktopApp(
+    writerSettings: WriterSettings,
+    documentStorage: DocumentStorage,
+    tabManager: WriterTabManager,
+    onRequestOpenFile: () -> Unit,
+    onRequestSave: (tabId: String) -> Unit,
+    onRequestSaveAs: (tabId: String, onComplete: (Boolean) -> Unit) -> Unit,
+    onOpenSettings: () -> Unit,
+    showExitConfirmDialog: Boolean,
+    onDismissExitConfirm: () -> Unit,
+    onConfirmExitDiscard: () -> Unit,
+    onConfirmExitSave: () -> Unit,
+) {
+    setSingletonImageLoaderFactory { context ->
+        ImageLoader.Builder(context)
+            .crossfade(true)
+            .build()
+    }
+
+    WriterScreen(
+        writerSettings = writerSettings,
+        documentStorage = documentStorage,
+        tabManager = tabManager,
+        onRequestOpenFile = onRequestOpenFile,
+        onRequestSave = onRequestSave,
+        onRequestSaveAs = onRequestSaveAs,
+        onOpenSettings = onOpenSettings,
+        showExitConfirmDialog = showExitConfirmDialog,
+        onDismissExitConfirm = onDismissExitConfirm,
+        onConfirmExitDiscard = onConfirmExitDiscard,
+        onConfirmExitSave = onConfirmExitSave,
+    )
+}
+
+@Composable
 fun WriterScreen(
     writerSettings: WriterSettings = remember { WriterSettings() },
     documentStorage: DocumentStorage = remember { createPlatformDocumentStorage() },
     tabManager: WriterTabManager = remember(writerSettings, documentStorage) {
         WriterTabManager(writerSettings, documentStorage, INITIAL_MARKDOWN)
     },
+    onRequestOpenFile: () -> Unit = {},
+    onRequestSave: (tabId: String) -> Unit = { tabManager.saveTab(it) },
     onRequestSaveAs: (tabId: String, onComplete: (Boolean) -> Unit) -> Unit = { _, onComplete ->
         onComplete(false)
     },
     onOpenSettings: () -> Unit = {},
+    showExitConfirmDialog: Boolean = false,
+    onDismissExitConfirm: () -> Unit = {},
+    onConfirmExitDiscard: () -> Unit = {},
+    onConfirmExitSave: () -> Unit = {},
 ) {
     val isDark = isSystemInDarkTheme()
     MaterialTheme(colorScheme = writerEditorColorScheme(isDark)) {
@@ -163,6 +204,18 @@ fun WriterScreen(
                             }
                             if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.T) {
                                 tabManager.newTab()
+                                return@onPreviewKeyEvent true
+                            }
+                            if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.O) {
+                                onRequestOpenFile()
+                                return@onPreviewKeyEvent true
+                            }
+                            if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.S) {
+                                onRequestSave(tabManager.activeTabId)
+                                return@onPreviewKeyEvent true
+                            }
+                            if (isPrimary && event.isShiftPressed && !event.isAltPressed && event.key == Key.S) {
+                                onRequestSaveAs(tabManager.activeTabId) {}
                                 return@onPreviewKeyEvent true
                             }
                         }
@@ -315,6 +368,16 @@ fun WriterScreen(
                 onCancel = {
                     pendingCloseTabId = null
                 },
+            )
+        }
+
+        if (showExitConfirmDialog) {
+            val dirtyNames = tabManager.dirtySavedTabs().joinToString(", ") { it.title }
+            UnsavedChangesDialog(
+                tabTitle = dirtyNames,
+                onSave = onConfirmExitSave,
+                onDiscard = onConfirmExitDiscard,
+                onCancel = onDismissExitConfirm,
             )
         }
     }

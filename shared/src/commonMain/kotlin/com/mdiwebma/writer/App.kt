@@ -153,6 +153,7 @@ fun WriterDesktopApp(
         onDismissExitConfirm = onDismissExitConfirm,
         onConfirmExitDiscard = onConfirmExitDiscard,
         onConfirmExitSave = onConfirmExitSave,
+        handleFileShortcuts = false,
     )
 }
 
@@ -178,6 +179,7 @@ fun WriterScreen(
     onDismissExitConfirm: () -> Unit = {},
     onConfirmExitDiscard: () -> Unit = {},
     onConfirmExitSave: () -> Unit = {},
+    handleFileShortcuts: Boolean = true,
 ) {
     val isDark = isSystemInDarkTheme()
     MaterialTheme(colorScheme = writerEditorColorScheme(isDark)) {
@@ -223,21 +225,23 @@ fun WriterScreen(
                                 requestCloseTab(tabManager.activeTabId)
                                 return@onPreviewKeyEvent true
                             }
-                            if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.T) {
-                                tabManager.newTab()
-                                return@onPreviewKeyEvent true
-                            }
-                            if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.O) {
-                                onRequestOpenFile()
-                                return@onPreviewKeyEvent true
-                            }
-                            if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.S) {
-                                onRequestSave(tabManager.activeTabId)
-                                return@onPreviewKeyEvent true
-                            }
-                            if (isPrimary && event.isShiftPressed && !event.isAltPressed && event.key == Key.S) {
-                                onRequestSaveAs(tabManager.activeTabId) {}
-                                return@onPreviewKeyEvent true
+                            if (handleFileShortcuts) {
+                                if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.T) {
+                                    tabManager.newTab()
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.O) {
+                                    onRequestOpenFile()
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.S) {
+                                    onRequestSave(tabManager.activeTabId)
+                                    return@onPreviewKeyEvent true
+                                }
+                                if (isPrimary && event.isShiftPressed && !event.isAltPressed && event.key == Key.S) {
+                                    onRequestSaveAs(tabManager.activeTabId) {}
+                                    return@onPreviewKeyEvent true
+                                }
                             }
                         }
                         false

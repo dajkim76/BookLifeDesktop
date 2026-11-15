@@ -76,14 +76,33 @@ fun main() = application {
         }
     }
 
+    val fileDialogGuard = remember {
+        object {
+            var isOpen = false
+            var lastClosedAtMs = 0L
+        }
+    }
+
+    fun <T> runGuardedFileDialog(block: () -> T): T? {
+        if (fileDialogGuard.isOpen) return null
+        if (System.currentTimeMillis() - fileDialogGuard.lastClosedAtMs < 300L) return null
+        fileDialogGuard.isOpen = true
+        return try {
+            block()
+        } finally {
+            fileDialogGuard.isOpen = false
+            fileDialogGuard.lastClosedAtMs = System.currentTimeMillis()
+        }
+    }
+
     fun openFileDialog(parent: java.awt.Frame?) {
-        val path = showOpenMarkdownDialog(parent) ?: return
+        val path = runGuardedFileDialog { showOpenMarkdownDialog(parent) } ?: return
         openFileFromPath(path)
     }
 
     fun saveAsTab(tabId: String, parent: java.awt.Frame?): Boolean {
         val tab = tabManager.tabs.firstOrNull { it.id == tabId } ?: return false
-        val chosen = showSaveMarkdownDialog(tab.title, parent) ?: return false
+        val chosen = runGuardedFileDialog { showSaveMarkdownDialog(tab.title, parent) } ?: return false
         val saved = tabManager.saveTabAs(tabId, chosen)
         if (saved) {
             refreshRecentFiles()

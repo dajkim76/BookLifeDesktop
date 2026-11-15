@@ -1045,4 +1045,49 @@ class MigratedFeaturesUiTest {
             onAllNodes(hasSetTextAction())[0].assertIsFocused()
         }
     }
+
+    @Test
+    fun desktopModeDefersMenuShortcutsToMenuBarWithoutDoubleTrigger() = withEnglishLocale {
+        runComposeUiTest {
+            var openCalls = 0
+            var saveCalls = 0
+            var saveAsCalls = 0
+            val settings = com.mdiwebma.writer.settings.WriterSettings(com.russhwolf.settings.MapSettings())
+            val storage = com.mdiwebma.writer.document.InMemoryDocumentStorage()
+            val tabManager = com.mdiwebma.writer.document.WriterTabManager(settings, storage, "# Tab 1")
+            setContent {
+                WriterScreen(
+                    writerSettings = settings,
+                    documentStorage = storage,
+                    tabManager = tabManager,
+                    onRequestOpenFile = { openCalls++ },
+                    onRequestSave = { saveCalls++ },
+                    onRequestSaveAs = { _, onComplete ->
+                        saveAsCalls++
+                        onComplete(false)
+                    },
+                    handleFileShortcuts = false,
+                )
+            }
+            waitForIdle()
+
+            val editor = onAllNodes(hasSetTextAction())[0]
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.O)
+                    pressKey(Key.T)
+                    pressKey(Key.S)
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.S)
+                    }
+                }
+            }
+            waitForIdle()
+
+            assertEquals(0, openCalls)
+            assertEquals(0, saveCalls)
+            assertEquals(0, saveAsCalls)
+            assertEquals(1, tabManager.tabs.size)
+        }
+    }
 }

@@ -1,5 +1,6 @@
 package com.mdiwebma.writer.settings
 
+import androidx.compose.ui.unit.isSpecified
 import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -83,5 +84,26 @@ class WriterSettingsTest {
         assertEquals(systemFont, WriterSettings(backing).loadFontFamily())
 
         assertEquals(EditorFontFamily.Default, EditorFontFamily.fromId("unknown_font"))
+    }
+
+    @Test
+    fun `line height level persists and clamps`() {
+        val backing = MapSettings()
+        val writerSettings = WriterSettings(backing)
+        assertEquals(EditorLineHeightPreset.DEFAULT_LEVEL, writerSettings.loadLineHeightLevel())
+
+        writerSettings.saveLineHeightLevel(0)
+        assertEquals(0, WriterSettings(backing).loadLineHeightLevel())
+
+        writerSettings.saveLineHeightLevel(6)
+        assertEquals(6, WriterSettings(backing).loadLineHeightLevel())
+
+        writerSettings.saveLineHeightLevel(99)
+        assertEquals(6, WriterSettings(backing).loadLineHeightLevel())
+
+        val presets = EditorLineHeightPreset.PRESETS
+        assertEquals(7, presets.size)
+        assert(!presets[0].lineHeight.isSpecified)
+        assertEquals(listOf(1.5f, 1.6f, 1.7f, 1.8f, 1.9f, 2.0f), presets.drop(1).map { it.lineHeight.value })
     }
 }

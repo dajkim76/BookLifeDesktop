@@ -63,6 +63,7 @@ import com.mdiwebma.writer.editor.HeadingOutlineDrawerPanel
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.writerEditorColorScheme
 import com.mdiwebma.writer.settings.EditorFontFamily
+import com.mdiwebma.writer.settings.EditorLineHeightPreset
 import com.mdiwebma.writer.settings.EditorTextSizePreset
 import com.mdiwebma.writer.settings.WriterSettings
 import com.mdiwebma.writer.settings.WriterSettingsDialog
@@ -196,10 +197,14 @@ fun WriterScreen(
         var textSizeLevel by remember(writerSettings) {
             mutableStateOf(writerSettings.loadTextSizeLevel())
         }
+        var lineHeightLevel by remember(writerSettings) {
+            mutableStateOf(writerSettings.loadLineHeightLevel())
+        }
         var editorFontFamily by remember(writerSettings) {
             mutableStateOf(writerSettings.loadFontFamily())
         }
         val textSizePreset = EditorTextSizePreset.fromLevel(textSizeLevel)
+        val lineHeightPreset = EditorLineHeightPreset.fromLevel(lineHeightLevel)
         val resolvedFontFamily = editorFontFamily.toComposeFontFamily()
         val isSettingsOpen = externalShowSettingsDialog ?: internalShowSettings
         val openSettingsAction: () -> Unit = onOpenSettings ?: { internalShowSettings = true }
@@ -364,6 +369,7 @@ fun WriterScreen(
                                     showToolbar = true,
                                     showBorder = false,
                                     textSizePreset = textSizePreset,
+                                    lineHeight = lineHeightPreset.lineHeight,
                                     fontFamily = resolvedFontFamily,
                                     isRawMode = activeTab.isRawMode,
                                     rawTextFieldState = rawTextFieldState,
@@ -437,6 +443,11 @@ fun WriterScreen(
                 onSelectTextSizeLevel = { level ->
                     textSizeLevel = level
                     writerSettings.saveTextSizeLevel(level)
+                },
+                selectedLineHeightLevel = lineHeightLevel,
+                onSelectLineHeightLevel = { level ->
+                    lineHeightLevel = level
+                    writerSettings.saveLineHeightLevel(level)
                 },
                 selectedFontFamily = editorFontFamily,
                 onSelectFontFamily = { fontOption ->

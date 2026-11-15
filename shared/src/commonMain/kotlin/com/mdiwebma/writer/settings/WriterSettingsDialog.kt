@@ -36,6 +36,7 @@ import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.close
 import writer.shared.generated.resources.settings_file_association
 import writer.shared.generated.resources.settings_font_header
+import writer.shared.generated.resources.settings_line_spacing_header
 import writer.shared.generated.resources.settings_selected
 import writer.shared.generated.resources.settings_set_default_md_app
 import writer.shared.generated.resources.settings_system_font_dialog_title
@@ -51,6 +52,8 @@ import writer.shared.generated.resources.settings_title
 fun WriterSettingsDialog(
     selectedTextSizeLevel: Int,
     onSelectTextSizeLevel: (Int) -> Unit,
+    selectedLineHeightLevel: Int = EditorLineHeightPreset.DEFAULT_LEVEL,
+    onSelectLineHeightLevel: (Int) -> Unit = {},
     selectedFontFamily: EditorFontFamily = EditorFontFamily.Default,
     onSelectFontFamily: (EditorFontFamily) -> Unit = {},
     onSetDefaultMarkdownApp: () -> String,
@@ -60,6 +63,7 @@ fun WriterSettingsDialog(
     var showSystemFontPicker by remember { mutableStateOf(false) }
     val systemFonts = remember { listSystemFontFamilies() }
     val currentPreset = EditorTextSizePreset.fromLevel(selectedTextSizeLevel)
+    val currentLineHeightPreset = EditorLineHeightPreset.fromLevel(selectedLineHeightLevel)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -126,6 +130,54 @@ fun WriterSettingsDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(
+                            Res.string.settings_line_spacing_header,
+                            currentLineHeightPreset.localizedLabel(),
+                        ),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        EditorLineHeightPreset.PRESETS.forEach { preset ->
+                            val isSelected = preset.level == selectedLineHeightLevel
+                            Surface(
+                                onClick = { onSelectLineHeightLevel(preset.level) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                },
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outlineVariant
+                                    },
+                                ),
+                            ) {
+                                Text(
+                                    text = preset.localizedLabel(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+                    }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

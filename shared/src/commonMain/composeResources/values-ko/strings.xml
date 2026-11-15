@@ -95,6 +95,8 @@
     <string name="settings_title">설정</string>
     <string name="settings_text_size_header">텍스트 크기 (%1$s, 본문 %2$dsp)</string>
     <string name="settings_text_size_detail">제목 H1 %1$dsp · 코드 %2$dsp · 표 %3$dsp</string>
+    <string name="settings_line_spacing_header">줄간격 (%1$s)</string>
+    <string name="line_spacing_default">기본</string>
     <string name="settings_font_header">폰트 (%1$s)</string>
     <string name="settings_system_font_selected">시스템 폰트: %1$s (변경)</string>
     <string name="settings_system_font_select">시스템 폰트 선택...</string>

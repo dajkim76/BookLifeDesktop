@@ -95,6 +95,8 @@
     <string name="settings_title">Settings</string>
     <string name="settings_text_size_header">Text Size (%1$s, Body %2$dsp)</string>
     <string name="settings_text_size_detail">H1 %1$dsp · Code %2$dsp · Table %3$dsp</string>
+    <string name="settings_line_spacing_header">Line Spacing (%1$s)</string>
+    <string name="line_spacing_default">Default</string>
     <string name="settings_font_header">Font (%1$s)</string>
     <string name="settings_system_font_selected">System Font: %1$s (Change)</string>
     <string name="settings_system_font_select">Choose System Font...</string>

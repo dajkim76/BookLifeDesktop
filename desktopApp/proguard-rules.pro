@@ -1,3 +1,4 @@
+-dontoptimize
 -dontwarn android.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.conscrypt.**

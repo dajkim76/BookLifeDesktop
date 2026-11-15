@@ -50,6 +50,7 @@ import com.denser.hyphen.model.TextRangeWith
 import com.denser.hyphen.state.BlockStyleManager
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.style.HyphenStyleConfig
+import com.mdiwebma.writer.getPlatform
 
 internal fun handleHardwareKeyEvent(
     event: KeyEvent,
@@ -288,6 +289,8 @@ internal fun handleHardwareKeyEvent(
     }
 }
 
+private val isDesktopTarget: Boolean by lazy { getPlatform().name.startsWith("Java") }
+
 internal fun applyMarkdownStyles(
     state: HyphenTextState,
     styleConfig: HyphenStyleConfig,
@@ -384,6 +387,22 @@ internal fun applyMarkdownStyles(
 
         fun safeAddStyle(style: SpanStyle, start: Int, end: Int) {
             onSpanStyle?.invoke(style, start, end)
+            // Skia SkParagraph on Desktop collapses trailing ASCII spaces inside a SpanStyle before a
+            // line break, leaving getCursorRect at the start of the spaces. Swap those trailing spaces
+            // to NBSP (1:1 length) in the visual buffer on Desktop before applying the SpanStyle.
+            if (isDesktopTarget) {
+                val safeStart = start.coerceIn(0, length)
+                val safeEnd = end.coerceIn(safeStart, length)
+                if (safeEnd > safeStart &&
+                    (safeEnd == length || charAt(safeEnd) == '\n' || charAt(safeEnd) == '\u200B')
+                ) {
+                    var idx = safeEnd - 1
+                    while (idx >= safeStart && charAt(idx) == ' ') {
+                        replace(idx, idx + 1, "\u00A0")
+                        idx--
+                    }
+                }
+            }
             try {
                 addStyle(style, start, end)
             } catch (_: IllegalStateException) {

@@ -1188,4 +1188,41 @@ class MigratedFeaturesUiTest {
             assertEquals("/docs/closed.md", tabManager.activeTab.filePath)
         }
     }
+
+    @Test
+    fun boldSpaceBetweenBulletListsMovesCursor() = withEnglishLocale {
+        runComposeUiTest {
+            val state = createBookLineHyphenState()
+            state.setMarkdown("- a\n\n- bbb")
+            var lastLayout: androidx.compose.ui.text.TextLayoutResult? = null
+            setContent {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    com.denser.hyphen.ui.HyphenBasicTextEditor(
+                        state = state,
+                        onTextLayout = { lastLayout = it() },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            waitForIdle()
+
+            val emptyLineOffset = "- a\n".length
+            val editor = onNode(hasSetTextAction())
+            editor.performClick()
+            runOnIdle {
+                state.textFieldState.edit { selection = TextRange(emptyLineOffset) }
+                state.toggleStyle(MarkupStyle.Bold)
+            }
+            waitForIdle()
+            val rectBefore = lastLayout!!.getCursorRect(emptyLineOffset)
+
+            editor.performTextInput("   ")
+            waitForIdle()
+            val rectAfter = lastLayout!!.getCursorRect(emptyLineOffset + 3)
+
+            assertEquals("- a\n   \n- bbb", state.text)
+            assertEquals(TextRange(emptyLineOffset + 3), state.selection)
+            assertTrue(rectAfter.left > rectBefore.left, "Expected cursor X to advance: before=$rectBefore after=$rectAfter")
+        }
+    }
 }

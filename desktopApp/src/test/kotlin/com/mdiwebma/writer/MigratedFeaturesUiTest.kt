@@ -68,9 +68,9 @@ class MigratedFeaturesUiTest {
             }
             waitForIdle()
 
-            onNodeWithText("Writer").assertIsDisplayed()
+            onNodeWithText("BookLife Desktop").assertIsDisplayed()
             val outlineButton = onNode(
-                hasContentDescription("Outline") and hasAnySibling(hasText("Writer"))
+                hasContentDescription("Outline") and hasAnySibling(hasText("BookLife Desktop"))
             )
             outlineButton.assertIsDisplayed()
 

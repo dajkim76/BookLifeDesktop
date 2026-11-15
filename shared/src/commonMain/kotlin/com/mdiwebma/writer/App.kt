@@ -62,9 +62,11 @@ import com.mdiwebma.writer.editor.BookLineMarkdownEditor
 import com.mdiwebma.writer.editor.HeadingOutlineDrawerPanel
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.writerEditorColorScheme
+import com.mdiwebma.writer.settings.EditorFontFamily
 import com.mdiwebma.writer.settings.EditorTextSizePreset
 import com.mdiwebma.writer.settings.WriterSettings
 import com.mdiwebma.writer.settings.WriterSettingsDialog
+import com.mdiwebma.writer.settings.toComposeFontFamily
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -194,7 +196,11 @@ fun WriterScreen(
         var textSizeLevel by remember(writerSettings) {
             mutableStateOf(writerSettings.loadTextSizeLevel())
         }
+        var editorFontFamily by remember(writerSettings) {
+            mutableStateOf(writerSettings.loadFontFamily())
+        }
         val textSizePreset = EditorTextSizePreset.fromLevel(textSizeLevel)
+        val resolvedFontFamily = editorFontFamily.toComposeFontFamily()
         val isSettingsOpen = externalShowSettingsDialog ?: internalShowSettings
         val openSettingsAction: () -> Unit = onOpenSettings ?: { internalShowSettings = true }
         val dismissSettingsAction: () -> Unit = onDismissSettings ?: { internalShowSettings = false }
@@ -355,6 +361,7 @@ fun WriterScreen(
                                     showToolbar = true,
                                     showBorder = false,
                                     textSizePreset = textSizePreset,
+                                    fontFamily = resolvedFontFamily,
                                     isRawMode = activeTab.isRawMode,
                                     rawTextFieldState = rawTextFieldState,
                                     editorScrollState = activeTab.scrollState,
@@ -427,6 +434,11 @@ fun WriterScreen(
                 onSelectTextSizeLevel = { level ->
                     textSizeLevel = level
                     writerSettings.saveTextSizeLevel(level)
+                },
+                selectedFontFamily = editorFontFamily,
+                onSelectFontFamily = { fontOption ->
+                    editorFontFamily = fontOption
+                    writerSettings.saveFontFamily(fontOption)
                 },
                 onSetDefaultMarkdownApp = onSetDefaultMarkdownApp,
                 onDismiss = dismissSettingsAction,

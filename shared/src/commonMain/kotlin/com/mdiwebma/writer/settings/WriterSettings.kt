@@ -124,6 +124,15 @@ class WriterSettings(
         settings.putInt(KEY_TEXT_SIZE_LEVEL, level.coerceIn(0, EditorTextSizePreset.PRESETS.lastIndex))
     }
 
+    fun loadFontFamily(): EditorFontFamily {
+        val id = settings.getStringOrNull(KEY_FONT_FAMILY)
+        return EditorFontFamily.fromId(id)
+    }
+
+    fun saveFontFamily(fontFamily: EditorFontFamily) {
+        settings.putString(KEY_FONT_FAMILY, fontFamily.id)
+    }
+
     private fun encodeField(value: String?): String {
         if (value == null) return NULL_MARKER
         return buildString(value.length + 1) {
@@ -173,6 +182,7 @@ class WriterSettings(
         private const val KEY_SELECTED_TAB_ID = "selected_tab_id"
         private const val KEY_RECENT_FILES = "recent_files"
         private const val KEY_TEXT_SIZE_LEVEL = "text_size_level"
+        private const val KEY_FONT_FAMILY = "editor_font_family"
         private const val NULL_MARKER = "N"
 
         const val DEFAULT_WINDOW_WIDTH = 1000f

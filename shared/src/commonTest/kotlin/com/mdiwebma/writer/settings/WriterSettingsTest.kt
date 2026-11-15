@@ -65,4 +65,23 @@ class WriterSettingsTest {
         }
         assertEquals(presets.last().h6FontSize, presets.last().blockquoteFontSize)
     }
+
+    @Test
+    fun `font family persists and falls back to default`() {
+        val backing = MapSettings()
+        val writerSettings = WriterSettings(backing)
+        assertEquals(EditorFontFamily.Default, writerSettings.loadFontFamily())
+
+        writerSettings.saveFontFamily(EditorFontFamily.SeoulHangang)
+        assertEquals(EditorFontFamily.SeoulHangang, WriterSettings(backing).loadFontFamily())
+
+        writerSettings.saveFontFamily(EditorFontFamily.SeoulNamsan)
+        assertEquals(EditorFontFamily.SeoulNamsan, WriterSettings(backing).loadFontFamily())
+
+        val systemFont = EditorFontFamily.System("Apple SD Gothic Neo")
+        writerSettings.saveFontFamily(systemFont)
+        assertEquals(systemFont, WriterSettings(backing).loadFontFamily())
+
+        assertEquals(EditorFontFamily.Default, EditorFontFamily.fromId("unknown_font"))
+    }
 }

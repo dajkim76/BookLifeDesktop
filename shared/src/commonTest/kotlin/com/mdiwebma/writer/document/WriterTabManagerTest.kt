@@ -1,0 +1,92 @@
+package com.mdiwebma.writer.document
+
+import com.mdiwebma.writer.settings.PersistedTab
+import com.mdiwebma.writer.settings.PersistedTabsState
+import com.mdiwebma.writer.settings.WriterSettings
+import com.russhwolf.settings.MapSettings
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class WriterTabManagerTest {
+
+    @Test
+    fun restoredTabsLazyLoadOnlyWhenActivated() {
+        val backing = MapSettings()
+        val settings = WriterSettings(backing)
+        val storage = InMemoryDocumentStorage().apply {
+            writeFile("/docs/first.md", "# First")
+            writeFile("/docs/second.md", "# Second")
+        }
+        settings.saveTabsState(
+            PersistedTabsState(
+                tabs = listOf(
+                    PersistedTab(id = "t1", title = "first.md", filePath = "/docs/first.md"),
+                    PersistedTab(id = "t2", title = "second.md", filePath = "/docs/second.md"),
+                ),
+                selectedTabId = "t2",
+            )
+        )
+
+        val manager = WriterTabManager(settings, storage)
+        assertEquals(2, manager.tabs.size)
+        assertEquals("t2", manager.activeTabId)
+
+        val first = manager.tabs[0]
+        val second = manager.tabs[1]
+        assertFalse(first.isLoaded)
+        assertNull(first.editorState)
+        assertTrue(second.isLoaded)
+        assertEquals("# Second", second.editorState?.toMarkdown())
+
+        manager.selectTab("t1")
+        assertTrue(first.isLoaded)
+        assertEquals("# First", first.editorState?.toMarkdown())
+    }
+
+    @Test
+    fun unsavedNewTabDraftPersistsAndRestoresLikeSublime() {
+        val backing = MapSettings()
+        val settings = WriterSettings(backing)
+        val storage = InMemoryDocumentStorage()
+
+        val manager = WriterTabManager(settings, storage, firstLaunchMarkdown = "")
+        val newTab = manager.newTab()
+        newTab.editorState!!.insertText("임시 메모 내용")
+        manager.markDirty(newTab)
+        manager.flushUnsavedNewDrafts()
+
+        assertNotNull(newTab.draftFileName)
+
+        val restored = WriterTabManager(settings, storage)
+        val restoredTab = restored.tabs.firstOrNull { it.id == newTab.id }
+        assertNotNull(restoredTab)
+        assertTrue(restoredTab.isDirty)
+        assertEquals("임시 메모 내용", restoredTab.editorState?.toMarkdown())
+    }
+
+    @Test
+    fun saveTabWritesFileClearsDirtyAndDeletesDraft() {
+        val settings = WriterSettings(MapSettings())
+        val storage = InMemoryDocumentStorage()
+        val manager = WriterTabManager(settings, storage)
+
+        val tab = manager.newTab()
+        tab.editorState!!.insertText("# Saved Note")
+        manager.markDirty(tab)
+        manager.flushUnsavedNewDrafts()
+        val draftName = tab.draftFileName
+        assertNotNull(draftName)
+
+        assertFalse(manager.saveTab(tab.id))
+        assertTrue(manager.saveTabAs(tab.id, "/docs/note.md"))
+        assertFalse(tab.isDirty)
+        assertEquals("note.md", tab.title)
+        assertNull(tab.draftFileName)
+        assertNull(storage.readDraft(draftName))
+        assertEquals("# Saved Note", storage.readFile("/docs/note.md"))
+    }
+}

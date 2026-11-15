@@ -212,7 +212,10 @@ fun main() = application {
             onRequestSaveAs = { tabId, onComplete ->
                 onComplete(saveAsTab(tabId, window))
             },
+            showSettingsDialog = showSettingsDialog,
             onOpenSettings = { showSettingsDialog = true },
+            onDismissSettings = { showSettingsDialog = false },
+            onSetDefaultMarkdownApp = { registerDefaultMarkdownHandler() },
             showExitConfirmDialog = showExitConfirmDialog,
             onDismissExitConfirm = { showExitConfirmDialog = false },
             onConfirmExitDiscard = {

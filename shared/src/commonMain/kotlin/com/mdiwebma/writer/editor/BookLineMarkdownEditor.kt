@@ -79,6 +79,7 @@ import com.denser.hyphen.ui.link.HyphenLinkConfig
 import com.denser.hyphen.ui.style.BlockquoteStyle
 import com.denser.hyphen.ui.style.HyphenStyleConfig
 import com.denser.hyphen.ui.style.ListItemStyle
+import com.mdiwebma.writer.settings.EditorTextSizePreset
 import kotlinx.coroutines.flow.collectLatest
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
@@ -172,6 +173,7 @@ fun BookLineMarkdownEditor(
     lineHeight: TextUnit = 1.5.em,
     codeBlockFontSize: TextUnit = 11.sp,
     tableFontSize: TextUnit = 12.sp,
+    textSizePreset: EditorTextSizePreset? = null,
     textColor: Color = Color.Unspecified,
     cursorBrush: androidx.compose.ui.graphics.Brush? = null,
     editorScrollState: ScrollState? = null,
@@ -278,6 +280,16 @@ fun BookLineMarkdownEditor(
                 }
         }
     }
+
+    val effectiveFontSize = textSizePreset?.bodyFontSize ?: fontSize
+    val effectiveCodeBlockFontSize = textSizePreset?.codeBlockFontSize ?: codeBlockFontSize
+    val effectiveTableFontSize = textSizePreset?.tableFontSize ?: tableFontSize
+    val h1Size = textSizePreset?.h1FontSize ?: 26.sp
+    val h2Size = textSizePreset?.h2FontSize ?: 22.sp
+    val h3Size = textSizePreset?.h3FontSize ?: 18.sp
+    val h4Size = textSizePreset?.h4FontSize ?: 18.sp
+    val h5Size = textSizePreset?.h5FontSize ?: 17.sp
+    val h6Size = textSizePreset?.h6FontSize ?: 16.sp
 
     val effectiveTextColor = if (textColor != Color.Unspecified) textColor else MaterialTheme.colorScheme.onSurface
 
@@ -631,7 +643,7 @@ fun BookLineMarkdownEditor(
                                             Text(
                                                 text = state.hint ?: hintText,
                                                 color = Color.Gray,
-                                                fontSize = fontSize,
+                                                fontSize = effectiveFontSize,
                                                 lineHeight = lineHeight,
                                                 fontFamily = fontFamily
                                             )
@@ -667,16 +679,19 @@ fun BookLineMarkdownEditor(
                                 },
                                 textStyle = TextStyle(
                                     fontFamily = fontFamily,
-                                    fontSize = fontSize,
+                                    fontSize = effectiveFontSize,
                                     lineHeight = lineHeight,
                                     color = effectiveTextColor
                                 ),
                                 styleConfig = HyphenStyleConfig(
-                                    h1Style = SpanStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold),
-                                    h2Style = SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold),
-                                    h3Style = SpanStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                                    codeBlockFontSize = codeBlockFontSize,
-                                    tableFontSize = tableFontSize,
+                                    h1Style = SpanStyle(fontSize = h1Size, fontWeight = FontWeight.Bold),
+                                    h2Style = SpanStyle(fontSize = h2Size, fontWeight = FontWeight.Bold),
+                                    h3Style = SpanStyle(fontSize = h3Size, fontWeight = FontWeight.Bold),
+                                    h4Style = SpanStyle(fontSize = h4Size, fontWeight = FontWeight.Bold),
+                                    h5Style = SpanStyle(fontSize = h5Size, fontWeight = FontWeight.Bold),
+                                    h6Style = SpanStyle(fontSize = h6Size, fontWeight = FontWeight.Bold),
+                                    codeBlockFontSize = effectiveCodeBlockFontSize,
+                                    tableFontSize = effectiveTableFontSize,
                                     bulletListStyle = ListItemStyle(
                                         prefixStyle = SpanStyle(fontWeight = FontWeight.Bold, fontSize = 11.sp)
                                     ),
@@ -717,7 +732,7 @@ fun BookLineMarkdownEditor(
                                                 text = state.hint ?: hintText,
                                                 modifier = Modifier.padding(horizontal = 8.dp),
                                                 color = Color.Gray,
-                                                fontSize = fontSize,
+                                                fontSize = effectiveFontSize,
                                                 lineHeight = lineHeight,
                                                 fontFamily = fontFamily
                                             )

@@ -853,4 +853,33 @@ class MigratedFeaturesUiTest {
             onNodeWithText("Untitled 2").assertDoesNotExist()
         }
     }
+
+    @Test
+    fun settingsDialogAllowsSelectingTextSizeAndDefaultAppButton() = withEnglishLocale {
+        runComposeUiTest {
+            val backing = com.russhwolf.settings.MapSettings()
+            val settings = com.mdiwebma.writer.settings.WriterSettings(backing)
+            setContent {
+                WriterScreen(
+                    writerSettings = settings,
+                    documentStorage = com.mdiwebma.writer.document.InMemoryDocumentStorage(),
+                )
+            }
+            waitForIdle()
+
+            onNodeWithText("설정").performClick()
+            waitForIdle()
+
+            onNodeWithText("md 확장자 기본 연결 프로그램으로 지정").assertIsDisplayed()
+            onNodeWithText("크게").performClick()
+            waitForIdle()
+
+            assertEquals(3, settings.loadTextSizeLevel())
+            onNodeWithText("텍스트 크기 (크게, 본문 23sp)").assertIsDisplayed()
+
+            onNodeWithText("닫기").performClick()
+            waitForIdle()
+            onNodeWithText("md 확장자 기본 연결 프로그램으로 지정").assertDoesNotExist()
+        }
+    }
 }

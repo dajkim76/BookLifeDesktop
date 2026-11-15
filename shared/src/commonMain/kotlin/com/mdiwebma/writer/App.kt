@@ -62,7 +62,9 @@ import com.mdiwebma.writer.editor.BookLineMarkdownEditor
 import com.mdiwebma.writer.editor.HeadingOutlineDrawerPanel
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.writerEditorColorScheme
+import com.mdiwebma.writer.settings.EditorTextSizePreset
 import com.mdiwebma.writer.settings.WriterSettings
+import com.mdiwebma.writer.settings.WriterSettingsDialog
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -121,7 +123,10 @@ fun WriterDesktopApp(
     onRequestOpenFile: () -> Unit,
     onRequestSave: (tabId: String) -> Unit,
     onRequestSaveAs: (tabId: String, onComplete: (Boolean) -> Unit) -> Unit,
+    showSettingsDialog: Boolean,
     onOpenSettings: () -> Unit,
+    onDismissSettings: () -> Unit,
+    onSetDefaultMarkdownApp: () -> String,
     showExitConfirmDialog: Boolean,
     onDismissExitConfirm: () -> Unit,
     onConfirmExitDiscard: () -> Unit,
@@ -140,7 +145,10 @@ fun WriterDesktopApp(
         onRequestOpenFile = onRequestOpenFile,
         onRequestSave = onRequestSave,
         onRequestSaveAs = onRequestSaveAs,
+        externalShowSettingsDialog = showSettingsDialog,
         onOpenSettings = onOpenSettings,
+        onDismissSettings = onDismissSettings,
+        onSetDefaultMarkdownApp = onSetDefaultMarkdownApp,
         showExitConfirmDialog = showExitConfirmDialog,
         onDismissExitConfirm = onDismissExitConfirm,
         onConfirmExitDiscard = onConfirmExitDiscard,
@@ -160,7 +168,12 @@ fun WriterScreen(
     onRequestSaveAs: (tabId: String, onComplete: (Boolean) -> Unit) -> Unit = { _, onComplete ->
         onComplete(false)
     },
-    onOpenSettings: () -> Unit = {},
+    externalShowSettingsDialog: Boolean? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    onDismissSettings: (() -> Unit)? = null,
+    onSetDefaultMarkdownApp: () -> String = {
+        "데스크톱 앱(BookLife Desktop)에서 지원됩니다."
+    },
     showExitConfirmDialog: Boolean = false,
     onDismissExitConfirm: () -> Unit = {},
     onConfirmExitDiscard: () -> Unit = {},
@@ -175,6 +188,14 @@ fun WriterScreen(
         val scope = rememberCoroutineScope()
         val originalLayoutDirection = LocalLayoutDirection.current
         var pendingCloseTabId by remember { mutableStateOf<String?>(null) }
+        var internalShowSettings by remember { mutableStateOf(false) }
+        var textSizeLevel by remember(writerSettings) {
+            mutableStateOf(writerSettings.loadTextSizeLevel())
+        }
+        val textSizePreset = EditorTextSizePreset.fromLevel(textSizeLevel)
+        val isSettingsOpen = externalShowSettingsDialog ?: internalShowSettings
+        val openSettingsAction: () -> Unit = onOpenSettings ?: { internalShowSettings = true }
+        val dismissSettingsAction: () -> Unit = onDismissSettings ?: { internalShowSettings = false }
 
         fun requestCloseTab(tabId: String) {
             val target = tabManager.tabs.firstOrNull { it.id == tabId } ?: return
@@ -271,7 +292,7 @@ fun WriterScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         TextButton(
                                             modifier = Modifier.focusProperties { canFocus = false },
-                                            onClick = onOpenSettings,
+                                            onClick = openSettingsAction,
                                         ) {
                                             Text("설정")
                                         }
@@ -318,6 +339,7 @@ fun WriterScreen(
                                     state = editorState,
                                     showToolbar = true,
                                     showBorder = false,
+                                    textSizePreset = textSizePreset,
                                     isRawMode = activeTab.isRawMode,
                                     rawTextFieldState = rawTextFieldState,
                                     onToggleRawMode = {
@@ -378,6 +400,18 @@ fun WriterScreen(
                 onSave = onConfirmExitSave,
                 onDiscard = onConfirmExitDiscard,
                 onCancel = onDismissExitConfirm,
+            )
+        }
+
+        if (isSettingsOpen) {
+            WriterSettingsDialog(
+                selectedTextSizeLevel = textSizeLevel,
+                onSelectTextSizeLevel = { level ->
+                    textSizeLevel = level
+                    writerSettings.saveTextSizeLevel(level)
+                },
+                onSetDefaultMarkdownApp = onSetDefaultMarkdownApp,
+                onDismiss = dismissSettingsAction,
             )
         }
     }

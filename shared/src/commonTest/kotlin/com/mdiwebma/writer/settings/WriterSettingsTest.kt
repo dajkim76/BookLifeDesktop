@@ -40,4 +40,26 @@ class WriterSettingsTest {
         assertNull(bounds.y)
         assertEquals(WriterSettings.DEFAULT_WINDOW_WIDTH, bounds.width)
     }
+
+    @Test
+    fun textSizeLevelPersistsAndPresetsScaleProportionally() {
+        val backing = MapSettings()
+        val writerSettings = WriterSettings(backing)
+        assertEquals(EditorTextSizePreset.DEFAULT_LEVEL, writerSettings.loadTextSizeLevel())
+
+        writerSettings.saveTextSizeLevel(4)
+        assertEquals(4, WriterSettings(backing).loadTextSizeLevel())
+
+        writerSettings.saveTextSizeLevel(99)
+        assertEquals(4, WriterSettings(backing).loadTextSizeLevel())
+
+        val presets = EditorTextSizePreset.PRESETS
+        assertEquals(5, presets.size)
+        for (i in 0 until presets.lastIndex) {
+            assert(presets[i].bodyFontSize < presets[i + 1].bodyFontSize)
+            assert(presets[i].h1FontSize < presets[i + 1].h1FontSize)
+            assert(presets[i].codeBlockFontSize <= presets[i + 1].codeBlockFontSize)
+            assert(presets[i].tableFontSize <= presets[i + 1].tableFontSize)
+        }
+    }
 }

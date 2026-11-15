@@ -115,6 +115,15 @@ class WriterSettings(
         settings.remove(KEY_RECENT_FILES)
     }
 
+    fun loadTextSizeLevel(): Int {
+        return settings.getInt(KEY_TEXT_SIZE_LEVEL, EditorTextSizePreset.DEFAULT_LEVEL)
+            .coerceIn(0, EditorTextSizePreset.PRESETS.lastIndex)
+    }
+
+    fun saveTextSizeLevel(level: Int) {
+        settings.putInt(KEY_TEXT_SIZE_LEVEL, level.coerceIn(0, EditorTextSizePreset.PRESETS.lastIndex))
+    }
+
     private fun encodeField(value: String?): String {
         if (value == null) return NULL_MARKER
         return buildString(value.length + 1) {
@@ -163,6 +172,7 @@ class WriterSettings(
         private const val KEY_TABS_LIST = "tabs_list"
         private const val KEY_SELECTED_TAB_ID = "selected_tab_id"
         private const val KEY_RECENT_FILES = "recent_files"
+        private const val KEY_TEXT_SIZE_LEVEL = "text_size_level"
         private const val NULL_MARKER = "N"
 
         const val DEFAULT_WINDOW_WIDTH = 1000f

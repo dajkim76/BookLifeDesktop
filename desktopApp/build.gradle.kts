@@ -24,10 +24,44 @@ compose.desktop {
     application {
         mainClass = "com.mdiwebma.writer.MainKt"
 
+        buildTypes.release.proguard {
+            configurationFiles.from(project.file("proguard-rules.pro"))
+        }
+
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "com.mdiwebma.writer"
+            packageName = "BookLife Desktop"
             packageVersion = "1.0.0"
+
+            macOS {
+                bundleID = "com.mdiwebma.booklife.desktop"
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>CFBundleDocumentTypes</key>
+                        <array>
+                            <dict>
+                                <key>CFBundleTypeExtensions</key>
+                                <array>
+                                    <string>md</string>
+                                    <string>markdown</string>
+                                </array>
+                                <key>CFBundleTypeName</key>
+                                <string>Markdown Document</string>
+                                <key>CFBundleTypeRole</key>
+                                <string>Editor</string>
+                                <key>LSHandlerRank</key>
+                                <string>Alternate</string>
+                            </dict>
+                        </array>
+                    """.trimIndent()
+                }
+            }
+
+            windows {
+                menu = true
+                shortcut = true
+                dirChooser = true
+            }
         }
     }
 }

@@ -1593,6 +1593,47 @@ internal fun Modifier.interceptLineEndTap(
         return HyphenOffsetMapper.toOriginal(targetVisualOffset, classified)
     }
 
+    fun resolveDragOriginalOffset(position: Offset): Int? {
+        val layout = textLayoutResult() ?: return null
+        val contentY = position.y + scrollState.value
+        val contentX = position.x - horizontalPaddingPx
+        val textLength = layout.layoutInput.text.length
+        val classified = state.getClassifiedSpans(styleConfig.indentSpaces)
+        if (contentY < 0f) return 0
+        if (contentY > layout.size.height.toFloat()) {
+            return HyphenOffsetMapper.toOriginal(textLength, classified)
+        }
+        val lineIndex = layout.getLineForVerticalPosition(contentY)
+        val visualLineStart = layout.getLineStart(lineIndex)
+        val visualLineEnd = layout.getLineEnd(lineIndex)
+        val tapOffset = layout.getOffsetForPosition(
+            Offset(contentX.coerceIn(0f, layout.size.width.toFloat()), contentY)
+        )
+        val targetVisualOffset = resolveLineEndTapVisualOffset(
+            visualText = layout.layoutInput.text,
+            visualLineStart = visualLineStart,
+            visualLineEnd = visualLineEnd,
+            classified = classified,
+        )
+        val resolvedVisual = if (targetVisualOffset != -1) {
+            val isRtl = layout.getParagraphDirection(
+                visualLineStart.coerceIn(0, textLength)
+            ) == ResolvedTextDirection.Rtl
+            val isLineEnd = isHiddenNewlineLineEndTap(
+                isRtl = isRtl,
+                contentX = contentX,
+                lineLeft = layout.getLineLeft(lineIndex),
+                lineRight = layout.getLineRight(lineIndex),
+                tapOffset = tapOffset,
+                targetVisualOffset = targetVisualOffset,
+            )
+            if (isLineEnd) targetVisualOffset else tapOffset
+        } else {
+            tapOffset
+        }
+        return HyphenOffsetMapper.toOriginal(resolvedVisual, classified)
+    }
+
     fun placeCursorAt(originalOffset: Int) {
         state.textFieldState.edit {
             selection = TextRange(originalOffset.coerceIn(0, length))
@@ -1614,9 +1655,24 @@ internal fun Modifier.interceptLineEndTap(
             if (originalOffset != -1) {
                 placeCursorAt(originalOffset)
                 down.consume()
+                var hasDragged = false
                 while (true) {
                     val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!hasDragged && (change.position - down.position).getDistance() > viewConfig.touchSlop) {
+                        hasDragged = true
+                    }
+                    if (hasDragged) {
+                        val dragOffset = resolveDragOriginalOffset(change.position)
+                        if (dragOffset != null) {
+                            state.textFieldState.edit {
+                                selection = TextRange(
+                                    originalOffset.coerceIn(0, length),
+                                    dragOffset.coerceIn(0, length)
+                                )
+                            }
+                        }
+                    }
                     change.consume()
                     if (!change.pressed) break
                 }

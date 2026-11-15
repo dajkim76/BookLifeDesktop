@@ -109,8 +109,27 @@ internal fun handleHardwareKeyEvent(
             )
         }
 
-        ((event.key == Key.MoveEnd && !isPrimaryModifier && !isAlt) ||
-            (event.key == Key.DirectionRight && event.isMetaPressed && !event.isCtrlPressed && !isAlt)) -> {
+        (event.key == Key.MoveHome && !isPrimaryModifier && !isAlt) -> {
+            moveCursorToLineBoundary(
+                state = state,
+                styleConfig = styleConfig,
+                layout = textLayoutResult(),
+                toEnd = false,
+                extendSelection = isShift,
+            )
+        }
+
+        (event.key == Key.MoveEnd && !isPrimaryModifier && !isAlt) -> {
+            moveCursorToLineBoundary(
+                state = state,
+                styleConfig = styleConfig,
+                layout = textLayoutResult(),
+                toEnd = true,
+                extendSelection = isShift,
+            )
+        }
+
+        (event.key == Key.DirectionRight && event.isMetaPressed && !event.isCtrlPressed && !isAlt) -> {
             moveCursorToLineEndBeforeHiddenNewline(
                 state = state,
                 styleConfig = styleConfig,
@@ -246,10 +265,6 @@ internal fun handleHardwareKeyEvent(
 
                 Key.N -> {
                     state.toggleStyle(MarkupStyle.OrderedList); true
-                }
-
-                Key.T -> {
-                    state.insertTable(); true
                 }
 
                 Key.X -> {
@@ -911,6 +926,59 @@ private fun moveCursorToLineEndBeforeHiddenNewline(
         selection = TextRange(newStart, clampedEnd)
     }
     return true
+}
+
+private fun moveCursorToLineBoundary(
+    state: HyphenTextState,
+    styleConfig: HyphenStyleConfig,
+    layout: TextLayoutResult?,
+    toEnd: Boolean,
+    extendSelection: Boolean,
+): Boolean {
+    if (toEnd && moveCursorToLineEndBeforeHiddenNewline(state, styleConfig, layout, extendSelection)) {
+        return true
+    }
+    val targetOriginal = if (layout != null) {
+        val classified = state.getClassifiedSpans(styleConfig.indentSpaces)
+        val visualText = layout.layoutInput.text.text
+        val cursorVisual = HyphenOffsetMapper.toVisual(state.selection.end, classified)
+            .coerceIn(0, visualText.length)
+        val line = layout.getLineForOffset(cursorVisual)
+        if (line in 0 until layout.lineCount) {
+            val lineStart = layout.getLineStart(line)
+            val lineEnd = layout.getLineEnd(line)
+            val targetVisual = if (toEnd) {
+                if (lineEnd > lineStart && lineEnd <= visualText.length && visualText[lineEnd - 1] == '\n') {
+                    lineEnd - 1
+                } else {
+                    lineEnd
+                }
+            } else {
+                lineStart
+            }
+            HyphenOffsetMapper.toOriginal(targetVisual, classified)
+        } else {
+            resolvePlainLineBoundary(state.text, state.selection.end, toEnd)
+        }
+    } else {
+        resolvePlainLineBoundary(state.text, state.selection.end, toEnd)
+    }
+    state.textFieldState.edit {
+        val clampedTarget = targetOriginal.coerceIn(0, length)
+        val newStart = if (extendSelection) selection.start.coerceIn(0, length) else clampedTarget
+        selection = TextRange(newStart, clampedTarget)
+    }
+    return true
+}
+
+private fun resolvePlainLineBoundary(text: String, cursor: Int, toEnd: Boolean): Int {
+    val safeCursor = cursor.coerceIn(0, text.length)
+    return if (toEnd) {
+        val nextNl = text.indexOf('\n', safeCursor)
+        if (nextNl == -1) text.length else nextNl
+    } else {
+        if (safeCursor == 0) 0 else text.lastIndexOf('\n', safeCursor - 1) + 1
+    }
 }
 
 private data class SentinelRepair(

@@ -108,4 +108,48 @@ class WriterTabManagerTest {
         assertEquals(tab3.id, restored.activeTabId)
         assertEquals(tab2.id, restored.tabs.first().id)
     }
+
+    @Test
+    fun reopenLastClosedTabRestoresFromRecentFilesExcludingOpenTabs() {
+        val settings = WriterSettings(MapSettings())
+        val storage = InMemoryDocumentStorage()
+        storage.writeFile("/docs/a.md", "# A")
+        storage.writeFile("/docs/b.md", "# B")
+        storage.writeFile("/docs/c.md", "# C")
+        val manager = WriterTabManager(settings, storage)
+
+        val tabA = manager.openFile("/docs/a.md")!!
+        val tabB = manager.openFile("/docs/b.md")!!
+        val untitled = manager.newTab()
+
+        // Only open tabs exist in recentFiles -> nothing closed to reopen
+        assertFalse(manager.canReopenClosedTab)
+
+        manager.closeTab(untitled.id)
+        assertFalse(manager.canReopenClosedTab)
+
+        // Add another file to recentFiles directly (e.g. from previous session)
+        settings.addRecentFile("/docs/c.md")
+        manager.notifyRecentFilesChanged()
+        assertTrue(manager.canReopenClosedTab)
+
+        // Closing A puts A at the top of recentFiles, then closing B puts B at top
+        manager.closeTab(tabA.id)
+        manager.closeTab(tabB.id)
+        assertTrue(manager.canReopenClosedTab)
+
+        val reopened1 = manager.reopenLastClosedTab()
+        assertNotNull(reopened1)
+        assertEquals("/docs/b.md", reopened1.filePath)
+        assertEquals("b.md", reopened1.title)
+
+        val reopened2 = manager.reopenLastClosedTab()
+        assertNotNull(reopened2)
+        assertEquals("/docs/a.md", reopened2.filePath)
+
+        val reopened3 = manager.reopenLastClosedTab()
+        assertNotNull(reopened3)
+        assertEquals("/docs/c.md", reopened3.filePath)
+        assertFalse(manager.canReopenClosedTab)
+    }
 }

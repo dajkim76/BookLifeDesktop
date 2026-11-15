@@ -8,6 +8,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.unit.DpSize
@@ -26,7 +28,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
+import java.awt.Taskbar
 import java.io.File
+import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 
 private const val FIRST_LAUNCH_SAMPLE = """# Hyphen Markdown Editor
@@ -68,6 +72,7 @@ fun main() = application {
 
     fun refreshRecentFiles() {
         recentFiles = writerSettings.loadRecentFiles()
+        tabManager.notifyRecentFilesChanged()
     }
 
     fun openFileFromPath(path: String) {
@@ -159,10 +164,32 @@ fun main() = application {
         }
     }
 
+    val appIconImage = remember {
+        Thread.currentThread().contextClassLoader
+            ?.getResourceAsStream("app_icon.png")
+            ?.use { ImageIO.read(it) }
+    }
+    val appIconPainter = remember(appIconImage) {
+        appIconImage?.let { BitmapPainter(it.toComposeImageBitmap()) }
+    }
+
+    LaunchedEffect(appIconImage) {
+        if (appIconImage != null && Taskbar.isTaskbarSupported()) {
+            try {
+                val taskbar = Taskbar.getTaskbar()
+                if (taskbar.isSupported(Taskbar.Feature.ICON_IMAGE)) {
+                    taskbar.iconImage = appIconImage
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     Window(
         onCloseRequest = { handleAppCloseRequest() },
         state = windowState,
         title = "BookLife Desktop",
+        icon = appIconPainter,
     ) {
         MenuBar {
             Menu("파일") {
@@ -170,6 +197,16 @@ fun main() = application {
                     text = "새 파일",
                     shortcut = KeyShortcut(Key.T, meta = isMac, ctrl = !isMac),
                     onClick = { tabManager.newTab() },
+                )
+                Item(
+                    text = "닫힌 파일 다시 열기",
+                    shortcut = KeyShortcut(Key.T, shift = true, meta = isMac, ctrl = !isMac),
+                    enabled = tabManager.canReopenClosedTab,
+                    onClick = {
+                        if (tabManager.reopenLastClosedTab() != null) {
+                            refreshRecentFiles()
+                        }
+                    },
                 )
                 Item(
                     text = "열기...",

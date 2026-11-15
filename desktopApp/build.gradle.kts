@@ -48,6 +48,7 @@ compose.desktop {
 
             macOS {
                 bundleID = "com.mdiwebma.booklife.desktop"
+                iconFile.set(project.file("src/main/resources/app_icon.icns"))
                 infoPlist {
                     extraKeysRawXml = """
                         <key>CFBundleDocumentTypes</key>
@@ -74,6 +75,11 @@ compose.desktop {
                 menu = true
                 shortcut = true
                 dirChooser = true
+                iconFile.set(project.file("src/main/resources/app_icon.ico"))
+            }
+
+            linux {
+                iconFile.set(project.file("src/main/resources/app_icon.png"))
             }
         }
     }

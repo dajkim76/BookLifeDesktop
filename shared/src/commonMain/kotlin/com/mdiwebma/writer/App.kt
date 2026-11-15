@@ -230,6 +230,10 @@ fun WriterScreen(
                                     tabManager.newTab()
                                     return@onPreviewKeyEvent true
                                 }
+                                if (isPrimary && event.isShiftPressed && !event.isAltPressed && event.key == Key.T) {
+                                    tabManager.reopenLastClosedTab()
+                                    return@onPreviewKeyEvent true
+                                }
                                 if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.O) {
                                     onRequestOpenFile()
                                     return@onPreviewKeyEvent true

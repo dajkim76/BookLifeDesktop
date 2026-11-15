@@ -643,7 +643,7 @@ class MigratedFeaturesUiTest {
             waitForIdle()
             assertTrue(state.spans.any { it.style is MarkupStyle.CodeBlock })
 
-            // Ctrl+Shift+T -> Table
+            // Ctrl+Shift+T no longer inserts a table (reserved for reopening closed file tab)
             state.setMarkdown("")
             waitForIdle()
             editor.performClick()
@@ -655,7 +655,7 @@ class MigratedFeaturesUiTest {
                 }
             }
             waitForIdle()
-            assertTrue(state.spans.any { it.style is MarkupStyle.Table })
+            assertTrue(state.spans.none { it.style is MarkupStyle.Table })
 
             // Ctrl+Shift+I -> Image insert alert dialog
             state.setMarkdown("")
@@ -1088,6 +1088,104 @@ class MigratedFeaturesUiTest {
             assertEquals(0, saveCalls)
             assertEquals(0, saveAsCalls)
             assertEquals(1, tabManager.tabs.size)
+        }
+    }
+
+    @Test
+    fun shiftHomeAndShiftEndSelectWithinCurrentLine() = withEnglishLocale {
+        runComposeUiTest {
+            val settings = com.mdiwebma.writer.settings.WriterSettings(com.russhwolf.settings.MapSettings())
+            val storage = com.mdiwebma.writer.document.InMemoryDocumentStorage()
+            val tabManager = com.mdiwebma.writer.document.WriterTabManager(
+                settings,
+                storage,
+                "first line\nsecond line here\nthird line",
+            )
+            setContent {
+                WriterScreen(
+                    writerSettings = settings,
+                    documentStorage = storage,
+                    tabManager = tabManager,
+                )
+            }
+            waitForIdle()
+
+            val editorState = tabManager.activeTab.editorState!!
+            // Place cursor in the middle of "second line here" ("second |line here")
+            val middleOffset = "first line\nsecond ".length
+            runOnIdle {
+                editorState.textFieldState.edit {
+                    selection = TextRange(middleOffset)
+                }
+            }
+            waitForIdle()
+
+            val editor = onAllNodes(hasSetTextAction())[0]
+            editor.performKeyInput {
+                withKeyDown(Key.ShiftLeft) {
+                    pressKey(Key.MoveHome)
+                }
+            }
+            waitForIdle()
+            assertEquals(
+                TextRange(middleOffset, "first line\n".length),
+                editorState.textFieldState.selection,
+            )
+
+            runOnIdle {
+                editorState.textFieldState.edit {
+                    selection = TextRange(middleOffset)
+                }
+            }
+            waitForIdle()
+
+            editor.performKeyInput {
+                withKeyDown(Key.ShiftLeft) {
+                    pressKey(Key.MoveEnd)
+                }
+            }
+            waitForIdle()
+            assertEquals(
+                TextRange(middleOffset, "first line\nsecond line here".length),
+                editorState.textFieldState.selection,
+            )
+        }
+    }
+
+    @Test
+    fun shiftCmdOrCtrlTReopensLastClosedFileTab() = withEnglishLocale {
+        runComposeUiTest {
+            val settings = com.mdiwebma.writer.settings.WriterSettings(com.russhwolf.settings.MapSettings())
+            val storage = com.mdiwebma.writer.document.InMemoryDocumentStorage()
+            storage.writeFile("/docs/closed.md", "# Closed Doc")
+            val tabManager = com.mdiwebma.writer.document.WriterTabManager(settings, storage, "# Main")
+            setContent {
+                WriterScreen(
+                    writerSettings = settings,
+                    documentStorage = storage,
+                    tabManager = tabManager,
+                )
+            }
+            waitForIdle()
+
+            runOnIdle {
+                val opened = tabManager.openFile("/docs/closed.md")!!
+                tabManager.closeTab(opened.id)
+            }
+            waitForIdle()
+            onNodeWithText("closed.md").assertDoesNotExist()
+
+            onAllNodes(hasSetTextAction())[0].performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    withKeyDown(Key.ShiftLeft) {
+                        pressKey(Key.T)
+                    }
+                }
+            }
+            waitForIdle()
+
+            onNodeWithText("closed.md").assertIsDisplayed()
+            assertEquals("/docs/closed.md", tabManager.activeTab.filePath)
         }
     }
 }

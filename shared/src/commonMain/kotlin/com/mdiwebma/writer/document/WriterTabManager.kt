@@ -41,6 +41,13 @@ class WriterTabManager(
     private val firstLaunchMarkdown: String = "",
 ) {
     val tabs = mutableStateListOf<TabDocument>()
+    private var recentFilesRevision by mutableStateOf(0)
+    val canReopenClosedTab: Boolean
+        get() {
+            recentFilesRevision
+            val openPaths = tabs.mapNotNull { it.filePath }.toSet()
+            return settings.loadRecentFiles().any { it !in openPaths }
+        }
     var activeTabId by mutableStateOf("")
         private set
 
@@ -194,6 +201,10 @@ class WriterTabManager(
         val index = tabs.indexOfFirst { it.id == id }
         if (index < 0) return
         val removed = tabs.removeAt(index)
+        removed.filePath?.let { path ->
+            settings.addRecentFile(path)
+            recentFilesRevision++
+        }
         removed.draftFileName?.let { storage.deleteDraft(it) }
 
         if (tabs.isEmpty()) {
@@ -213,6 +224,23 @@ class WriterTabManager(
             ensureTabLoaded(next)
         }
         persistTabs()
+    }
+
+    fun notifyRecentFilesChanged() {
+        recentFilesRevision++
+    }
+
+    fun reopenLastClosedTab(): TabDocument? {
+        val openPaths = tabs.mapNotNull { it.filePath }.toSet()
+        val candidates = settings.loadRecentFiles().filter { it !in openPaths }
+        for (path in candidates) {
+            val reopened = openFile(path)
+            if (reopened != null) {
+                recentFilesRevision++
+                return reopened
+            }
+        }
+        return null
     }
 
     fun moveTab(fromIndex: Int, toIndex: Int) {

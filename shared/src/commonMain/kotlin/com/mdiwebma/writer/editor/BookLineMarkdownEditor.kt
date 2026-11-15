@@ -606,6 +606,47 @@ fun BookLineMarkdownEditor(
                                         if (!shouldRestoreFocus) {
                                             state.isFocused = focusState.isFocused
                                         }
+                                    }
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown &&
+                                            !event.isCtrlPressed &&
+                                            !event.isMetaPressed &&
+                                            !event.isAltPressed &&
+                                            (event.key == Key.MoveHome || event.key == Key.MoveEnd)
+                                        ) {
+                                            val toEnd = event.key == Key.MoveEnd
+                                            val textStr = actualRawState.text.toString()
+                                            val cursor = actualRawState.selection.end.coerceIn(0, textStr.length)
+                                            val layout = rawTextLayoutResult
+                                            val target = if (layout != null && layout.lineCount > 0) {
+                                                val line = layout.getLineForOffset(cursor.coerceIn(0, layout.layoutInput.text.length))
+                                                if (line in 0 until layout.lineCount) {
+                                                    val lineStart = layout.getLineStart(line)
+                                                    val lineEnd = layout.getLineEnd(line)
+                                                    if (toEnd) {
+                                                        if (lineEnd > lineStart && lineEnd <= textStr.length && textStr[lineEnd - 1] == '\n') {
+                                                            lineEnd - 1
+                                                        } else {
+                                                            lineEnd
+                                                        }
+                                                    } else {
+                                                        lineStart
+                                                    }
+                                                } else {
+                                                    resolveRawLineBoundary(textStr, cursor, toEnd)
+                                                }
+                                            } else {
+                                                resolveRawLineBoundary(textStr, cursor, toEnd)
+                                            }
+                                            actualRawState.edit {
+                                                val clamped = target.coerceIn(0, length)
+                                                val anchor = if (event.isShiftPressed) selection.start.coerceIn(0, length) else clamped
+                                                selection = TextRange(anchor, clamped)
+                                            }
+                                            true
+                                        } else {
+                                            false
+                                        }
                                     },
                                 enabled = enabled,
                                 readOnly = !enabled,
@@ -789,5 +830,15 @@ fun BookLineMarkdownEditor(
                 }
             }
         }
+    }
+}
+
+private fun resolveRawLineBoundary(text: String, cursor: Int, toEnd: Boolean): Int {
+    val safeCursor = cursor.coerceIn(0, text.length)
+    return if (toEnd) {
+        val nextNl = text.indexOf('\n', safeCursor)
+        if (nextNl == -1) text.length else nextNl
+    } else {
+        if (safeCursor == 0) 0 else text.lastIndexOf('\n', safeCursor - 1) + 1
     }
 }

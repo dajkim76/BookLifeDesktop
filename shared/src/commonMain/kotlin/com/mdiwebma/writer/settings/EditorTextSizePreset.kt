@@ -1,11 +1,20 @@
 package com.mdiwebma.writer.settings
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.text_size_large
+import writer.shared.generated.resources.text_size_normal
+import writer.shared.generated.resources.text_size_small
+import writer.shared.generated.resources.text_size_very_large
+import writer.shared.generated.resources.text_size_very_small
 
 data class EditorTextSizePreset(
     val level: Int,
-    val label: String,
+    val labelRes: StringResource,
     val bodyFontSize: TextUnit,
     val h1FontSize: TextUnit,
     val h2FontSize: TextUnit,
@@ -23,7 +32,7 @@ data class EditorTextSizePreset(
         val PRESETS: List<EditorTextSizePreset> = listOf(
             EditorTextSizePreset(
                 level = 0,
-                label = "매우 작게",
+                labelRes = Res.string.text_size_very_small,
                 bodyFontSize = 14.sp,
                 h1FontSize = 20.sp,
                 h2FontSize = 18.sp,
@@ -37,7 +46,7 @@ data class EditorTextSizePreset(
             ),
             EditorTextSizePreset(
                 level = 1,
-                label = "작게",
+                labelRes = Res.string.text_size_small,
                 bodyFontSize = 17.sp,
                 h1FontSize = 23.sp,
                 h2FontSize = 20.sp,
@@ -51,7 +60,7 @@ data class EditorTextSizePreset(
             ),
             EditorTextSizePreset(
                 level = 2,
-                label = "보통",
+                labelRes = Res.string.text_size_normal,
                 bodyFontSize = 20.sp,
                 h1FontSize = 26.sp,
                 h2FontSize = 22.sp,
@@ -65,7 +74,7 @@ data class EditorTextSizePreset(
             ),
             EditorTextSizePreset(
                 level = 3,
-                label = "크게",
+                labelRes = Res.string.text_size_large,
                 bodyFontSize = 23.sp,
                 h1FontSize = 30.sp,
                 h2FontSize = 26.sp,
@@ -79,7 +88,7 @@ data class EditorTextSizePreset(
             ),
             EditorTextSizePreset(
                 level = 4,
-                label = "매우 크게",
+                labelRes = Res.string.text_size_very_large,
                 bodyFontSize = 26.sp,
                 h1FontSize = 34.sp,
                 h2FontSize = 29.sp,
@@ -98,3 +107,6 @@ data class EditorTextSizePreset(
         }
     }
 }
+
+@Composable
+fun EditorTextSizePreset.localizedLabel(): String = stringResource(labelRes)

@@ -33,6 +33,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.action_save
+import writer.shared.generated.resources.hyphen_cancel
+import writer.shared.generated.resources.unsaved_changes_discard
+import writer.shared.generated.resources.unsaved_changes_message
+import writer.shared.generated.resources.unsaved_changes_title
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -220,18 +227,18 @@ fun UnsavedChangesDialog(
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text("변경 사항 저장") },
-        text = { Text("\"$tabTitle\" 문서의 변경 사항을 저장하시겠습니까?") },
+        title = { Text(stringResource(Res.string.unsaved_changes_title)) },
+        text = { Text(stringResource(Res.string.unsaved_changes_message, tabTitle)) },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onCancel) {
-                    Text("취소")
+                    Text(stringResource(Res.string.hyphen_cancel))
                 }
                 TextButton(onClick = onDiscard) {
-                    Text("저장 안 함")
+                    Text(stringResource(Res.string.unsaved_changes_discard))
                 }
                 Button(onClick = onSave) {
-                    Text("저장")
+                    Text(stringResource(Res.string.action_save))
                 }
             }
         },

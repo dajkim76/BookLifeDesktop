@@ -4,32 +4,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.font.FontFamily
 import org.jetbrains.compose.resources.Font
+import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.font_default
+import writer.shared.generated.resources.font_seoul_hangang
+import writer.shared.generated.resources.font_seoul_namsan
 import writer.shared.generated.resources.seoul_hangang_l
 import writer.shared.generated.resources.seoul_namsan_l
 
 sealed interface EditorFontFamily {
     val id: String
-    val label: String
 
     data object Default : EditorFontFamily {
         override val id: String = "default"
-        override val label: String = "기본"
     }
 
     data object SeoulHangang : EditorFontFamily {
         override val id: String = "seoul_hangang"
-        override val label: String = "서울한강"
     }
 
     data object SeoulNamsan : EditorFontFamily {
         override val id: String = "seoul_namsan"
-        override val label: String = "서울남산"
     }
 
     data class System(val familyName: String) : EditorFontFamily {
         override val id: String = "$SYSTEM_PREFIX$familyName"
-        override val label: String = familyName
     }
 
     companion object {
@@ -57,5 +56,15 @@ fun EditorFontFamily.toComposeFontFamily(): FontFamily {
         is EditorFontFamily.System -> remember(familyName) {
             createSystemFontFamily(familyName) ?: FontFamily.Default
         }
+    }
+}
+
+@Composable
+fun EditorFontFamily.localizedLabel(): String {
+    return when (this) {
+        EditorFontFamily.Default -> stringResource(Res.string.font_default)
+        EditorFontFamily.SeoulHangang -> stringResource(Res.string.font_seoul_hangang)
+        EditorFontFamily.SeoulNamsan -> stringResource(Res.string.font_seoul_namsan)
+        is EditorFontFamily.System -> familyName
     }
 }

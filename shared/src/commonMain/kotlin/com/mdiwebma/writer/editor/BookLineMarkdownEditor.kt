@@ -83,6 +83,7 @@ import com.mdiwebma.writer.settings.EditorTextSizePreset
 import kotlinx.coroutines.flow.collectLatest
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.editor_hint
 import writer.shared.generated.resources.loading
 
 internal fun writerEditorColorScheme(isDark: Boolean): ColorScheme = if (isDark) {
@@ -166,7 +167,7 @@ fun BookLineMarkdownEditor(
     imageTargetProvider: (() -> HyphenImageTarget)? = null,
     imageConfig: HyphenImageConfig? = null,
     linkConfig: HyphenLinkConfig? = null,
-    hintText: String = "내용을 입력하세요",
+    hintText: String = stringResource(Res.string.editor_hint),
     minHeight: Dp = 120.dp,
     showBorder: Boolean = false,
     fontSize: TextUnit = 20.sp,

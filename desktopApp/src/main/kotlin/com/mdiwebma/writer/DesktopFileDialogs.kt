@@ -1,5 +1,14 @@
 package com.mdiwebma.writer
 
+import kotlinx.coroutines.runBlocking
+import org.jetbrains.compose.resources.getString
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.default_app_linux_success
+import writer.shared.generated.resources.default_app_mac_manual
+import writer.shared.generated.resources.default_app_mac_success
+import writer.shared.generated.resources.default_app_unsupported_os
+import writer.shared.generated.resources.dialog_open_markdown_title
+import writer.shared.generated.resources.dialog_save_as_title
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
@@ -7,7 +16,8 @@ import java.io.File
 import java.io.FilenameFilter
 
 internal fun showOpenMarkdownDialog(parent: Frame? = null): String? {
-    val dialog = FileDialog(parent, "마크다운 파일 열기", FileDialog.LOAD).apply {
+    val title = runBlocking { getString(Res.string.dialog_open_markdown_title) }
+    val dialog = FileDialog(parent, title, FileDialog.LOAD).apply {
         filenameFilter = FilenameFilter { _, name ->
             val lower = name.lowercase()
             lower.endsWith(".md") || lower.endsWith(".markdown") || lower.endsWith(".txt")
@@ -31,7 +41,8 @@ internal fun showSaveMarkdownDialog(
     } else {
         "$defaultFileName.md"
     }
-    val dialog = FileDialog(parent, "다른 이름으로 저장", FileDialog.SAVE).apply {
+    val title = runBlocking { getString(Res.string.dialog_save_as_title) }
+    val dialog = FileDialog(parent, title, FileDialog.SAVE).apply {
         file = suggested
         isVisible = true
     }
@@ -75,7 +86,7 @@ internal fun registerDefaultMarkdownHandler(
 ): String {
     val osName = System.getProperty("os.name").orEmpty().lowercase()
     if (!osName.contains("mac")) {
-        return "현재 OS에서는 파일 탐색기에서 .md 파일 > 연결 프로그램으로 직접 지정해 주세요."
+        return runBlocking { getString(Res.string.default_app_unsupported_os) }
     }
 
     val dutiResult = runCatching {
@@ -93,7 +104,7 @@ internal fun registerDefaultMarkdownHandler(
     }.getOrNull()
 
     if (dutiResult == 0) {
-        return ".md / .markdown 기본 연결 프로그램으로 지정했습니다."
+        return runBlocking { getString(Res.string.default_app_linux_success) }
     }
 
     val lsResult = runCatching {
@@ -109,9 +120,8 @@ internal fun registerDefaultMarkdownHandler(
     }.getOrNull()
 
     return if (lsResult == 0) {
-        ".md 기본 연결 프로그램으로 지정했습니다."
+        runBlocking { getString(Res.string.default_app_mac_success) }
     } else {
-        "자동 지정이 시스템 정책으로 제한되었거나 .app 패키지로 실행 중이 아닙니다.\n" +
-            "Finder에서 .md 파일 선택 > Cmd+I(정보 가져오기) > '다음으로 열기'에서 BookLife Desktop을 선택한 뒤 '모두 변경...'을 눌러주세요."
+        runBlocking { getString(Res.string.default_app_mac_manual) }
     }
 }

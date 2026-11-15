@@ -76,7 +76,7 @@ class MigratedFeaturesUiTest {
 
             onNodeWithText("BookLife Desktop").assertIsDisplayed()
             val outlineButton = onNode(
-                hasContentDescription("Outline") and hasAnySibling(hasText("설정"))
+                hasContentDescription("Outline") and hasAnySibling(hasText("Settings"))
             )
             outlineButton.assertIsDisplayed()
 
@@ -822,7 +822,7 @@ class MigratedFeaturesUiTest {
             }
             waitForIdle()
 
-            onNodeWithText("설정").assertIsDisplayed()
+            onNodeWithText("Settings").assertIsDisplayed()
             onNodeWithContentDescription("New Tab").performClick()
             waitForIdle()
 
@@ -845,11 +845,11 @@ class MigratedFeaturesUiTest {
             }
             waitForIdle()
 
-            onNodeWithText("저장").assertIsDisplayed()
-            onNodeWithText("저장 안 함").assertIsDisplayed()
-            onNodeWithText("취소").assertIsDisplayed()
+            onNodeWithText("Save").assertIsDisplayed()
+            onNodeWithText("Don't Save").assertIsDisplayed()
+            onNodeWithText("Cancel").assertIsDisplayed()
 
-            onNodeWithText("저장 안 함").performClick()
+            onNodeWithText("Don't Save").performClick()
             waitForIdle()
 
             onNodeWithText("Untitled 2").assertDoesNotExist()
@@ -869,19 +869,19 @@ class MigratedFeaturesUiTest {
             }
             waitForIdle()
 
-            onNodeWithText("설정").performClick()
+            onNodeWithText("Settings").performClick()
             waitForIdle()
 
-            onNodeWithText("md 확장자 기본 연결 프로그램으로 지정").assertIsDisplayed()
-            onNodeWithText("크게").performClick()
+            onNodeWithText("Set as default app for .md files").assertIsDisplayed()
+            onNodeWithText("Large").performClick()
             waitForIdle()
 
             assertEquals(3, settings.loadTextSizeLevel())
-            onNodeWithText("텍스트 크기 (크게, 본문 23sp)").assertIsDisplayed()
+            onNodeWithText("Text Size (Large, Body 23sp)").assertIsDisplayed()
 
-            onNodeWithText("닫기").performClick()
+            onNodeWithText("Close").performClick()
             waitForIdle()
-            onNodeWithText("md 확장자 기본 연결 프로그램으로 지정").assertDoesNotExist()
+            onNodeWithText("Set as default app for .md files").assertDoesNotExist()
         }
     }
 

@@ -73,6 +73,8 @@ import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.fmt_outline
 import writer.shared.generated.resources.heading_outline
+import writer.shared.generated.resources.settings_default_app_desktop_only
+import writer.shared.generated.resources.settings_title
 
 private const val INITIAL_MARKDOWN = """# Hyphen Markdown Editor
 
@@ -174,9 +176,7 @@ fun WriterScreen(
     externalShowSettingsDialog: Boolean? = null,
     onOpenSettings: (() -> Unit)? = null,
     onDismissSettings: (() -> Unit)? = null,
-    onSetDefaultMarkdownApp: () -> String = {
-        "데스크톱 앱(BookLife Desktop)에서 지원됩니다."
-    },
+    onSetDefaultMarkdownApp: (() -> String)? = null,
     showExitConfirmDialog: Boolean = false,
     onDismissExitConfirm: () -> Unit = {},
     onConfirmExitDiscard: () -> Unit = {},
@@ -204,6 +204,9 @@ fun WriterScreen(
         val isSettingsOpen = externalShowSettingsDialog ?: internalShowSettings
         val openSettingsAction: () -> Unit = onOpenSettings ?: { internalShowSettings = true }
         val dismissSettingsAction: () -> Unit = onDismissSettings ?: { internalShowSettings = false }
+        val defaultAppDesktopOnlyMessage = stringResource(Res.string.settings_default_app_desktop_only)
+        val effectiveOnSetDefaultMarkdownApp: () -> String =
+            onSetDefaultMarkdownApp ?: { defaultAppDesktopOnlyMessage }
 
         fun requestCloseTab(tabId: String) {
             val target = tabManager.tabs.firstOrNull { it.id == tabId } ?: return
@@ -314,7 +317,7 @@ fun WriterScreen(
                                             modifier = Modifier.focusProperties { canFocus = false },
                                             onClick = openSettingsAction,
                                         ) {
-                                            Text("설정")
+                                            Text(stringResource(Res.string.settings_title))
                                         }
                                         IconButton(
                                             modifier = Modifier.focusProperties { canFocus = false },
@@ -440,7 +443,7 @@ fun WriterScreen(
                     editorFontFamily = fontOption
                     writerSettings.saveFontFamily(fontOption)
                 },
-                onSetDefaultMarkdownApp = onSetDefaultMarkdownApp,
+                onSetDefaultMarkdownApp = effectiveOnSetDefaultMarkdownApp,
                 onDismiss = dismissSettingsAction,
             )
         }

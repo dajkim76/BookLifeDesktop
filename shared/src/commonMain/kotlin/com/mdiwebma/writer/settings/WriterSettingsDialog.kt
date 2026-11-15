@@ -31,6 +31,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.close
+import writer.shared.generated.resources.settings_file_association
+import writer.shared.generated.resources.settings_font_header
+import writer.shared.generated.resources.settings_selected
+import writer.shared.generated.resources.settings_set_default_md_app
+import writer.shared.generated.resources.settings_system_font_dialog_title
+import writer.shared.generated.resources.settings_system_font_search_hint
+import writer.shared.generated.resources.settings_system_font_select
+import writer.shared.generated.resources.settings_system_font_selected
+import writer.shared.generated.resources.settings_text_size_detail
+import writer.shared.generated.resources.settings_text_size_header
+import writer.shared.generated.resources.settings_title
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -49,7 +63,7 @@ fun WriterSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("설정") },
+        title = { Text(stringResource(Res.string.settings_title)) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -57,7 +71,11 @@ fun WriterSettingsDialog(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "텍스트 크기 (${currentPreset.label}, 본문 ${currentPreset.bodyFontSize.value.toInt()}sp)",
+                        text = stringResource(
+                            Res.string.settings_text_size_header,
+                            currentPreset.localizedLabel(),
+                            currentPreset.bodyFontSize.value.toInt(),
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -85,7 +103,7 @@ fun WriterSettingsDialog(
                                 ),
                             ) {
                                 Text(
-                                    text = preset.label,
+                                    text = preset.localizedLabel(),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (isSelected) {
@@ -99,7 +117,12 @@ fun WriterSettingsDialog(
                         }
                     }
                     Text(
-                        text = "제목 H1 ${currentPreset.h1FontSize.value.toInt()}sp · 코드 ${currentPreset.codeBlockFontSize.value.toInt()}sp · 표 ${currentPreset.tableFontSize.value.toInt()}sp",
+                        text = stringResource(
+                            Res.string.settings_text_size_detail,
+                            currentPreset.h1FontSize.value.toInt(),
+                            currentPreset.codeBlockFontSize.value.toInt(),
+                            currentPreset.tableFontSize.value.toInt(),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -107,7 +130,7 @@ fun WriterSettingsDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "폰트 (${selectedFontFamily.label})",
+                        text = stringResource(Res.string.settings_font_header, selectedFontFamily.localizedLabel()),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -135,7 +158,7 @@ fun WriterSettingsDialog(
                                 ),
                             ) {
                                 Text(
-                                    text = fontOption.label,
+                                    text = fontOption.localizedLabel(),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (isSelected) {
@@ -154,9 +177,9 @@ fun WriterSettingsDialog(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             val buttonLabel = if (selectedFontFamily is EditorFontFamily.System) {
-                                "시스템 폰트: ${selectedFontFamily.familyName} (변경)"
+                                stringResource(Res.string.settings_system_font_selected, selectedFontFamily.familyName)
                             } else {
-                                "시스템 폰트 선택..."
+                                stringResource(Res.string.settings_system_font_select)
                             }
                             Text(buttonLabel)
                         }
@@ -165,7 +188,7 @@ fun WriterSettingsDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "파일 연결",
+                        text = stringResource(Res.string.settings_file_association),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -173,7 +196,7 @@ fun WriterSettingsDialog(
                         onClick = { defaultAppStatus = onSetDefaultMarkdownApp() },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("md 확장자 기본 연결 프로그램으로 지정")
+                        Text(stringResource(Res.string.settings_set_default_md_app))
                     }
                     defaultAppStatus?.let { status ->
                         Text(
@@ -187,7 +210,7 @@ fun WriterSettingsDialog(
         },
         confirmButton = {
             Button(onClick = onDismiss) {
-                Text("닫기")
+                Text(stringResource(Res.string.close))
             }
         },
     )
@@ -221,7 +244,7 @@ private fun SystemFontPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("시스템 폰트 선택") },
+        title = { Text(stringResource(Res.string.settings_system_font_dialog_title)) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -230,7 +253,7 @@ private fun SystemFontPickerDialog(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    placeholder = { Text("폰트 이름 검색...") },
+                    placeholder = { Text(stringResource(Res.string.settings_system_font_search_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -261,7 +284,7 @@ private fun SystemFontPickerDialog(
                             )
                             if (isSelected) {
                                 Text(
-                                    text = "선택됨",
+                                    text = stringResource(Res.string.settings_selected),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -276,7 +299,7 @@ private fun SystemFontPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("닫기")
+                Text(stringResource(Res.string.close))
             }
         },
     )

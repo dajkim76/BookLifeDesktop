@@ -215,6 +215,15 @@ class WriterTabManager(
         persistTabs()
     }
 
+    fun moveTab(fromIndex: Int, toIndex: Int) {
+        if (fromIndex == toIndex) return
+        if (fromIndex !in tabs.indices || toIndex !in tabs.indices) return
+        val moved = tabs.removeAt(fromIndex)
+        tabs.add(toIndex, moved)
+        activeTab.pendingFocusRequest = true
+        persistTabs()
+    }
+
     fun flushUnsavedNewDrafts() {
         for (tab in tabs) {
             if (tab.filePath != null) continue

@@ -328,6 +328,7 @@ fun WriterScreen(
                                     onSelectTab = { tabManager.selectTab(it) },
                                     onCloseTab = { requestCloseTab(it) },
                                     onNewTab = { tabManager.newTab() },
+                                    onMoveTab = { from, to -> tabManager.moveTab(from, to) },
                                 )
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),

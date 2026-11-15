@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -1008,6 +1009,39 @@ class MigratedFeaturesUiTest {
             waitForIdle()
 
             onNodeWithText("Untitled 2").assertDoesNotExist()
+            onAllNodes(hasSetTextAction())[0].assertIsFocused()
+        }
+    }
+
+    @Test
+    fun draggingTabReordersTabs() = withEnglishLocale {
+        runComposeUiTest {
+            val settings = com.mdiwebma.writer.settings.WriterSettings(com.russhwolf.settings.MapSettings())
+            val storage = com.mdiwebma.writer.document.InMemoryDocumentStorage()
+            val tabManager = com.mdiwebma.writer.document.WriterTabManager(settings, storage, "# Tab 1")
+            setContent {
+                WriterScreen(
+                    writerSettings = settings,
+                    documentStorage = storage,
+                    tabManager = tabManager,
+                )
+            }
+            waitForIdle()
+
+            onNodeWithContentDescription("New Tab").performClick()
+            waitForIdle()
+            assertEquals(listOf("Untitled", "Untitled 2"), tabManager.tabs.map { it.title })
+
+            val tab1Node = onNodeWithText("Untitled")
+            val tab2Bounds = onNodeWithText("Untitled 2").fetchSemanticsNode().boundsInRoot
+            tab1Node.performTouchInput {
+                down(center)
+                moveBy(androidx.compose.ui.geometry.Offset(tab2Bounds.width + 80f, 0f))
+                up()
+            }
+            waitForIdle()
+
+            assertEquals(listOf("Untitled 2", "Untitled"), tabManager.tabs.map { it.title })
             onAllNodes(hasSetTextAction())[0].assertIsFocused()
         }
     }

@@ -89,4 +89,23 @@ class WriterTabManagerTest {
         assertNull(storage.readDraft(draftName))
         assertEquals("# Saved Note", storage.readFile("/docs/note.md"))
     }
+
+    @Test
+    fun moveTabReordersTabsAndPersistsOrder() {
+        val settings = WriterSettings(MapSettings())
+        val storage = InMemoryDocumentStorage()
+        val manager = WriterTabManager(settings, storage)
+
+        val tab2 = manager.newTab()
+        val tab3 = manager.newTab()
+        assertEquals(listOf("Untitled", "Untitled 2", "Untitled 3"), manager.tabs.map { it.title })
+
+        manager.moveTab(0, 2)
+        assertEquals(listOf("Untitled 2", "Untitled 3", "Untitled"), manager.tabs.map { it.title })
+
+        val restored = WriterTabManager(settings, storage)
+        assertEquals(listOf("Untitled 2", "Untitled 3", "Untitled"), restored.tabs.map { it.title })
+        assertEquals(tab3.id, restored.activeTabId)
+        assertEquals(tab2.id, restored.tabs.first().id)
+    }
 }

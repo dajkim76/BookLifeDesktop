@@ -64,13 +64,18 @@ class MigratedFeaturesUiTest {
     fun appRendersTopBarAndTogglesRightOutlineDrawer() = withEnglishLocale {
         runComposeUiTest {
             setContent {
-                WriterScreen()
+                WriterScreen(
+                    writerSettings = com.mdiwebma.writer.settings.WriterSettings(
+                        com.russhwolf.settings.MapSettings()
+                    ),
+                    documentStorage = com.mdiwebma.writer.document.InMemoryDocumentStorage(),
+                )
             }
             waitForIdle()
 
             onNodeWithText("BookLife Desktop").assertIsDisplayed()
             val outlineButton = onNode(
-                hasContentDescription("Outline") and hasAnySibling(hasText("BookLife Desktop"))
+                hasContentDescription("Outline") and hasAnySibling(hasText("설정"))
             )
             outlineButton.assertIsDisplayed()
 
@@ -799,6 +804,53 @@ class MigratedFeaturesUiTest {
                 state.toMarkdown().contains("[site](https://example.com)"),
                 "Expected [site](https://example.com) in ${state.toMarkdown()}",
             )
+        }
+    }
+
+    @Test
+    fun tabBarSupportsNewTabDirtyDotAndCloseConfirmAlert() = withEnglishLocale {
+        runComposeUiTest {
+            setContent {
+                WriterScreen(
+                    writerSettings = com.mdiwebma.writer.settings.WriterSettings(
+                        com.russhwolf.settings.MapSettings()
+                    ),
+                    documentStorage = com.mdiwebma.writer.document.InMemoryDocumentStorage(),
+                )
+            }
+            waitForIdle()
+
+            onNodeWithText("설정").assertIsDisplayed()
+            onNodeWithContentDescription("New Tab").performClick()
+            waitForIdle()
+
+            onNodeWithText("Untitled 2").assertIsDisplayed()
+
+            val editor = onAllNodes(hasSetTextAction())[0]
+            editor.performClick()
+            editor.performTextInput("Hello tab")
+            waitUntil(timeoutMillis = 2000) {
+                onAllNodes(hasContentDescription("Unsaved changes: Untitled 2"))
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            onNodeWithContentDescription("Unsaved changes: Untitled 2").assertIsDisplayed()
+
+            editor.performKeyInput {
+                withKeyDown(Key.CtrlLeft) {
+                    pressKey(Key.W)
+                }
+            }
+            waitForIdle()
+
+            onNodeWithText("저장").assertIsDisplayed()
+            onNodeWithText("저장 안 함").assertIsDisplayed()
+            onNodeWithText("취소").assertIsDisplayed()
+
+            onNodeWithText("저장 안 함").performClick()
+            waitForIdle()
+
+            onNodeWithText("Untitled 2").assertDoesNotExist()
         }
     }
 }

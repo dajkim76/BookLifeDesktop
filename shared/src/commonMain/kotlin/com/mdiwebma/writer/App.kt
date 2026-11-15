@@ -1,9 +1,15 @@
 package com.mdiwebma.writer
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeContentPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,52 +18,57 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import coil3.ImageLoader
+import coil3.compose.setSingletonImageLoaderFactory
+import coil3.request.crossfade
+import com.mdiwebma.writer.document.DocumentStorage
+import com.mdiwebma.writer.document.UnsavedChangesDialog
+import com.mdiwebma.writer.document.WriterTabBar
+import com.mdiwebma.writer.document.WriterTabManager
+import com.mdiwebma.writer.document.createPlatformDocumentStorage
+import com.mdiwebma.writer.editor.BookLineMarkdownEditor
 import com.mdiwebma.writer.editor.HeadingOutlineDrawerPanel
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.writerEditorColorScheme
+import com.mdiwebma.writer.settings.WriterSettings
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.fmt_outline
 import writer.shared.generated.resources.heading_outline
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeContentPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
-import coil3.ImageLoader
-import coil3.compose.setSingletonImageLoaderFactory
-import coil3.request.crossfade
-import com.mdiwebma.writer.editor.BookLineMarkdownEditor
-import com.mdiwebma.writer.editor.createBookLineHyphenState
 
 private const val INITIAL_MARKDOWN = """# Hyphen Markdown Editor
 
@@ -103,19 +114,35 @@ fun App() {
 }
 
 @Composable
-fun WriterScreen() {
+fun WriterScreen(
+    writerSettings: WriterSettings = remember { WriterSettings() },
+    documentStorage: DocumentStorage = remember { createPlatformDocumentStorage() },
+    tabManager: WriterTabManager = remember(writerSettings, documentStorage) {
+        WriterTabManager(writerSettings, documentStorage, INITIAL_MARKDOWN)
+    },
+    onRequestSaveAs: (tabId: String, onComplete: (Boolean) -> Unit) -> Unit = { _, onComplete ->
+        onComplete(false)
+    },
+    onOpenSettings: () -> Unit = {},
+) {
     val isDark = isSystemInDarkTheme()
     MaterialTheme(colorScheme = writerEditorColorScheme(isDark)) {
-        val editorState = remember {
-            createBookLineHyphenState().apply {
-                setMarkdown(INITIAL_MARKDOWN)
-            }
-        }
-        var isRawMode by remember { mutableStateOf(false) }
-        val rawTextFieldState = remember { TextFieldState() }
+        val activeTab = tabManager.activeTab
+        val editorState = activeTab.editorState ?: return@MaterialTheme
+        val rawTextFieldState = activeTab.rawTextFieldState ?: remember { TextFieldState() }
         val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         val originalLayoutDirection = LocalLayoutDirection.current
+        var pendingCloseTabId by remember { mutableStateOf<String?>(null) }
+
+        fun requestCloseTab(tabId: String) {
+            val target = tabManager.tabs.firstOrNull { it.id == tabId } ?: return
+            if (target.isDirty) {
+                pendingCloseTabId = target.id
+            } else {
+                tabManager.closeTab(target.id)
+            }
+        }
 
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             ModalNavigationDrawer(
@@ -124,15 +151,22 @@ fun WriterScreen() {
                 modifier = Modifier
                     .fillMaxSize()
                     .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown &&
-                            event.key == Key.Escape &&
-                            drawerState.isOpen
-                        ) {
-                            scope.launch { drawerState.close() }
-                            true
-                        } else {
-                            false
+                        if (event.type == KeyEventType.KeyDown) {
+                            val isPrimary = event.isCtrlPressed || event.isMetaPressed
+                            if (event.key == Key.Escape && drawerState.isOpen) {
+                                scope.launch { drawerState.close() }
+                                return@onPreviewKeyEvent true
+                            }
+                            if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.W) {
+                                requestCloseTab(tabManager.activeTabId)
+                                return@onPreviewKeyEvent true
+                            }
+                            if (isPrimary && !event.isShiftPressed && !event.isAltPressed && event.key == Key.T) {
+                                tabManager.newTab()
+                                return@onPreviewKeyEvent true
+                            }
                         }
+                        false
                     },
                 drawerContent = {
                     CompositionLocalProvider(LocalLayoutDirection provides originalLayoutDirection) {
@@ -145,7 +179,7 @@ fun WriterScreen() {
                         ) {
                             HeadingOutlineDrawerPanel(
                                 state = editorState,
-                                isRawMode = isRawMode,
+                                isRawMode = activeTab.isRawMode,
                                 rawTextFieldState = rawTextFieldState,
                                 onSelectHeading = { item ->
                                     scope.launch { drawerState.close() }
@@ -181,22 +215,40 @@ fun WriterScreen() {
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    IconButton(
-                                        modifier = Modifier.focusProperties { canFocus = false },
-                                        onClick = {
-                                            scope.launch {
-                                                if (drawerState.isOpen) drawerState.close() else drawerState.open()
-                                            }
-                                        },
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(Res.drawable.fmt_outline),
-                                            contentDescription = stringResource(Res.string.heading_outline),
-                                            modifier = Modifier.size(20.dp),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                        )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(
+                                            modifier = Modifier.focusProperties { canFocus = false },
+                                            onClick = onOpenSettings,
+                                        ) {
+                                            Text("설정")
+                                        }
+                                        IconButton(
+                                            modifier = Modifier.focusProperties { canFocus = false },
+                                            onClick = {
+                                                scope.launch {
+                                                    if (drawerState.isOpen) drawerState.close() else drawerState.open()
+                                                }
+                                            },
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(Res.drawable.fmt_outline),
+                                                contentDescription = stringResource(Res.string.heading_outline),
+                                                modifier = Modifier.size(20.dp),
+                                                tint = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
                                     }
                                 }
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                )
+                                WriterTabBar(
+                                    tabs = tabManager.tabs,
+                                    activeTabId = tabManager.activeTabId,
+                                    onSelectTab = { tabManager.selectTab(it) },
+                                    onCloseTab = { requestCloseTab(it) },
+                                    onNewTab = { tabManager.newTab() },
+                                )
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                 )
@@ -208,28 +260,62 @@ fun WriterScreen() {
                                 .fillMaxSize()
                                 .padding(paddingValues),
                         ) {
-                            BookLineMarkdownEditor(
-                                state = editorState,
-                                showToolbar = true,
-                                showBorder = false,
-                                isRawMode = isRawMode,
-                                rawTextFieldState = rawTextFieldState,
-                                onToggleRawMode = {
-                                    isRawMode = toggleHyphenRawMode(
-                                        state = editorState,
-                                        currentIsRawMode = isRawMode,
-                                        rawTextFieldState = rawTextFieldState,
-                                    )
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                                    .padding(horizontal = 8.dp),
-                            )
+                            key(activeTab.id) {
+                                BookLineMarkdownEditor(
+                                    state = editorState,
+                                    showToolbar = true,
+                                    showBorder = false,
+                                    isRawMode = activeTab.isRawMode,
+                                    rawTextFieldState = rawTextFieldState,
+                                    onToggleRawMode = {
+                                        activeTab.isRawMode = toggleHyphenRawMode(
+                                            state = editorState,
+                                            currentIsRawMode = activeTab.isRawMode,
+                                            rawTextFieldState = rawTextFieldState,
+                                            onMarkdownChange = { tabManager.markDirty(activeTab) },
+                                        )
+                                    },
+                                    onMarkdownChange = {
+                                        tabManager.markDirty(activeTab)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                        .padding(horizontal = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+
+        val closeTarget = pendingCloseTabId?.let { id -> tabManager.tabs.firstOrNull { it.id == id } }
+        if (closeTarget != null) {
+            UnsavedChangesDialog(
+                tabTitle = closeTarget.title,
+                onSave = {
+                    val saved = tabManager.saveTab(closeTarget.id)
+                    if (saved) {
+                        pendingCloseTabId = null
+                        tabManager.closeTab(closeTarget.id)
+                    } else {
+                        onRequestSaveAs(closeTarget.id) { didSave ->
+                            pendingCloseTabId = null
+                            if (didSave) {
+                                tabManager.closeTab(closeTarget.id)
+                            }
+                        }
+                    }
+                },
+                onDiscard = {
+                    pendingCloseTabId = null
+                    tabManager.closeTab(closeTarget.id)
+                },
+                onCancel = {
+                    pendingCloseTabId = null
+                },
+            )
         }
     }
 }

@@ -248,10 +248,6 @@ internal fun handleHardwareKeyEvent(
                     state.toggleStyle(MarkupStyle.OrderedList); true
                 }
 
-                Key.S -> {
-                    state.toggleStyle(MarkupStyle.Strikethrough); true
-                }
-
                 Key.T -> {
                     state.insertTable(); true
                 }

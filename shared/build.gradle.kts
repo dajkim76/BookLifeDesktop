@@ -69,7 +69,7 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.coil.compose)
-            implementation(libs.multiplatform.settings.no.arg)
+            api(libs.multiplatform.settings.no.arg)
         }
         jvmMain.dependencies {
             implementation(libs.coil.network.okhttp)

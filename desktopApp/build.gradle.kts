@@ -17,6 +17,7 @@ dependencies {
     testImplementation(compose.desktop.uiTestJUnit4)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit)
+    testImplementation(libs.multiplatform.settings.test)
 }
 
 compose.desktop {

@@ -256,11 +256,17 @@ fun WriterScreen(
                                 isRawMode = activeTab.isRawMode,
                                 rawTextFieldState = rawTextFieldState,
                                 onSelectHeading = { item ->
-                                    scope.launch { drawerState.close() }
                                     editorState.scrollToOffset(item.offset)
+                                    scope.launch {
+                                        drawerState.close()
+                                        activeTab.pendingFocusRequest = true
+                                    }
                                 },
                                 onClose = {
-                                    scope.launch { drawerState.close() }
+                                    scope.launch {
+                                        drawerState.close()
+                                        activeTab.pendingFocusRequest = true
+                                    }
                                 },
                             )
                         }

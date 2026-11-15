@@ -90,6 +90,7 @@ class MigratedFeaturesUiTest {
             onNodeWithText("이미지 로드 테스트").performClick()
             waitForIdle()
             onNodeWithText("이미지 로드 테스트").assertIsNotDisplayed()
+            onAllNodes(hasSetTextAction())[0].assertIsFocused()
 
             // Re-open drawer and close via Escape key
             outlineButton.performClick()

@@ -28,4 +28,33 @@ class SharedLogicDesktopTest {
         println("Coil test result: $result")
         assertTrue(result is SuccessResult, "Image should be successfully loaded from network: $result")
     }
+
+    @Test
+    fun testCoilSvgLoading() {
+        runBlocking {
+            val context = PlatformContext.INSTANCE
+            val imageLoader = ImageLoader.Builder(context).build()
+            val svgContent = """<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#3b82f6"/></svg>"""
+            val tempFile = kotlin.io.path.createTempFile("coil-svg-test", ".svg").toFile()
+            try {
+                tempFile.writeText(svgContent)
+                val fileResult = imageLoader.execute(
+                    ImageRequest.Builder(context)
+                        .data(tempFile)
+                        .build()
+                )
+                assertTrue(fileResult is SuccessResult, "SVG file should be decoded by Coil3: $fileResult")
+
+                val base64Svg = java.util.Base64.getEncoder().encodeToString(svgContent.toByteArray())
+                val dataUriResult = imageLoader.execute(
+                    ImageRequest.Builder(context)
+                        .data("data:image/svg+xml;base64,$base64Svg")
+                        .build()
+                )
+                assertTrue(dataUriResult is SuccessResult, "SVG data URI should be decoded by Coil3: $dataUriResult")
+            } finally {
+                tempFile.delete()
+            }
+        }
+    }
 }

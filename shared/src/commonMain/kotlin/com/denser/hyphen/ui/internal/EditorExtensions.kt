@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -1552,7 +1554,8 @@ internal fun Modifier.interceptLineEndTap(
     readOnly: Boolean,
     keyboardController: SoftwareKeyboardController?,
     horizontalPadding: Dp = 0.dp,
-): Modifier = this.pointerInput(state, readOnly, styleConfig, horizontalPadding, keyboardController) {
+    hapticFeedback: HapticFeedback? = null,
+): Modifier = this.pointerInput(state, readOnly, styleConfig, horizontalPadding, keyboardController, hapticFeedback) {
     val viewConfig = viewConfiguration
     val horizontalPaddingPx = horizontalPadding.toPx()
 
@@ -1645,10 +1648,19 @@ internal fun Modifier.interceptLineEndTap(
         }
     }
 
+    fun updateDragSelection(anchorOffset: Int, position: Offset) {
+        val dragOffset = resolveDragOriginalOffset(position) ?: return
+        state.textFieldState.edit {
+            selection = TextRange(
+                anchorOffset.coerceIn(0, length),
+                dragOffset.coerceIn(0, length)
+            )
+        }
+    }
+
     awaitEachGesture {
-        // For mouse input, BasicTextField moves the caret on DOWN in the Main pass.
-        // Intercepting in Initial pass on mouse DOWN prevents the caret from transiently
-        // jumping to the next line before release.
+        // Observe in Initial pass without consuming DOWN for touch so scrolling & child overlays
+        // still work normally; for mouse DOWN, intercept immediately before BasicTextField moves caret.
         val down = awaitFirstDown(pass = PointerEventPass.Initial, requireUnconsumed = true)
         if (down.type == PointerType.Mouse) {
             val originalOffset = resolveTapTargetOriginalOffset(down.position)
@@ -1663,15 +1675,7 @@ internal fun Modifier.interceptLineEndTap(
                         hasDragged = true
                     }
                     if (hasDragged) {
-                        val dragOffset = resolveDragOriginalOffset(change.position)
-                        if (dragOffset != null) {
-                            state.textFieldState.edit {
-                                selection = TextRange(
-                                    originalOffset.coerceIn(0, length),
-                                    dragOffset.coerceIn(0, length)
-                                )
-                            }
-                        }
+                        updateDragSelection(originalOffset, change.position)
                     }
                     change.consume()
                     if (!change.pressed) break
@@ -1680,28 +1684,49 @@ internal fun Modifier.interceptLineEndTap(
             return@awaitEachGesture
         }
 
+        val lineEndOriginalOffset = resolveTapTargetOriginalOffset(down.position)
+        if (lineEndOriginalOffset == -1) return@awaitEachGesture
+
         val downTime = down.uptimeMillis
         val downPos = down.position
+        var releasedOrMoved = false
 
-        while (true) {
-            val event = awaitPointerEvent(pass = PointerEventPass.Main)
-            if (event.changes.size > 1) break
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            if (change.isConsumed || (change.position - downPos).getDistance() > viewConfig.touchSlop) {
-                break
-            }
-            if (change.pressed) continue
-
-            if (change.changedToUp() &&
-                (change.uptimeMillis - downTime) <= viewConfig.longPressTimeoutMillis
-            ) {
-                val originalOffset = resolveTapTargetOriginalOffset(change.position)
-                if (originalOffset != -1) {
-                    placeCursorAt(originalOffset)
-                    change.consume()
+        withTimeoutOrNull(viewConfig.longPressTimeoutMillis) {
+            while (true) {
+                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                if (event.changes.size > 1) {
+                    releasedOrMoved = true
+                    break
+                }
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null || change.isConsumed || (change.position - downPos).getDistance() > viewConfig.touchSlop) {
+                    releasedOrMoved = true
+                    break
+                }
+                if (!change.pressed) {
+                    releasedOrMoved = true
+                    if (change.changedToUp() &&
+                        (change.uptimeMillis - downTime) <= viewConfig.longPressTimeoutMillis
+                    ) {
+                        placeCursorAt(lineEndOriginalOffset)
+                        change.consume()
+                    }
+                    break
                 }
             }
-            break
+        }
+
+        if (releasedOrMoved) return@awaitEachGesture
+
+        // Long-press triggered on hidden-newline trailing whitespace: anchor at line end and track drag.
+        hapticFeedback?.performHapticFeedback(HapticFeedbackType.LongPress)
+        placeCursorAt(lineEndOriginalOffset)
+        while (true) {
+            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            updateDragSelection(lineEndOriginalOffset, change.position)
+            change.consume()
+            if (!change.pressed) break
         }
     }
 }

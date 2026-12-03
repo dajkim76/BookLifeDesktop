@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.SpanStyle
@@ -313,6 +314,7 @@ fun HyphenBasicTextEditor(
         }
 
         val keyboardController = LocalSoftwareKeyboardController.current
+        val hapticFeedback = LocalHapticFeedback.current
         val lineEndTapModifier = Modifier.interceptLineEndTap(
             state = state,
             styleConfig = styleConfig,
@@ -321,6 +323,7 @@ fun HyphenBasicTextEditor(
             readOnly = readOnly,
             keyboardController = keyboardController,
             horizontalPadding = horizontalPadding,
+            hapticFeedback = hapticFeedback,
         )
 
         val wrappedDecorator = TextFieldDecorator { innerTextField ->

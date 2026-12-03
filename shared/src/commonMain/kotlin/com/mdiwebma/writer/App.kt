@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.crossfade
+import coil3.svg.SvgDecoder
 import com.denser.hyphen.markdown.MarkdownConstants
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.link.HyphenLinkConfig
@@ -120,6 +121,9 @@ fun main() {
 fun App() {
     setSingletonImageLoaderFactory { context ->
         ImageLoader.Builder(context)
+            .components {
+                add(SvgDecoder.Factory(scaleToDensity = true))
+            }
             .crossfade(true)
             .build()
     }
@@ -146,6 +150,9 @@ fun WriterDesktopApp(
 ) {
     setSingletonImageLoaderFactory { context ->
         ImageLoader.Builder(context)
+            .components {
+                add(SvgDecoder.Factory(scaleToDensity = true))
+            }
             .crossfade(true)
             .build()
     }

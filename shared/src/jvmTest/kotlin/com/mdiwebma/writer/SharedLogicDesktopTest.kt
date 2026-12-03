@@ -41,9 +41,12 @@ class SharedLogicDesktopTest {
                 val fileResult = imageLoader.execute(
                     ImageRequest.Builder(context)
                         .data(tempFile)
+                        .size(coil3.size.Size.ORIGINAL)
                         .build()
                 )
                 assertTrue(fileResult is SuccessResult, "SVG file should be decoded by Coil3: $fileResult")
+                assertEquals(32, (fileResult as SuccessResult).image.width)
+                assertEquals(32, fileResult.image.height)
 
                 val base64Svg = java.util.Base64.getEncoder().encodeToString(svgContent.toByteArray())
                 val dataUriResult = imageLoader.execute(

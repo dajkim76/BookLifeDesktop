@@ -85,4 +85,54 @@ class HyphenImageConfigTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun defaultImageSizeKeepsIntrinsicWhenSmallerThanFrameAndScalesDownWhenLarger() {
+        // Smaller than frame (120x30px at density 1.0, frame width 800px) -> keeps 120x30dp
+        val (smallW, smallH) = calculateDefaultImageDisplaySizeDp(
+            intrinsicWidthPx = 120f,
+            intrinsicHeightPx = 30f,
+            maxWidthPx = 800f,
+            density = 1f,
+        )
+        assertEquals(120f, smallW, 0.01f)
+        assertEquals(30f, smallH, 0.01f)
+
+        // Larger than frame (1600x800px at density 2.0 -> 800x400dp, frame width 1000px -> 500dp) -> scales to 500x250dp
+        val (largeW, largeH) = calculateDefaultImageDisplaySizeDp(
+            intrinsicWidthPx = 1600f,
+            intrinsicHeightPx = 800f,
+            maxWidthPx = 1000f,
+            density = 2f,
+        )
+        assertEquals(500f, largeW, 0.01f)
+        assertEquals(250f, largeH, 0.01f)
+    }
+
+    @Test
+    fun emptyAltImageDoesNotShiftSubsequentMarkdownSpans() {
+        val md = """
+            # Title
+
+            ![](Docs/nc.png)
+
+            **Bold** and [Link](https://example.com)
+
+            ## Section Two
+        """.trimIndent()
+        val state = HyphenTextState(md)
+        val text = state.text
+
+        val h1 = state.spans.first { it.style == MarkupStyle.H1 }
+        assertEquals("Title", text.substring(h1.start, h1.end))
+
+        val bold = state.spans.first { it.style == MarkupStyle.Bold }
+        assertEquals("Bold", text.substring(bold.start, bold.end))
+
+        val link = state.spans.first { it.style is MarkupStyle.Link }
+        assertEquals("Link", text.substring(link.start, link.end))
+
+        val h2 = state.spans.first { it.style == MarkupStyle.H2 }
+        assertEquals("Section Two", text.substring(h2.start, h2.end))
+    }
 }

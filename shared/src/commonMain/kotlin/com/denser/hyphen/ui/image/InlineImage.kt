@@ -33,7 +33,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.compose.LocalPlatformContext
 import coil3.compose.SubcomposeAsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Size as CoilSize
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.state.HyphenTextState
@@ -73,9 +76,18 @@ internal fun InlineImage(
         val maxWidthPx = constraints.maxWidth.toFloat()
         val density = androidx.compose.ui.platform.LocalDensity.current.density
 
-        val imageModel: Any = remember(style.url, style.width, style.height, imageConfig.baseDir) {
+        val platformContext = LocalPlatformContext.current
+        val imageModel: Any = remember(style.url, style.width, style.height, imageConfig.baseDir, platformContext) {
             precomputeImageHeight(style.url, style.width, style.height, imageConfig.baseDir, state)
-            resolveImageModel(style.url, imageConfig.baseDir)
+            val resolved = resolveImageModel(style.url, imageConfig.baseDir)
+            if (style.width == null && style.height == null) {
+                ImageRequest.Builder(platformContext)
+                    .data(resolved)
+                    .size(CoilSize.ORIGINAL)
+                    .build()
+            } else {
+                resolved
+            }
         }
 
         val maxWidthDp = (maxWidthPx / density).dp
@@ -97,15 +109,20 @@ internal fun InlineImage(
                         style.height.toFloat()
                     }
                 } else {
-                    // 기본 이미지는 가로 폭 전체를 채움 (FillWidth)
-                    currentMaxWidthDp / aspectRatio
+                    // 사이즈 미지정 시 원본 크기로 표시하고, 프레임 폭보다 클 때만 프레임 width로 축소
+                    calculateDefaultImageDisplaySizeDp(
+                        intrinsicWidthPx = intrinsicSize.width,
+                        intrinsicHeightPx = intrinsicSize.height,
+                        maxWidthPx = maxWidthPx,
+                        density = density,
+                    ).second
                 }
 
                 // Add padding to height to account for the vertical padding (4.dp * 2 = 8.dp)
                 val totalTargetHeightDp = targetHeightDp + 8f
 
                 // Clamp height between reasonable limits to prevent giant images
-                val clampedHeightDp = totalTargetHeightDp.coerceIn(40f, 800f)
+                val clampedHeightDp = totalTargetHeightDp.coerceIn(20f, 800f)
 
                 state.updateImageHeight(style.heightKey, clampedHeightDp)
             }
@@ -115,7 +132,7 @@ internal fun InlineImage(
             loadedIntrinsicSize?.let { recalculateHeight(it) }
         }
 
-        val (imageModifier, contentScale) = remember(style.width, style.height, maxWidthDp) {
+        val (imageModifier, contentScale) = remember(style.width, style.height, maxWidthDp, loadedIntrinsicSize, density) {
             when {
                 style.width != null && style.height != null -> {
                     val w = minOf(style.width.dp, maxWidthDp)
@@ -130,7 +147,18 @@ internal fun InlineImage(
                     Modifier.fillMaxHeight().widthIn(max = maxWidthDp) to ContentScale.FillHeight
                 }
                 else -> {
-                    Modifier.fillMaxSize() to ContentScale.FillWidth
+                    val intrinsic = loadedIntrinsicSize
+                    if (intrinsic != null && intrinsic.width > 0f && intrinsic.height > 0f) {
+                        val (targetWidthDp, _) = calculateDefaultImageDisplaySizeDp(
+                            intrinsicWidthPx = intrinsic.width,
+                            intrinsicHeightPx = intrinsic.height,
+                            maxWidthPx = maxWidthPx,
+                            density = density,
+                        )
+                        Modifier.width(targetWidthDp.dp).fillMaxHeight() to ContentScale.Fit
+                    } else {
+                        Modifier.fillMaxSize() to ContentScale.Inside
+                    }
                 }
             }
         }
@@ -191,6 +219,27 @@ internal fun InlineImage(
                 }
             }
         )
+    }
+}
+
+internal fun calculateDefaultImageDisplaySizeDp(
+    intrinsicWidthPx: Float,
+    intrinsicHeightPx: Float,
+    maxWidthPx: Float,
+    density: Float,
+): Pair<Float, Float> {
+    val safeDensity = density.coerceAtLeast(0.01f)
+    val intrinsicWidthDp = intrinsicWidthPx / safeDensity
+    val intrinsicHeightDp = intrinsicHeightPx / safeDensity
+    val maxWidthDp = maxWidthPx / safeDensity
+    if (intrinsicWidthDp <= 0f || intrinsicHeightDp <= 0f || maxWidthDp <= 0f) {
+        return 0f to 0f
+    }
+    return if (intrinsicWidthDp <= maxWidthDp) {
+        intrinsicWidthDp to intrinsicHeightDp
+    } else {
+        val aspectRatio = intrinsicWidthDp / intrinsicHeightDp
+        maxWidthDp to (maxWidthDp / aspectRatio)
     }
 }
 

@@ -309,15 +309,18 @@ internal object MarkdownProcessor {
 
                 hasChanges = true
 
+                val originalInnerLength = (match.value.length - prefixRemoved - suffixRemoved).coerceAtLeast(0)
+                val innerLengthDelta = innerText.length - originalInnerLength
                 val innerShift = prefixAdded.length - prefixRemoved
-                val totalShift = innerShift + (suffixAdded.length - suffixRemoved)
+                val suffixShift = (suffixAdded.length - suffixRemoved) + innerLengthDelta
+                val totalShift = innerShift + suffixShift
 
                 extractedSpans = SpanManager.shiftSpans(extractedSpans, startIndex, innerShift)
                 val suffixChangeStart = startIndex + match.value.length - suffixRemoved + innerShift
                 extractedSpans = SpanManager.shiftSpans(
                     extractedSpans,
                     suffixChangeStart,
-                    suffixAdded.length - suffixRemoved,
+                    suffixShift,
                 )
 
                 when {

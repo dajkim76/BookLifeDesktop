@@ -72,6 +72,9 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.isUnspecified
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.size.Size as CoilSize
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.hyphen_code_copy
@@ -1596,8 +1599,17 @@ private fun ViewerImage(
     modifier: Modifier = Modifier,
     maxLines: Int = Int.MAX_VALUE,
 ) {
-    val imageModel: Any = remember(style.url, imageConfig.baseDir) {
-        com.denser.hyphen.ui.image.resolveImageModel(style.url, imageConfig.baseDir)
+    val platformContext = LocalPlatformContext.current
+    val imageModel: Any = remember(style.url, style.width, style.height, imageConfig.baseDir, platformContext) {
+        val resolved = com.denser.hyphen.ui.image.resolveImageModel(style.url, imageConfig.baseDir)
+        if (style.width == null && style.height == null) {
+            ImageRequest.Builder(platformContext)
+                .data(resolved)
+                .size(CoilSize.ORIGINAL)
+                .build()
+        } else {
+            resolved
+        }
     }
 
     val clickHandler = onImageClick ?: imageConfig.onImageClick
@@ -1632,7 +1644,7 @@ private fun ViewerImage(
                         .height(h)
                 }
                 else -> {
-                    val base = Modifier.fillMaxWidth()
+                    val base = Modifier.widthIn(max = containerMaxWidth)
                     if (isConstrained) base.heightIn(max = 140.dp) else base
                 }
             }
@@ -1642,7 +1654,7 @@ private fun ViewerImage(
             style.width != null && style.height != null -> ContentScale.Crop
             style.width != null -> ContentScale.FillWidth
             style.height != null -> ContentScale.FillHeight
-            else -> ContentScale.FillWidth
+            else -> ContentScale.Inside
         }
 
         AsyncImage(

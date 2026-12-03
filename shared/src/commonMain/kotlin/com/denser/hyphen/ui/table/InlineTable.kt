@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -202,8 +203,12 @@ internal fun InlineTable(
                             }
                         }
                         .then(
-                            if (!isReadOnly) Modifier.clickable { state.activeTableForEditing = currentSpan.value }
-                            else Modifier
+                            if (!isReadOnly) {
+                                Modifier.clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { state.activeTableForEditing = currentSpan.value }
+                            } else Modifier
                         )
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {

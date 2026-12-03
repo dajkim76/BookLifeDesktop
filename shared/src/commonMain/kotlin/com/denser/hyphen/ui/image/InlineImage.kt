@@ -2,6 +2,7 @@ package com.denser.hyphen.ui.image
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,14 +65,18 @@ internal fun InlineImage(
             .fillMaxWidth()
             .height(currentHeight.dp)
             .padding(vertical = 4.dp)
-            .clickable(enabled = isClickEnabled) {
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = isClickEnabled,
+            ) {
                 if (imageConfig.onImageClick != null) {
                     imageConfig.onImageClick.invoke(style.url)
                 } else if (!isReadOnly) {
                     state.activeImageForEditing = currentSpan.value
                 }
             },
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.CenterStart
     ) {
         val maxWidthPx = constraints.maxWidth.toFloat()
         val density = androidx.compose.ui.platform.LocalDensity.current.density

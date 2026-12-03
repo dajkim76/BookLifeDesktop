@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -157,8 +158,12 @@ internal fun InlineCodeBlock(
                     .fillMaxWidth()
                     .horizontalScroll(hScrollState)
                     .then(
-                        if (!isReadOnly) Modifier.clickable { state.activeCodeBlockForEditing = currentSpan.value }
-                        else Modifier
+                        if (!isReadOnly) {
+                            Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { state.activeCodeBlockForEditing = currentSpan.value }
+                        } else Modifier
                     )
                     .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp)
             ) {

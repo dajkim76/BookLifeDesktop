@@ -3,6 +3,7 @@ package com.denser.hyphen.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -1618,7 +1619,7 @@ private fun ViewerImage(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.CenterStart
     ) {
         val containerMaxWidth = maxWidth
 
@@ -1663,7 +1664,11 @@ private fun ViewerImage(
             modifier = imageModifier
                 .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                .clickable(enabled = clickHandler != null) {
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = clickHandler != null,
+                ) {
                     clickHandler?.invoke(style.url)
                 },
             contentScale = contentScale

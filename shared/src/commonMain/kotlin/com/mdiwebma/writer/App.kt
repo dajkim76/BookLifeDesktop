@@ -46,6 +46,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
@@ -53,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.crossfade
+import com.denser.hyphen.markdown.MarkdownConstants
+import com.denser.hyphen.ui.image.HyphenImageConfig
+import com.denser.hyphen.ui.link.HyphenLinkConfig
 import com.mdiwebma.writer.document.DocumentStorage
 import com.mdiwebma.writer.document.UnsavedChangesDialog
 import com.mdiwebma.writer.document.WriterTabBar
@@ -69,6 +73,9 @@ import com.mdiwebma.writer.settings.WriterSettings
 import com.mdiwebma.writer.settings.WriterSettingsDialog
 import com.mdiwebma.writer.settings.toComposeFontFamily
 import kotlinx.coroutines.launch
+import java.io.File
+import java.net.URI
+import java.net.URLDecoder
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
@@ -159,6 +166,7 @@ fun WriterDesktopApp(
         onConfirmExitDiscard = onConfirmExitDiscard,
         onConfirmExitSave = onConfirmExitSave,
         handleFileShortcuts = false,
+        resolveRelativeImagesFromFile = true,
     )
 }
 
@@ -183,6 +191,7 @@ fun WriterScreen(
     onConfirmExitDiscard: () -> Unit = {},
     onConfirmExitSave: () -> Unit = {},
     handleFileShortcuts: Boolean = true,
+    resolveRelativeImagesFromFile: Boolean = getPlatform().name.startsWith("Java"),
 ) {
     val isDark = isSystemInDarkTheme()
     MaterialTheme(colorScheme = writerEditorColorScheme(isDark)) {
@@ -364,8 +373,43 @@ fun WriterScreen(
                                 .padding(paddingValues),
                         ) {
                             key(activeTab.id) {
+                                val uriHandler = LocalUriHandler.current
+                                val activeImageConfig = remember(activeTab.filePath, resolveRelativeImagesFromFile) {
+                                    val baseDir = if (resolveRelativeImagesFromFile) {
+                                        activeTab.filePath?.let { File(it).absoluteFile.parentFile }
+                                    } else {
+                                        null
+                                    }
+                                    HyphenImageConfig(baseDir = baseDir)
+                                }
+                                val activeLinkConfig = remember(
+                                    activeTab.filePath,
+                                    resolveRelativeImagesFromFile,
+                                    tabManager,
+                                    uriHandler,
+                                ) {
+                                    HyphenLinkConfig(
+                                        onFollowLink = { url ->
+                                            if (resolveRelativeImagesFromFile) {
+                                                val baseDir = activeTab.filePath?.let { File(it).absoluteFile.parentFile }
+                                                val mdFile = resolveMarkdownLinkFile(url, baseDir)
+                                                if (mdFile != null) {
+                                                    tabManager.openFile(mdFile.absolutePath)
+                                                    return@HyphenLinkConfig
+                                                }
+                                            }
+                                            val targetUrl = normalizeExternalLinkUrl(url)
+                                            try {
+                                                uriHandler.openUri(targetUrl)
+                                            } catch (_: Throwable) {
+                                            }
+                                        }
+                                    )
+                                }
                                 BookLineMarkdownEditor(
                                     state = editorState,
+                                    imageConfig = activeImageConfig,
+                                    linkConfig = activeLinkConfig,
                                     showToolbar = true,
                                     showBorder = false,
                                     textSizePreset = textSizePreset,
@@ -459,4 +503,69 @@ fun WriterScreen(
             )
         }
     }
+}
+
+private val LINK_URI_SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]+:")
+
+internal fun normalizeExternalLinkUrl(url: String): String {
+    val cleanUrl = MarkdownConstants.cleanDestinationUrl(url).trim()
+    if (cleanUrl.isEmpty()) return ""
+    return if (cleanUrl.startsWith("//") || LINK_URI_SCHEME_REGEX.containsMatchIn(cleanUrl)) {
+        cleanUrl
+    } else {
+        "https://$cleanUrl"
+    }
+}
+
+private fun isMarkdownFileExtension(path: String): Boolean {
+    val lower = path.lowercase()
+    return lower.endsWith(".md") || lower.endsWith(".markdown")
+}
+
+internal fun resolveMarkdownLinkFile(url: String, baseDir: File?): File? {
+    val cleanUrl = MarkdownConstants.cleanDestinationUrl(url).trim()
+    if (cleanUrl.isEmpty() || cleanUrl.startsWith("#")) return null
+
+    if (cleanUrl.startsWith("file:", ignoreCase = true)) {
+        val withoutFragment = cleanUrl.substringBefore('#').substringBefore('?')
+        val file = try {
+            File(URI(withoutFragment)).normalize()
+        } catch (_: Exception) {
+            File(withoutFragment.substringAfter(':').removePrefix("//")).normalize()
+        }
+        return if (isMarkdownFileExtension(file.name) && file.isFile) file else null
+    }
+
+    if (cleanUrl.startsWith("//") || LINK_URI_SCHEME_REGEX.containsMatchIn(cleanUrl)) {
+        return null
+    }
+
+    val pathPart = cleanUrl.substringBefore('#').substringBefore('?').trim()
+    if (pathPart.isEmpty() || !isMarkdownFileExtension(pathPart)) return null
+
+    val directFile = File(pathPart)
+    if (directFile.isAbsolute) {
+        val normalized = directFile.normalize()
+        return if (normalized.isFile) normalized else null
+    }
+
+    if (baseDir == null) return null
+
+    val relativePath = pathPart.removePrefix("./")
+    val candidate = File(baseDir, relativePath).normalize()
+    if (candidate.isFile) return candidate
+
+    if (relativePath.contains('%')) {
+        val decoded = try {
+            URLDecoder.decode(relativePath.replace("+", "%2B"), "UTF-8")
+        } catch (_: Exception) {
+            null
+        }
+        if (decoded != null) {
+            val decodedCandidate = File(baseDir, decoded).normalize()
+            if (decodedCandidate.isFile) return decodedCandidate
+        }
+    }
+
+    return null
 }

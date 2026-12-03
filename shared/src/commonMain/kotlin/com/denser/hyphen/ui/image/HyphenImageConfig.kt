@@ -1,6 +1,8 @@
 package com.denser.hyphen.ui.image
 
 import java.io.File
+import java.net.URI
+import java.net.URLDecoder
 
 /**
  * Target location and URL prefix for newly inserted or attached local images.
@@ -26,24 +28,39 @@ data class HyphenImageConfig(
     val onImageClick: ((url: String) -> Unit)? = null,
 )
 
+private val URI_SCHEME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]+:")
+
+private fun hasUriScheme(url: String): Boolean {
+    return url.startsWith("//") || URI_SCHEME_REGEX.containsMatchIn(url)
+}
+
+private fun decodePercentEncodedPath(path: String): String? {
+    if (!path.contains('%')) return null
+    return try {
+        URLDecoder.decode(path.replace("+", "%2B"), "UTF-8")
+    } catch (_: Exception) {
+        null
+    }
+}
+
 /**
  * Resolves an image URL or local relative path to an appropriate Coil model.
  */
 fun resolveImageModel(url: String, baseDir: File?): Any {
     val cleanUrl = com.denser.hyphen.markdown.MarkdownConstants.cleanDestinationUrl(url).trim()
-    if (cleanUrl.startsWith("http://") ||
-        cleanUrl.startsWith("https://") ||
-        cleanUrl.startsWith("content://") ||
-        cleanUrl.startsWith("android.resource://")
-    ) {
-        return cleanUrl
+    if (cleanUrl.isEmpty()) return ""
+
+    if (cleanUrl.startsWith("file://", ignoreCase = true)) {
+        val file = try {
+            File(URI(cleanUrl))
+        } catch (_: Exception) {
+            File(cleanUrl.removePrefix("file://").removePrefix("FILE://"))
+        }
+        return file
     }
 
-    if (cleanUrl.startsWith("file://")) {
-        val path = cleanUrl.removePrefix("file://")
-        val file = File(path)
-        if (file.exists()) return file
-        return file
+    if (hasUriScheme(cleanUrl)) {
+        return cleanUrl
     }
 
     val directFile = File(cleanUrl)
@@ -53,12 +70,18 @@ fun resolveImageModel(url: String, baseDir: File?): Any {
 
     val relativePath = cleanUrl.removePrefix("./")
     if (baseDir != null) {
-        val candidate = File(baseDir, relativePath)
+        val candidate = File(baseDir, relativePath).normalize()
         if (candidate.exists()) return candidate
+
+        decodePercentEncodedPath(relativePath)?.let { decoded ->
+            val decodedCandidate = File(baseDir, decoded).normalize()
+            if (decodedCandidate.exists()) return decodedCandidate
+        }
+
         val firstSegment = relativePath.substringBefore('/')
         if (firstSegment.isNotEmpty() && baseDir.name == firstSegment) {
             val remaining = relativePath.substringAfter('/')
-            val cand2 = File(baseDir, remaining)
+            val cand2 = File(baseDir, remaining).normalize()
             if (cand2.exists()) return cand2
         }
         return candidate

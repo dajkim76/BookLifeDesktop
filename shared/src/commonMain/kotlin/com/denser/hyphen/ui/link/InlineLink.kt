@@ -34,15 +34,15 @@ internal fun InlineLink(
     val openUrl: () -> Unit = {
         val rawUrl = MarkdownConstants.cleanDestinationUrl(linkStyle.url)
         if (rawUrl.isNotBlank()) {
-            val normalizedUrl = if (rawUrl.matches(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*"))) {
-                rawUrl
-            } else {
-                "https://$rawUrl"
-            }
             try {
                 if (linkConfig.onFollowLink != null) {
-                    linkConfig.onFollowLink.invoke(normalizedUrl)
+                    linkConfig.onFollowLink.invoke(rawUrl)
                 } else {
+                    val normalizedUrl = if (rawUrl.matches(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*"))) {
+                        rawUrl
+                    } else {
+                        "https://$rawUrl"
+                    }
                     uriHandler.openUri(normalizedUrl)
                 }
             } catch (_: Throwable) {

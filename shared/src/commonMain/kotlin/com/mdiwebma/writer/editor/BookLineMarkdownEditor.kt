@@ -198,8 +198,13 @@ fun BookLineMarkdownEditor(
     val effectiveLinkConfig = remember(linkConfig) {
         linkConfig ?: HyphenLinkConfig(
             onFollowLink = { url ->
+                val targetUrl = if (url.matches(Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:.*"))) {
+                    url
+                } else {
+                    "https://$url"
+                }
                 try {
-                    uriHandler.openUri(url)
+                    uriHandler.openUri(targetUrl)
                 } catch (_: Exception) {
                 }
             }

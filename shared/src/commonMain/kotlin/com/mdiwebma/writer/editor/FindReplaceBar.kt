@@ -15,10 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,9 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -405,23 +400,6 @@ private fun CompactInputField(
     modifier: Modifier = Modifier
 ) {
     val textColor = MaterialTheme.colorScheme.onSurface
-    val textFieldState = rememberTextFieldState(initialText = value)
-    val latestValue by rememberUpdatedState(value)
-    val latestOnValueChange by rememberUpdatedState(onValueChange)
-
-    LaunchedEffect(value) {
-        if (textFieldState.text.toString() != value) {
-            textFieldState.setTextAndPlaceCursorAtEnd(value)
-        }
-    }
-    LaunchedEffect(textFieldState) {
-        snapshotFlow { textFieldState.text.toString() }.collect { current ->
-            if (current != latestValue) {
-                latestOnValueChange(current)
-            }
-        }
-    }
-
     Box(
         modifier = modifier
             .height(32.dp)
@@ -435,7 +413,7 @@ private fun CompactInputField(
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        if (textFieldState.text.isEmpty()) {
+        if (value.isEmpty()) {
             Text(
                 text = placeholder,
                 fontSize = 13.sp,
@@ -444,8 +422,9 @@ private fun CompactInputField(
             )
         }
         BasicTextField(
-            state = textFieldState,
-            lineLimits = TextFieldLineLimits.SingleLine,
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
             textStyle = TextStyle(
                 fontSize = 13.sp,
                 color = textColor

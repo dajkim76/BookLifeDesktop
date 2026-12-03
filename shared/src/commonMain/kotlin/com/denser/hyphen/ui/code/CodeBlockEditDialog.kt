@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldDecorator
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,8 +53,8 @@ fun CodeBlockEditDialog(
     onConfirm: (language: String, content: String) -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
-    val languageState = rememberTextFieldState(initialText = initialLanguage)
-    val contentState = rememberTextFieldState(initialText = initialContent)
+    var language by remember { mutableStateOf(initialLanguage) }
+    var content by remember { mutableStateOf(initialContent) }
     var isLanguageFocused by remember { mutableStateOf(false) }
     var isContentFocused by remember { mutableStateOf(false) }
 
@@ -113,7 +111,8 @@ fun CodeBlockEditDialog(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 BasicTextField(
-                    state = languageState,
+                    value = language,
+                    onValueChange = { language = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .onFocusChanged { isLanguageFocused = it.isFocused },
@@ -123,8 +122,8 @@ fun CodeBlockEditDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    decorator = TextFieldDecorator { innerTextField ->
+                    singleLine = true,
+                    decorationBox = { innerTextField ->
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -141,7 +140,7 @@ fun CodeBlockEditDialog(
                                 )
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            if (languageState.text.isEmpty()) {
+                            if (language.isEmpty()) {
                                 Text(
                                     text = stringResource(Res.string.hyphen_code_language_hint),
                                     fontSize = 14.sp,
@@ -165,7 +164,8 @@ fun CodeBlockEditDialog(
                 Spacer(modifier = Modifier.height(4.dp))
                 val codeScrollState = rememberScrollState()
                 BasicTextField(
-                    state = contentState,
+                    value = content,
+                    onValueChange = { content = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
@@ -178,9 +178,7 @@ fun CodeBlockEditDialog(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    lineLimits = TextFieldLineLimits.MultiLine(),
-                    scrollState = codeScrollState,
-                    decorator = TextFieldDecorator { innerTextField ->
+                    decorationBox = { innerTextField ->
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -195,9 +193,10 @@ fun CodeBlockEditDialog(
                                     },
                                     shape = MaterialTheme.shapes.small
                                 )
+                                .verticalScroll(codeScrollState)
                                 .padding(12.dp)
                         ) {
-                            if (contentState.text.isEmpty()) {
+                            if (content.isEmpty()) {
                                 Text(
                                     text = stringResource(Res.string.hyphen_code_content_hint),
                                     fontSize = 13.sp,
@@ -227,7 +226,7 @@ fun CodeBlockEditDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            onConfirm(languageState.text.toString().trim(), contentState.text.toString())
+                            onConfirm(language.trim(), content)
                         }
                     ) {
                         Text(

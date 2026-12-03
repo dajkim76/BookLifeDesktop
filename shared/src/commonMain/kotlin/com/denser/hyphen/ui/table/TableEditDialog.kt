@@ -21,9 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -39,9 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -336,7 +331,7 @@ fun TableEditDialog(
                                         .padding(horizontal = 8.dp, vertical = 6.dp),
                                     contentAlignment = Alignment.CenterStart
                                 ) {
-                                    TableCellTextField(
+                                    BasicTextField(
                                         value = headerText,
                                         onValueChange = { headers[colIdx] = it },
                                         textStyle = TextStyle(
@@ -344,6 +339,8 @@ fun TableEditDialog(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 13.sp
                                         ),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        singleLine = false,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .focusRequester(focusRequester)
@@ -394,7 +391,7 @@ fun TableEditDialog(
                                             .padding(horizontal = 8.dp, vertical = 6.dp),
                                         contentAlignment = Alignment.CenterStart
                                     ) {
-                                        TableCellTextField(
+                                        BasicTextField(
                                             value = cellText,
                                             onValueChange = { newVal ->
                                                 while (rowCells.size <= colIdx) {
@@ -406,6 +403,8 @@ fun TableEditDialog(
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 fontSize = 13.sp
                                             ),
+                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            singleLine = false,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .focusRequester(focusRequester)
@@ -449,37 +448,4 @@ fun TableEditDialog(
             }
         }
     }
-}
-
-@Composable
-private fun TableCellTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    textStyle: TextStyle,
-    modifier: Modifier = Modifier,
-) {
-    val textFieldState = rememberTextFieldState(initialText = value)
-    val latestValue by rememberUpdatedState(value)
-    val latestOnValueChange by rememberUpdatedState(onValueChange)
-
-    LaunchedEffect(value) {
-        if (textFieldState.text.toString() != value) {
-            textFieldState.setTextAndPlaceCursorAtEnd(value)
-        }
-    }
-    LaunchedEffect(textFieldState) {
-        snapshotFlow { textFieldState.text.toString() }.collect { current ->
-            if (current != latestValue) {
-                latestOnValueChange(current)
-            }
-        }
-    }
-
-    BasicTextField(
-        state = textFieldState,
-        textStyle = textStyle,
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        lineLimits = TextFieldLineLimits.MultiLine(),
-        modifier = modifier
-    )
 }

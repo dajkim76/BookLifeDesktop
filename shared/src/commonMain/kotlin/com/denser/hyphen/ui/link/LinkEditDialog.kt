@@ -11,8 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,7 +38,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -282,6 +288,23 @@ private fun LinkField(
     onImeAction: (() -> Unit)? = null,
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val textFieldState = rememberTextFieldState(initialText = value)
+    val latestValue by rememberUpdatedState(value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnImeAction by rememberUpdatedState(onImeAction)
+
+    LaunchedEffect(value) {
+        if (textFieldState.text.toString() != value) {
+            textFieldState.setTextAndPlaceCursorAtEnd(value)
+        }
+    }
+    LaunchedEffect(textFieldState) {
+        snapshotFlow { textFieldState.text.toString() }.collect { current ->
+            if (current != latestValue) {
+                latestOnValueChange(current)
+            }
+        }
+    }
 
     val borderColor = if (isFocused)
         MaterialTheme.colorScheme.primary
@@ -319,8 +342,7 @@ private fun LinkField(
         )
 
         BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
+            state = textFieldState,
             modifier = modifier
                 .fillMaxWidth()
                 .clip(fieldShape)
@@ -333,7 +355,7 @@ private fun LinkField(
                 .onFocusChanged { isFocused = it.isFocused }
                 .then(keyModifier)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = MaterialTheme.typography.bodyMedium.copy(
                 color = MaterialTheme.colorScheme.onSurface,
                 fontFamily = if (monospace) FontFamily.Monospace
@@ -342,13 +364,13 @@ private fun LinkField(
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             keyboardOptions = keyboardOptions,
-            keyboardActions = if (onImeAction != null) {
-                KeyboardActions(onAny = { onImeAction() })
+            onKeyboardAction = if (onImeAction != null) {
+                KeyboardActionHandler { latestOnImeAction?.invoke() }
             } else {
-                KeyboardActions.Default
+                null
             },
-            decorationBox = { inner ->
-                if (value.isEmpty()) {
+            decorator = TextFieldDecorator { inner ->
+                if (textFieldState.text.isEmpty()) {
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium.copy(

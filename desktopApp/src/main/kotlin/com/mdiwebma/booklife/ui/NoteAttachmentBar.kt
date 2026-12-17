@@ -31,7 +31,7 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 
-private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp")
+private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "heic", "heif")
 
 fun pickLocalImageFile(title: String = "첨부할 이미지 선택"): File? {
     val fd = FileDialog(null as Frame?, title, FileDialog.LOAD)

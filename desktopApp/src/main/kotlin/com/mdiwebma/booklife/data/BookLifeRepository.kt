@@ -872,7 +872,7 @@ class BookLifeRepository(
         } else {
             driver.query("SELECT $POST_COLUMNS FROM post ORDER BY updated_time DESC", emptyArray(), ::mapPost)
         }
-        val imageExts = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "avif")
+        val imageExts = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "heic", "heif")
         val result = ArrayList<GalleryImageItem>()
         for (post in posts) {
             val files = listPostImages(post.type, post.id)

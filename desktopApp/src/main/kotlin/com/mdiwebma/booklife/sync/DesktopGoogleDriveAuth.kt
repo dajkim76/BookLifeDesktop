@@ -1,0 +1,329 @@
+package com.mdiwebma.booklife.sync
+
+import com.mdiwebma.booklife.config.BookLifeOAuthConfig
+import com.mdiwebma.booklife.data.BookLifePaths
+import com.mdiwebma.gsync.storage.AccessTokenProvider
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import okhttp3.FormBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.awt.Desktop
+import java.io.File
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.URI
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.concurrent.Executors
+
+@Serializable
+data class OAuthTokenState(
+    val accessToken: String,
+    val refreshToken: String = "",
+    val expiresAtMs: Long = 0L,
+    val accountEmail: String = "",
+)
+
+/**
+ * macOS / Windows 데스크톱용 Google Drive Loopback OAuth 2.0 (PKCE + state) 인증기.
+ * Android BookLine과 동일한 `drive.appdata` 스코프를 사용해 같은 appDataFolder에 접근한다.
+ */
+class DesktopGoogleDriveAuth(
+    private val httpClient: OkHttpClient,
+    private val dataDir: File = BookLifePaths.defaultDataDir(),
+    private val clientId: String = BookLifeOAuthConfig.GOOGLE_CLIENT_ID,
+    private val clientSecret: String = BookLifeOAuthConfig.GOOGLE_CLIENT_SECRET,
+) : AccessTokenProvider {
+
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val tokenLock = Any()
+
+    @Volatile
+    private var cachedToken: OAuthTokenState? = loadTokenFromStore()
+
+    fun isConfigured(): Boolean = clientId.isNotBlank() && clientSecret.isNotBlank()
+
+    fun isSignedIn(): Boolean {
+        val t = cachedToken ?: return false
+        return t.refreshToken.isNotBlank() || (t.accessToken.isNotBlank() && t.expiresAtMs > System.currentTimeMillis())
+    }
+
+    fun currentAccountEmail(): String = cachedToken?.accountEmail.orEmpty()
+
+    fun signOut() {
+        synchronized(tokenLock) {
+            cachedToken = null
+            deleteTokenFromStore()
+        }
+    }
+
+    /**
+     * 시스템 브라우저를 열어 Google 로그인/권한 동의를 수행하고 토큰을 저장한다.
+     */
+    suspend fun signInInteractive(timeoutMs: Long = 180_000L): OAuthTokenState = withContext(Dispatchers.IO) {
+        if (!isConfigured()) {
+            throw IOException("Google OAuth Client ID/Secret이 설정되지 않았습니다. local.properties를 확인해 주세요.")
+        }
+
+        val codeVerifier = randomUrlSafe(64)
+        val codeChallenge = sha256Base64Url(codeVerifier)
+        val state = randomUrlSafe(24)
+        val codeDeferred = CompletableDeferred<String>()
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val port = server.address.port
+        val redirectUri = "http://127.0.0.1:$port/callback"
+        val executor = Executors.newSingleThreadExecutor()
+        server.executor = executor
+
+        server.createContext("/callback") { exchange ->
+            val query = parseQuery(exchange.requestURI.rawQuery.orEmpty())
+            val error = query["error"]
+            val returnedState = query["state"]
+            val code = query["code"]
+
+            val (statusCode, html) = when {
+                error != null -> {
+                    codeDeferred.completeExceptionally(IOException("Google 로그인 실패: $error"))
+                    400 to "<html><body><h3>로그인에 실패했습니다 ($error)</h3><p>이 창을 닫아 주세요.</p></body></html>"
+                }
+                returnedState != state -> {
+                    codeDeferred.completeExceptionally(IOException("OAuth state 불일치"))
+                    400 to "<html><body><h3>보안 검증에 실패했습니다.</h3><p>다시 시도해 주세요.</p></body></html>"
+                }
+                code.isNullOrBlank() -> {
+                    codeDeferred.completeExceptionally(IOException("인증 코드가 비어 있습니다."))
+                    400 to "<html><body><h3>인증 코드를 받지 못했습니다.</h3></body></html>"
+                }
+                else -> {
+                    codeDeferred.complete(code)
+                    200 to "<html><body style='font-family:sans-serif;text-align:center;padding:48px'><h2>BookLife Desktop 로그인 완료</h2><p>이 브라우저 창을 닫고 앱으로 돌아가 주세요.</p></body></html>"
+                }
+            }
+            val bytes = html.toByteArray(StandardCharsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+            exchange.sendResponseHeaders(statusCode, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+
+        server.start()
+        try {
+            val scope = "https://www.googleapis.com/auth/drive.appdata email"
+            val authUrl = buildString {
+                append("https://accounts.google.com/o/oauth2/v2/auth")
+                append("?client_id=").append(urlEncode(clientId))
+                append("&redirect_uri=").append(urlEncode(redirectUri))
+                append("&response_type=code")
+                append("&scope=").append(urlEncode(scope))
+                append("&access_type=offline")
+                append("&prompt=consent")
+                append("&state=").append(urlEncode(state))
+                append("&code_challenge=").append(urlEncode(codeChallenge))
+                append("&code_challenge_method=S256")
+            }
+
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(URI(authUrl))
+            } else {
+                throw IOException("시스템 브라우저를 열 수 없습니다: $authUrl")
+            }
+
+            val authCode = withTimeout(timeoutMs) { codeDeferred.await() }
+            val exchanged = exchangeCodeForToken(authCode, redirectUri, codeVerifier)
+            val email = runCatching { fetchUserEmail(exchanged.accessToken) }.getOrDefault("")
+            val finalState = exchanged.copy(accountEmail = email)
+            synchronized(tokenLock) {
+                cachedToken = finalState
+                saveTokenToStore(finalState)
+            }
+            finalState
+        } finally {
+            server.stop(0)
+            executor.shutdownNow()
+        }
+    }
+
+    override suspend fun getAccessToken(forceRefresh: Boolean): String = withContext(Dispatchers.IO) {
+        val current = cachedToken ?: throw IOException("Google Drive에 로그인되어 있지 않습니다.")
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && current.accessToken.isNotBlank() && current.expiresAtMs - now > 60_000L) {
+            return@withContext current.accessToken
+        }
+        if (current.refreshToken.isBlank()) {
+            throw IOException("세션이 만료되었습니다. 설정에서 다시 로그인해 주세요.")
+        }
+        val refreshed = refreshAccessToken(current)
+        synchronized(tokenLock) {
+            cachedToken = refreshed
+            saveTokenToStore(refreshed)
+        }
+        refreshed.accessToken
+    }
+
+    private fun exchangeCodeForToken(code: String, redirectUri: String, codeVerifier: String): OAuthTokenState {
+        val body = FormBody.Builder()
+            .add("client_id", clientId)
+            .add("client_secret", clientSecret)
+            .add("code", code)
+            .add("code_verifier", codeVerifier)
+            .add("grant_type", "authorization_code")
+            .add("redirect_uri", redirectUri)
+            .build()
+        val req = Request.Builder().url("https://oauth2.googleapis.com/token").post(body).build()
+        httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body.string()
+            if (!resp.isSuccessful) throw IOException("OAuth 토큰 교환 실패 (${resp.code}): $raw")
+            val obj = json.parseToJsonElement(raw).jsonObject
+            val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val expiresIn = obj["expires_in"]?.jsonPrimitive?.longOrNull ?: 3600L
+            return OAuthTokenState(
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                expiresAtMs = System.currentTimeMillis() + expiresIn * 1000L,
+            )
+        }
+    }
+
+    private fun refreshAccessToken(existing: OAuthTokenState): OAuthTokenState {
+        val body = FormBody.Builder()
+            .add("client_id", clientId)
+            .add("client_secret", clientSecret)
+            .add("refresh_token", existing.refreshToken)
+            .add("grant_type", "refresh_token")
+            .build()
+        val req = Request.Builder().url("https://oauth2.googleapis.com/token").post(body).build()
+        httpClient.newCall(req).execute().use { resp ->
+            val raw = resp.body.string()
+            if (!resp.isSuccessful) throw IOException("OAuth 토큰 갱신 실패 (${resp.code}): $raw")
+            val obj = json.parseToJsonElement(raw).jsonObject
+            val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull ?: existing.refreshToken
+            val expiresIn = obj["expires_in"]?.jsonPrimitive?.longOrNull ?: 3600L
+            return existing.copy(
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                expiresAtMs = System.currentTimeMillis() + expiresIn * 1000L,
+            )
+        }
+    }
+
+    private fun fetchUserEmail(accessToken: String): String {
+        val req = Request.Builder()
+            .url("https://www.googleapis.com/oauth2/v2/userinfo")
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return ""
+            val obj = json.parseToJsonElement(resp.body.string()).jsonObject
+            return obj["email"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        }
+    }
+
+    // ==================== Secure Token Storage (macOS Keychain + 0600 File Fallback) ====================
+
+    private fun isMac(): Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+
+    private fun saveTokenToStore(token: OAuthTokenState) {
+        val encoded = json.encodeToString(OAuthTokenState.serializer(), token)
+        if (isMac()) {
+            val savedToKeychain = runCatching {
+                val pb = ProcessBuilder(
+                    "security", "add-generic-password",
+                    "-U", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w", encoded,
+                )
+                pb.start().waitFor() == 0
+            }.getOrDefault(false)
+            if (savedToKeychain) {
+                BookLifePaths.tokenFallbackFile(dataDir).delete()
+                return
+            }
+        }
+        val file = BookLifePaths.tokenFallbackFile(dataDir)
+        file.parentFile?.mkdirs()
+        file.writeText(encoded, StandardCharsets.UTF_8)
+        runCatching {
+            Files.setPosixFilePermissions(file.toPath(), PosixFilePermissions.fromString("rw-------"))
+        }
+    }
+
+    private fun loadTokenFromStore(): OAuthTokenState? {
+        if (isMac()) {
+            val fromKeychain = runCatching {
+                val proc = ProcessBuilder(
+                    "security", "find-generic-password",
+                    "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w",
+                ).start()
+                val out = proc.inputStream.bufferedReader().readText().trim()
+                if (proc.waitFor() == 0 && out.isNotBlank()) {
+                    json.decodeFromString<OAuthTokenState>(out)
+                } else {
+                    null
+                }
+            }.getOrNull()
+            if (fromKeychain != null) return fromKeychain
+        }
+        val file = BookLifePaths.tokenFallbackFile(dataDir)
+        if (!file.exists()) return null
+        return runCatching {
+            json.decodeFromString<OAuthTokenState>(file.readText(StandardCharsets.UTF_8))
+        }.getOrNull()
+    }
+
+    private fun deleteTokenFromStore() {
+        if (isMac()) {
+            runCatching {
+                ProcessBuilder(
+                    "security", "delete-generic-password",
+                    "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT,
+                ).start().waitFor()
+            }
+        }
+        BookLifePaths.tokenFallbackFile(dataDir).delete()
+    }
+
+    private fun randomUrlSafe(byteCount: Int): String {
+        val bytes = ByteArray(byteCount)
+        SecureRandom().nextBytes(bytes)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    }
+
+    private fun sha256Base64Url(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(StandardCharsets.US_ASCII))
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+
+    private fun urlEncode(s: String): String = URLEncoder.encode(s, StandardCharsets.UTF_8)
+
+    private fun parseQuery(query: String): Map<String, String> {
+        if (query.isBlank()) return emptyMap()
+        return query.split('&').mapNotNull { pair ->
+            val idx = pair.indexOf('=')
+            if (idx <= 0) null
+            else URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8) to
+                URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8)
+        }.toMap()
+    }
+
+    companion object {
+        private const val KEYCHAIN_SERVICE = "com.mdiwebma.booklife.desktop.oauth"
+        private const val KEYCHAIN_ACCOUNT = "google_drive"
+    }
+}

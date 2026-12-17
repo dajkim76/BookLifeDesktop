@@ -1,0 +1,518 @@
+package com.mdiwebma.booklife.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.mdiwebma.booklife.data.BookLifeConst
+import com.mdiwebma.booklife.sync.DesktopSyncManager
+import kotlinx.coroutines.launch
+
+@Composable
+fun BookLifeDesktopApp(
+    state: BookLifeAppState,
+    syncManager: DesktopSyncManager,
+    onOpenExternalEditor: () -> Unit,
+) {
+    val isDark = when (state.themePreference) {
+        ThemePreference.SYSTEM -> isSystemInDarkTheme()
+        ThemePreference.LIGHT -> false
+        ThemePreference.DARK -> true
+    }
+    val colorScheme = remember(isDark) {
+        if (isDark) {
+            darkColorScheme(
+                primary = Color(0xFF8AB4F8),
+                surface = Color(0xFF1E1F22),
+                background = Color(0xFF141518),
+            )
+        } else {
+            lightColorScheme(
+                primary = Color(0xFF1967D2),
+                surface = Color(0xFFF7F8FA),
+                background = Color(0xFFFFFFFF),
+            )
+        }
+    }
+
+    val syncState by syncManager.uiState.collectAsState()
+    val scope = rememberCoroutineScope()
+    var liveWritingMarkdown by remember { mutableStateOf("") }
+    var newCollectionDialogType by remember { mutableStateOf<Int?>(null) } // TYPE_BOOKSHELF or TYPE_FOLDER
+
+    MaterialTheme(colorScheme = colorScheme) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // ==================== Top Toolbar ====================
+                Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        TextButton(onClick = { state.showSidebar = !state.showSidebar }) {
+                            Text(if (state.showSidebar) "◧" else "☰", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Text(
+                            text = "BookLife Desktop",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { state.createNewWriting() }) {
+                            Text("+ 새 글", style = MaterialTheme.typography.labelMedium)
+                        }
+                        TextButton(onClick = { state.showAddBookDialog = true }) {
+                            Text("+ 책 추가", style = MaterialTheme.typography.labelMedium)
+                        }
+                        TextButton(onClick = { state.toggleSplitView() }) {
+                            Text(
+                                text = if (state.splitViewBook != null) "분할 끄기" else "분할 보기",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        TextButton(onClick = { state.showInspector = !state.showInspector }) {
+                            Text(
+                                text = if (state.showInspector) "인스펙터 끄기" else "인스펙터",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        TextButton(onClick = { state.toggleFocusMode() }) {
+                            Text(
+                                text = if (state.isFocusMode) "집중 해제" else "집중 모드",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        TextButton(onClick = onOpenExternalEditor) {
+                            Text("외부 편집기", style = MaterialTheme.typography.labelMedium)
+                        }
+                        TextButton(
+                            enabled = !syncState.isSyncing,
+                            onClick = {
+                                if (syncState.isSignedIn) {
+                                    scope.launch { syncManager.syncNow() }
+                                } else {
+                                    state.showSettingsDialog = true
+                                }
+                            },
+                        ) {
+                            val label = when {
+                                syncState.isSyncing -> "☁ 동기화 중..."
+                                syncState.isSignedIn -> "☁ 동기화"
+                                else -> "☁ 로그인"
+                            }
+                            Text(label, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                HorizontalDivider()
+
+                // ==================== 3-Pane Body ====================
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    // 1. Left Navigation Sidebar
+                    if (state.showSidebar) {
+                        NavigationSidebar(
+                            state = state,
+                            syncSummary = syncState.lastSummary.ifBlank {
+                                if (syncState.isSignedIn) syncState.accountEmail.ifBlank { "Google Drive 연결됨" }
+                                else "동기화 미연결"
+                            },
+                            onAddBookshelf = { newCollectionDialogType = BookLifeConst.TYPE_BOOKSHELF },
+                            onAddFolder = { newCollectionDialogType = BookLifeConst.TYPE_FOLDER },
+                            modifier = Modifier.width(220.dp),
+                        )
+                        VerticalDivider()
+                    }
+
+                    // 2. Middle List Pane (context-aware)
+                    val showsMiddlePane = state.showListPane &&
+                        (state.activeSection == NavSection.BOOKSHELF || state.activeSection == NavSection.WRITING)
+                    if (showsMiddlePane) {
+                        when (state.activeSection) {
+                            NavSection.BOOKSHELF -> BookshelfListPane(state = state, modifier = Modifier.width(290.dp))
+                            NavSection.WRITING -> WritingListPane(state = state, modifier = Modifier.width(280.dp))
+                            else -> Unit
+                        }
+                        VerticalDivider()
+                    }
+
+                    // 3. Main Workspace (+ Optional Split View)
+                    Row(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        // Left split pane (book detail when writing in split mode)
+                        val splitBook = state.splitViewBook
+                        if (splitBook != null && state.activeSection == NavSection.WRITING) {
+                            val splitComments = remember(splitBook.id, state.selectedBookComments) {
+                                state.repository.listCommentsForPost(splitBook.id)
+                            }
+                            BookDetailPane(
+                                book = splitBook,
+                                comments = splitComments,
+                                backlinks = emptyList(),
+                                state = state,
+                                compactSplit = true,
+                                onCloseSplit = { state.splitViewBook = null },
+                                modifier = Modifier.weight(0.45f).fillMaxHeight(),
+                            )
+                            VerticalDivider()
+                        }
+
+                        // Primary main pane
+                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            when (state.activeSection) {
+                                NavSection.BOOKSHELF -> {
+                                    val book = state.selectedBook
+                                    if (book != null) {
+                                        BookDetailPane(
+                                            book = book,
+                                            comments = state.selectedBookComments,
+                                            backlinks = state.selectedBookBacklinks,
+                                            state = state,
+                                        )
+                                    } else {
+                                        EmptyWorkspaceState(
+                                            title = "책장에서 책을 선택하거나 새로 추가해 보세요",
+                                            actionLabel = "+ 새 책 추가",
+                                            onAction = { state.showAddBookDialog = true },
+                                        )
+                                    }
+                                }
+                                NavSection.WRITING -> {
+                                    val writing = state.selectedWriting
+                                    if (writing != null) {
+                                        WritingEditorPane(
+                                            post = writing,
+                                            state = state,
+                                            onMarkdownSnapshotChanged = { liveWritingMarkdown = it },
+                                        )
+                                    } else {
+                                        EmptyWorkspaceState(
+                                            title = "글 목록에서 글을 선택하거나 새 글을 작성해 보세요",
+                                            actionLabel = "+ 새 글 쓰기",
+                                            onAction = { state.createNewWriting() },
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    PhasePlaceholderPane(section = state.activeSection)
+                                }
+                            }
+                        }
+
+                        // 4. Optional Right Inspector
+                        if (state.showInspector && state.activeSection == NavSection.WRITING && state.selectedWriting != null) {
+                            VerticalDivider()
+                            WritingInspectorPane(
+                                post = state.selectedWriting!!,
+                                markdownText = liveWritingMarkdown,
+                                state = state,
+                                modifier = Modifier.width(250.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (state.showSettingsDialog) {
+            BookLifeSettingsDialog(
+                state = state,
+                syncManager = syncManager,
+                onDismiss = { state.showSettingsDialog = false },
+            )
+        }
+
+        if (state.showAddBookDialog) {
+            AddBookDialog(
+                onDismiss = { state.showAddBookDialog = false },
+                onConfirm = { title, author, publisher, isbn, pages, readState ->
+                    state.createNewBook(title, author, publisher, isbn, pages, readState)
+                    state.showAddBookDialog = false
+                },
+            )
+        }
+
+        newCollectionDialogType?.let { type ->
+            var nameDraft by remember(type) { mutableStateOf("") }
+            val label = if (type == BookLifeConst.TYPE_BOOKSHELF) "새 책장" else "새 폴더"
+            AlertDialog(
+                onDismissRequest = { newCollectionDialogType = null },
+                title = { Text("$label 만들기") },
+                text = {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { nameDraft = it },
+                        placeholder = { Text("이름 입력") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = nameDraft.isNotBlank(),
+                        onClick = {
+                            if (type == BookLifeConst.TYPE_BOOKSHELF) {
+                                state.repository.createBookshelf(nameDraft)
+                            } else {
+                                state.repository.createFolder(nameDraft)
+                            }
+                            state.reloadAll()
+                            newCollectionDialogType = null
+                        },
+                    ) { Text("만들기") }
+                },
+                dismissButton = { TextButton(onClick = { newCollectionDialogType = null }) { Text("취소") } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavigationSidebar(
+    state: BookLifeAppState,
+    syncSummary: String,
+    onAddBookshelf: () -> Unit,
+    onAddFolder: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(vertical = 8.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            // Primary 4 sections
+            SidebarSectionRow(
+                label = "📚 책장",
+                selected = state.activeSection == NavSection.BOOKSHELF && state.selectedBookshelfFilter == null && !state.bookshelfFavoriteOnly,
+                onClick = {
+                    state.activeSection = NavSection.BOOKSHELF
+                    state.selectedBookshelfFilter = null
+                    state.bookshelfFavoriteOnly = false
+                    state.reloadBooks()
+                },
+            )
+            // Bookshelf sub-tree
+            if (state.activeSection == NavSection.BOOKSHELF) {
+                BookLifeConst.ALL_READ_STATES.forEach { rs ->
+                    SidebarSubRow(
+                        label = BookLifeConst.readStateLabel(rs),
+                        selected = state.selectedBookshelfFilter == rs && !state.bookshelfFavoriteOnly,
+                        onClick = {
+                            state.selectedBookshelfFilter = rs
+                            state.bookshelfFavoriteOnly = false
+                            state.reloadBooks()
+                        },
+                    )
+                }
+                SidebarSubRow(
+                    label = "★ 즐겨찾기",
+                    selected = state.bookshelfFavoriteOnly,
+                    onClick = {
+                        state.selectedBookshelfFilter = null
+                        state.bookshelfFavoriteOnly = true
+                        state.reloadBooks()
+                    },
+                )
+                state.bookshelves.forEach { shelf ->
+                    SidebarSubRow(
+                        label = "📁 ${shelf.name}",
+                        selected = state.selectedBookshelfFilter == shelf.value,
+                        onClick = {
+                            state.selectedBookshelfFilter = shelf.value
+                            state.bookshelfFavoriteOnly = false
+                            state.reloadBooks()
+                        },
+                    )
+                }
+                SidebarSubRow(label = "+ 새 책장", selected = false, onClick = onAddBookshelf)
+            }
+
+            SidebarSectionRow(
+                label = "📅 캘린더",
+                selected = state.activeSection == NavSection.CALENDAR,
+                onClick = { state.activeSection = NavSection.CALENDAR },
+            )
+            SidebarSectionRow(
+                label = "📓 일기",
+                selected = state.activeSection == NavSection.DIARY,
+                onClick = { state.activeSection = NavSection.DIARY },
+            )
+            SidebarSectionRow(
+                label = "✍️ 글쓰기",
+                selected = state.activeSection == NavSection.WRITING && state.selectedFolderFilter == null,
+                onClick = {
+                    state.activeSection = NavSection.WRITING
+                    state.selectedFolderFilter = null
+                    state.reloadWritings()
+                },
+            )
+            if (state.activeSection == NavSection.WRITING) {
+                state.folders.forEach { folder ->
+                    SidebarSubRow(
+                        label = "📂 ${folder.name}",
+                        selected = state.selectedFolderFilter == folder.value,
+                        onClick = {
+                            state.selectedFolderFilter = folder.value
+                            state.reloadWritings()
+                        },
+                    )
+                }
+                SidebarSubRow(label = "+ 새 폴더", selected = false, onClick = onAddFolder)
+            }
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
+
+            // Secondary sections
+            listOf(
+                NavSection.BOOK_NOTES,
+                NavSection.REPORT,
+                NavSection.PLANNING,
+                NavSection.IMAGES,
+                NavSection.CATEGORY,
+            ).forEach { section ->
+                SidebarSectionRow(
+                    label = "${section.icon} ${section.label}",
+                    selected = state.activeSection == section,
+                    onClick = { state.activeSection = section },
+                )
+            }
+        }
+
+        HorizontalDivider()
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = syncSummary,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            SidebarSectionRow(
+                label = "⚙ 설정",
+                selected = false,
+                onClick = { state.showSettingsDialog = true },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SidebarSectionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                else Color.Transparent,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SidebarSubRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                else Color.Transparent,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun EmptyWorkspaceState(
+    title: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onAction) { Text(actionLabel) }
+        }
+    }
+}
+
+@Composable
+private fun PhasePlaceholderPane(section: NavSection) {
+    val phaseText = when (section) {
+        NavSection.CALENDAR, NavSection.DIARY, NavSection.BOOK_NOTES -> "Phase 2 구현 예정"
+        else -> "Phase 3 구현 예정"
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${section.icon} ${section.label}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(phaseText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

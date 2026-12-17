@@ -1,11 +1,57 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.kotlinJvm)
+    alias(libs.plugins.kotlinSerialization)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+}
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val googleOAuthClientId = (localProps.getProperty("google.oauth.clientId")
+    ?: System.getenv("BOOKLIFE_GOOGLE_OAUTH_CLIENT_ID")
+    ?: "").trim()
+val googleOAuthClientSecret = (localProps.getProperty("google.oauth.clientSecret")
+    ?: System.getenv("BOOKLIFE_GOOGLE_OAUTH_CLIENT_SECRET")
+    ?: "").trim()
+
+val generatedConfigDir = layout.buildDirectory.dir("generated/source/booklifeConfig/main/kotlin")
+val generateBookLifeConfig by tasks.registering {
+    val outDir = generatedConfigDir
+    val clientId = googleOAuthClientId
+    val clientSecret = googleOAuthClientSecret
+    inputs.property("clientId", clientId)
+    inputs.property("clientSecret", clientSecret)
+    outputs.dir(outDir)
+    doLast {
+        val dir = outDir.get().asFile.resolve("com/mdiwebma/booklife/config")
+        dir.mkdirs()
+        fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
+        dir.resolve("BookLifeOAuthConfig.kt").writeText(
+            """
+            package com.mdiwebma.booklife.config
+
+            internal object BookLifeOAuthConfig {
+                const val GOOGLE_CLIENT_ID: String = "${esc(clientId)}"
+                const val GOOGLE_CLIENT_SECRET: String = "${esc(clientSecret)}"
+            }
+            """.trimIndent() + "\n"
+        )
+    }
+}
+
+sourceSets {
+    main {
+        kotlin.srcDir(generateBookLifeConfig.map { generatedConfigDir.get() })
+    }
 }
 
 val appVersion = "1.0.2"
@@ -18,15 +64,21 @@ val releaseBuildTime: String = if (isReleaseBuild) {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":gsync-core"))
 
     implementation(compose.desktop.currentOs)
+    implementation(libs.compose.material3)
     implementation(libs.kotlinx.coroutinesSwing)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
+    implementation(libs.sqlite.jdbc)
 
     implementation(libs.compose.uiToolingPreview)
 
     testImplementation(compose.desktop.uiTestJUnit4)
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.multiplatform.settings.test)
 }
 

@@ -33,5 +33,6 @@ plugins {
 
 include(":androidApp")
 include(":desktopApp")
+include(":gsync-core")
 include(":shared")
 include(":webApp")

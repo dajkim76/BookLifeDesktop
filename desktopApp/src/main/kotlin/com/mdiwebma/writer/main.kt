@@ -5,8 +5,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -16,165 +16,67 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import com.mdiwebma.writer.document.WriterTabManager
-import com.mdiwebma.writer.document.createPlatformDocumentStorage
+import com.mdiwebma.booklife.data.BookLifeDatabase
+import com.mdiwebma.booklife.data.BookLifeRepository
+import com.mdiwebma.booklife.sync.DesktopSyncManager
+import com.mdiwebma.booklife.ui.BookLifeAppState
+import com.mdiwebma.booklife.ui.BookLifeDesktopApp
+import com.mdiwebma.booklife.ui.NavSection
 import com.mdiwebma.writer.settings.WindowBounds
-import com.mdiwebma.writer.settings.WriterSettings
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import org.jetbrains.compose.resources.stringResource
-import writer.shared.generated.resources.Res
-import writer.shared.generated.resources.menu_clear_recent
-import writer.shared.generated.resources.menu_file
-import writer.shared.generated.resources.menu_new_file
-import writer.shared.generated.resources.menu_no_recent_files
-import writer.shared.generated.resources.menu_open
-import writer.shared.generated.resources.menu_open_recent
-import writer.shared.generated.resources.menu_reopen_closed_file
-import writer.shared.generated.resources.menu_save
-import writer.shared.generated.resources.menu_save_as
-import writer.shared.generated.resources.menu_settings
-import writer.shared.generated.resources.menu_settings_item
+import kotlinx.coroutines.launch
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
 import java.awt.Taskbar
-import java.io.File
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 
-private const val FIRST_LAUNCH_SAMPLE = """# Hyphen Markdown Editor
-
-Compose Multiplatform으로 마이그레이션된 **마크다운 에디터**입니다.
-"""
-
-fun main() = application {
+fun main(args: Array<String>) = application {
     val isMac = remember {
         System.getProperty("os.name").orEmpty().lowercase().contains("mac")
     }
-    val writerSettings = remember { WriterSettings() }
-    val documentStorage = remember { createPlatformDocumentStorage() }
-    val tabManager = remember {
-        WriterTabManager(writerSettings, documentStorage, FIRST_LAUNCH_SAMPLE)
-    }
-    var recentFiles by remember { mutableStateOf(writerSettings.loadRecentFiles()) }
-    var showExitConfirmDialog by remember { mutableStateOf(false) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
 
-    val initialBounds = remember { writerSettings.loadWindowBounds() }
-    val initialPosition = remember(initialBounds) { resolveInitialWindowPosition(initialBounds) }
-    val windowState = rememberWindowState(
-        position = initialPosition,
-        size = DpSize(initialBounds.width.dp, initialBounds.height.dp),
-    )
-
-    fun persistWindowBounds() {
-        if (windowState.placement != WindowPlacement.Floating || windowState.isMinimized) return
-        val pos = windowState.position
-        if (!pos.isSpecified) return
-        writerSettings.saveWindowBounds(
-            x = pos.x.value,
-            y = pos.y.value,
-            width = windowState.size.width.value,
-            height = windowState.size.height.value,
+    // BookLife Desktop DB & Sync (외부 편집기 로직과 완전 분리)
+    val bookLifeDb = remember { BookLifeDatabase.open() }
+    val repository = remember { BookLifeRepository(bookLifeDb) }
+    val appState = remember { BookLifeAppState(repository) }
+    val syncManager = remember {
+        DesktopSyncManager(
+            db = bookLifeDb,
+            onDataChanged = {
+                SwingUtilities.invokeLater { appState.reloadAll() }
+            },
         )
     }
+    val scope = rememberCoroutineScope()
 
-    fun refreshRecentFiles() {
-        recentFiles = writerSettings.loadRecentFiles()
-        tabManager.notifyRecentFilesChanged()
+    DisposableEffect(bookLifeDb) {
+        onDispose { bookLifeDb.close() }
     }
 
-    fun openFileFromPath(path: String) {
-        if (tabManager.openFile(path) != null) {
-            refreshRecentFiles()
-        }
-    }
-
-    val fileDialogGuard = remember {
-        object {
-            var isOpen = false
-            var lastClosedAtMs = 0L
-        }
-    }
-
-    fun <T> runGuardedFileDialog(block: () -> T): T? {
-        if (fileDialogGuard.isOpen) return null
-        if (System.currentTimeMillis() - fileDialogGuard.lastClosedAtMs < 300L) return null
-        fileDialogGuard.isOpen = true
-        return try {
-            block()
-        } finally {
-            fileDialogGuard.isOpen = false
-            fileDialogGuard.lastClosedAtMs = System.currentTimeMillis()
-        }
-    }
-
-    fun openFileDialog(parent: java.awt.Frame?) {
-        val path = runGuardedFileDialog { showOpenMarkdownDialog(parent) } ?: return
-        openFileFromPath(path)
-    }
-
-    fun saveAsTab(tabId: String, parent: java.awt.Frame?): Boolean {
-        val tab = tabManager.tabs.firstOrNull { it.id == tabId } ?: return false
-        val chosen = runGuardedFileDialog { showSaveMarkdownDialog(tab.title, parent) } ?: return false
-        val saved = tabManager.saveTabAs(tabId, chosen)
-        if (saved) {
-            refreshRecentFiles()
-        }
-        return saved
-    }
-
-    fun saveTabOrPrompt(tabId: String, parent: java.awt.Frame?): Boolean {
-        val saved = tabManager.saveTab(tabId)
-        if (saved) {
-            refreshRecentFiles()
-            return true
-        }
-        return saveAsTab(tabId, parent)
-    }
-
-    fun finishApplicationExit() {
-        tabManager.flushUnsavedNewDrafts()
-        persistWindowBounds()
-        exitApplication()
-    }
-
-    fun handleAppCloseRequest() {
-        val dirtySaved = tabManager.dirtySavedTabs()
-        if (dirtySaved.isNotEmpty()) {
-            showExitConfirmDialog = true
-        } else {
-            finishApplicationExit()
-        }
-    }
+    // 외부 마크다운(.md) 편집기 별도 윈도우 상태
+    val initialMdArgs = remember { args.filter { it.endsWith(".md", ignoreCase = true) || it.endsWith(".markdown", ignoreCase = true) } }
+    var showExternalEditorWindow by remember { mutableStateOf(initialMdArgs.isNotEmpty()) }
+    var pendingExternalFiles by remember { mutableStateOf(initialMdArgs) }
+    var showBookLifeMainWindow by remember { mutableStateOf(true) }
 
     DisposableEffect(Unit) {
         registerDesktopAppHandlers(
             onOpenFiles = { paths ->
                 SwingUtilities.invokeLater {
-                    paths.forEach { openFileFromPath(it) }
+                    pendingExternalFiles = pendingExternalFiles + paths
+                    showExternalEditorWindow = true
                 }
             },
             onOpenPreferences = {
                 SwingUtilities.invokeLater {
-                    showSettingsDialog = true
+                    appState.showSettingsDialog = true
                 }
             },
         )
         onDispose {}
-    }
-
-    LaunchedEffect(windowState) {
-        snapshotFlow {
-            Triple(windowState.position, windowState.size, windowState.placement to windowState.isMinimized)
-        }.collectLatest {
-            delay(300)
-            persistWindowBounds()
-        }
     }
 
     val appIconImage = remember {
@@ -198,113 +100,127 @@ fun main() = application {
         }
     }
 
-    Window(
-        onCloseRequest = { handleAppCloseRequest() },
-        state = windowState,
-        title = "BookLife Desktop",
-        icon = appIconPainter,
-    ) {
-        MenuBar {
-            Menu(stringResource(Res.string.menu_file)) {
-                Item(
-                    text = stringResource(Res.string.menu_new_file),
-                    shortcut = KeyShortcut(Key.T, meta = isMac, ctrl = !isMac),
-                    onClick = { tabManager.newTab() },
-                )
-                Item(
-                    text = stringResource(Res.string.menu_reopen_closed_file),
-                    shortcut = KeyShortcut(Key.T, shift = true, meta = isMac, ctrl = !isMac),
-                    enabled = tabManager.canReopenClosedTab,
-                    onClick = {
-                        if (tabManager.reopenLastClosedTab() != null) {
-                            refreshRecentFiles()
-                        }
-                    },
-                )
-                Item(
-                    text = stringResource(Res.string.menu_open),
-                    shortcut = KeyShortcut(Key.O, meta = isMac, ctrl = !isMac),
-                    onClick = { openFileDialog(window) },
-                )
-                Menu(stringResource(Res.string.menu_open_recent)) {
-                    if (recentFiles.isEmpty()) {
-                        Item(
-                            text = stringResource(Res.string.menu_no_recent_files),
-                            enabled = false,
-                            onClick = {},
-                        )
-                    } else {
-                        recentFiles.forEach { path ->
-                            val fileName = File(path).name.ifBlank { path }
-                            Item(
-                                text = fileName,
-                                onClick = { openFileFromPath(path) },
-                            )
-                        }
-                        Separator()
-                        Item(
-                            text = stringResource(Res.string.menu_clear_recent),
-                            onClick = {
-                                writerSettings.clearRecentFiles()
-                                refreshRecentFiles()
-                            },
-                        )
-                    }
-                }
-                Separator()
-                Item(
-                    text = stringResource(Res.string.menu_save),
-                    shortcut = KeyShortcut(Key.S, meta = isMac, ctrl = !isMac),
-                    onClick = { saveTabOrPrompt(tabManager.activeTabId, window) },
-                )
-                Item(
-                    text = stringResource(Res.string.menu_save_as),
-                    shortcut = KeyShortcut(Key.S, shift = true, meta = isMac, ctrl = !isMac),
-                    onClick = { saveAsTab(tabManager.activeTabId, window) },
-                )
-            }
-            Menu(stringResource(Res.string.menu_settings)) {
-                Item(
-                    text = stringResource(Res.string.menu_settings_item),
-                    shortcut = KeyShortcut(Key.Comma, meta = isMac, ctrl = !isMac),
-                    onClick = { showSettingsDialog = true },
-                )
-            }
+    fun checkExitIfNoWindows() {
+        if (!showBookLifeMainWindow && !showExternalEditorWindow) {
+            exitApplication()
         }
+    }
 
-        WriterDesktopApp(
-            writerSettings = writerSettings,
-            documentStorage = documentStorage,
-            tabManager = tabManager,
-            onRequestOpenFile = { openFileDialog(window) },
-            onRequestSave = { tabId -> saveTabOrPrompt(tabId, window) },
-            onRequestSaveAs = { tabId, onComplete ->
-                onComplete(saveAsTab(tabId, window))
+    if (showBookLifeMainWindow) {
+        val mainWindowState = rememberWindowState(
+            position = WindowPosition.Aligned(Alignment.Center),
+            size = DpSize(1320.dp, 860.dp),
+        )
+        Window(
+            onCloseRequest = {
+                showBookLifeMainWindow = false
+                checkExitIfNoWindows()
             },
-            showSettingsDialog = showSettingsDialog,
-            onOpenSettings = { showSettingsDialog = true },
-            onDismissSettings = { showSettingsDialog = false },
-            onSetDefaultMarkdownApp = { registerDefaultMarkdownHandler() },
-            showExitConfirmDialog = showExitConfirmDialog,
-            onDismissExitConfirm = { showExitConfirmDialog = false },
-            onConfirmExitDiscard = {
-                showExitConfirmDialog = false
-                finishApplicationExit()
-            },
-            onConfirmExitSave = {
-                val dirtyIds = tabManager.dirtySavedTabs().map { it.id }
-                val allSaved = dirtyIds.all { tabManager.saveTab(it) }
-                if (allSaved) {
-                    refreshRecentFiles()
-                    showExitConfirmDialog = false
-                    finishApplicationExit()
+            state = mainWindowState,
+            title = "BookLife Desktop",
+            icon = appIconPainter,
+        ) {
+            MenuBar {
+                Menu("파일") {
+                    Item(
+                        text = "새 글",
+                        shortcut = KeyShortcut(Key.N, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.createNewWriting() },
+                    )
+                    Item(
+                        text = "책 추가",
+                        shortcut = KeyShortcut(Key.B, shift = true, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.showAddBookDialog = true },
+                    )
+                    Separator()
+                    Item(
+                        text = "외부 편집기 열기",
+                        shortcut = KeyShortcut(Key.E, shift = true, meta = isMac, ctrl = !isMac),
+                        onClick = { showExternalEditorWindow = true },
+                    )
+                    Separator()
+                    Item(
+                        text = "지금 동기화",
+                        shortcut = KeyShortcut(Key.R, meta = isMac, ctrl = !isMac),
+                        onClick = {
+                            if (syncManager.auth.isSignedIn()) {
+                                scope.launch { syncManager.syncNow() }
+                            } else {
+                                appState.showSettingsDialog = true
+                            }
+                        },
+                    )
                 }
+                Menu("보기") {
+                    Item(
+                        text = "책장",
+                        shortcut = KeyShortcut(Key.One, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.activeSection = NavSection.BOOKSHELF },
+                    )
+                    Item(
+                        text = "캘린더",
+                        shortcut = KeyShortcut(Key.Two, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.activeSection = NavSection.CALENDAR },
+                    )
+                    Item(
+                        text = "일기",
+                        shortcut = KeyShortcut(Key.Three, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.activeSection = NavSection.DIARY },
+                    )
+                    Item(
+                        text = "글쓰기",
+                        shortcut = KeyShortcut(Key.Four, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.activeSection = NavSection.WRITING },
+                    )
+                    Separator()
+                    Item(
+                        text = "집중 모드",
+                        shortcut = KeyShortcut(Key.Backslash, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.toggleFocusMode() },
+                    )
+                    Item(
+                        text = "분할 보기",
+                        shortcut = KeyShortcut(Key.Backslash, shift = true, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.toggleSplitView() },
+                    )
+                    Item(
+                        text = "인스펙터 토글",
+                        shortcut = KeyShortcut(Key.I, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.showInspector = !appState.showInspector },
+                    )
+                }
+                Menu("설정") {
+                    Item(
+                        text = "환경설정...",
+                        shortcut = KeyShortcut(Key.Comma, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.showSettingsDialog = true },
+                    )
+                }
+            }
+
+            BookLifeDesktopApp(
+                state = appState,
+                syncManager = syncManager,
+                onOpenExternalEditor = { showExternalEditorWindow = true },
+            )
+        }
+    }
+
+    if (showExternalEditorWindow) {
+        ExternalEditorWindow(
+            isMac = isMac,
+            appIconPainter = appIconPainter,
+            pendingFilePaths = pendingExternalFiles,
+            onPendingFilesConsumed = { pendingExternalFiles = emptyList() },
+            onCloseWindow = {
+                showExternalEditorWindow = false
+                checkExitIfNoWindows()
             },
         )
     }
 }
 
-private fun resolveInitialWindowPosition(bounds: WindowBounds): WindowPosition {
+internal fun resolveInitialWindowPosition(bounds: WindowBounds): WindowPosition {
     val x = bounds.x ?: return WindowPosition.Aligned(Alignment.Center)
     val y = bounds.y ?: return WindowPosition.Aligned(Alignment.Center)
     val windowRect = Rectangle(

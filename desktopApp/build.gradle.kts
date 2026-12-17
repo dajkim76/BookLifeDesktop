@@ -94,6 +94,7 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
+            modules("java.sql", "jdk.httpserver", "java.naming", "jdk.crypto.ec")
             packageName = "BookLife Desktop"
             packageVersion = appVersion
             if (isReleaseBuild) {

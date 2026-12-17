@@ -183,6 +183,21 @@ fun main(args: Array<String>) = application {
                         shortcut = KeyShortcut(Key.Five, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.BOOK_NOTES },
                     )
+                    Item(
+                        text = "리포트",
+                        shortcut = KeyShortcut(Key.Six, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.activeSection = NavSection.REPORT },
+                    )
+                    Item(
+                        text = "플래닝",
+                        shortcut = KeyShortcut(Key.Seven, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.activeSection = NavSection.PLANNING },
+                    )
+                    Item(
+                        text = "이미지 모아보기",
+                        shortcut = KeyShortcut(Key.Eight, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.activeSection = NavSection.IMAGES },
+                    )
                     Separator()
                     Item(
                         text = "집중 모드",

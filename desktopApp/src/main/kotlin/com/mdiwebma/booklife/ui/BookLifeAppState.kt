@@ -22,10 +22,10 @@ enum class NavSection(val label: String, val icon: String, val phaseReady: Boole
     DIARY("일기", "📓", true),
     WRITING("글쓰기", "✍️", true),
     BOOK_NOTES("전체 책노트", "📝", true),
-    REPORT("리포트", "📊", false),
-    PLANNING("플래닝", "🎯", false),
-    IMAGES("이미지", "🖼", false),
-    CATEGORY("카테고리", "🏷", false),
+    REPORT("리포트", "📊", true),
+    PLANNING("플래닝", "🎯", true),
+    IMAGES("이미지", "🖼", true),
+    CATEGORY("카테고리", "🏷", true),
 }
 
 enum class ThemePreference(val label: String) {
@@ -71,6 +71,7 @@ class BookLifeAppState(
     var writingSearchQuery by mutableStateOf("")
     var writings by mutableStateOf<List<PostRecord>>(emptyList())
     var selectedWriting by mutableStateOf<PostRecord?>(null)
+    var selectedWritingComments by mutableStateOf<List<CommentRecord>>(emptyList())
 
     // Diary & Routine state
     var diaries by mutableStateOf<List<PostRecord>>(emptyList())
@@ -141,11 +142,17 @@ class BookLifeAppState(
             searchQuery = writingSearchQuery,
         )
         val currentId = selectedWriting?.id
-        selectedWriting = if (currentId != null) {
+        val refreshed = if (currentId != null) {
             writings.firstOrNull { it.id == currentId } ?: repository.getPostById(currentId)
         } else {
             writings.firstOrNull()
         }
+        selectWriting(refreshed)
+    }
+
+    fun selectWriting(post: PostRecord?) {
+        selectedWriting = post
+        selectedWritingComments = if (post != null) repository.listCommentsForPost(post.id) else emptyList()
     }
 
     fun toggleFocusMode() {
@@ -213,10 +220,10 @@ class BookLifeAppState(
         reloadBooks()
     }
 
-    fun addBookNote(text: String, page: Int) {
+    fun addBookNote(text: String, page: Int, filename: String? = null) {
         val book = selectedBook ?: return
-        if (text.isBlank()) return
-        repository.createBookNote(book, text.trim(), page)
+        if (text.isBlank() && filename.isNullOrBlank()) return
+        repository.createBookNote(book, text.trim(), page, filename)
         selectedBookComments = repository.listCommentsForPost(book.id)
     }
 
@@ -225,7 +232,7 @@ class BookLifeAppState(
         val created = repository.createWriting(title = "제목 없음", text = "", folderToken = folderToken)
         activeSection = NavSection.WRITING
         reloadWritings()
-        selectedWriting = created
+        selectWriting(created)
     }
 
     fun saveWriting(postId: Long, title: String, text: String) {

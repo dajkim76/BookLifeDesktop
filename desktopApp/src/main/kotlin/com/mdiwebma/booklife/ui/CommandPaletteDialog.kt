@@ -93,7 +93,7 @@ fun CommandPaletteDialog(
                 subtitle = w.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(60).orEmpty(),
             ) {
                 state.activeSection = NavSection.WRITING
-                state.selectedWriting = w
+                state.selectWriting(w)
             }
         }
 

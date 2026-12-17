@@ -177,6 +177,103 @@ class BookLifeDesktopCoreTest {
         }
     }
 
+    @Test
+    fun `report stats, planning, categories, image gallery, text card, html export, and zip backup-restore work`() {
+        val dataDir = tempFolder.newFolder("phase3_src")
+        val restoredDir = tempFolder.newFolder("phase3_restored")
+        val exportDir = tempFolder.newFolder("phase3_exports")
+        val zipFile = File(exportDir, "backup.zip")
+
+        val origDeviceId: String
+        BookLifeDatabase.open(dataDir).use { db ->
+            val repo = BookLifeRepository(db)
+            origDeviceId = com.mdiwebma.gsync.sql.GSyncStore(db.driver).getOrCreateDeviceId()
+
+            // Category + Book + Read Log (3-day streak)
+            val cat = repo.createCategory("철학")
+            val book = repo.createBook(title = "명상록", author = "마르쿠스 아우렐리우스", readState = BookLifeConst.READ_STATE_DONE)
+            val info = book.parsedBookInfo()!!.copy(category = cat.value)
+            repo.updateBookMeta(book.id, book.title, 5, true, BookLifeConst.READ_STATE_DONE, emptyList(), info)
+            val note = repo.createBookNote(book, "삶의 본질에 집중하라", page = 88)
+
+            val today = java.time.LocalDate.of(2026, 12, 17)
+            val zone = java.time.ZoneId.systemDefault()
+            for (d in 0L..2L) {
+                val ts = today.minusDays(d).atStartOfDay(zone).toInstant().toEpochMilli() + 12L * 3600_000L
+                repo.addReadLog(book.id, 25, ts)
+            }
+
+            assertEquals(3, repo.getReadingStreakDays(today))
+            assertEquals(14, repo.getRecent14DaysReadMinutes(today).size)
+            assertEquals(75, repo.getYearlyMonthlyReadMinutes(2026)[11])
+            assertEquals(1, repo.listBooksByCategory(cat.value).size)
+            assertEquals("철학", repo.getCategoryBookCounts().first().first)
+
+            // Planning
+            repo.savePlanning(2026, 12, 51, annual = "연간 목표", monthly = "12월 목표", weekly = "51주차 실행")
+            val plan = repo.getPlanning(2026, 12, 51)
+            assertEquals("연간 목표", plan.annual)
+            assertEquals("12월 목표", plan.monthly)
+            assertEquals("51주차 실행", plan.weekly)
+
+            // Image gallery + Text card PNG + HTML export
+            val coverFile = File(File(db.imagesRootDir, book.postDir).apply { mkdirs() }, "book_cover")
+            coverFile.writeBytes(byteArrayOf(9, 8, 7, 6))
+            assertEquals(1, repo.listAllPostImages(BookLifeConst.TYPE_BOOK).size)
+
+            val pngFile = File(exportDir, "card.png")
+            com.mdiwebma.booklife.data.BookLifeExportUtils.saveTextStyleCardPng(
+                note.text,
+                book.title,
+                com.mdiwebma.booklife.data.BookLifeExportUtils.TEXT_CARD_THEMES.first(),
+                pngFile,
+            )
+            assertTrue(pngFile.exists() && pngFile.length() > 100L)
+
+            val htmlFile = File(exportDir, "notes.html")
+            com.mdiwebma.booklife.data.BookLifeExportUtils.exportBookNotesHtml(book, listOf(note), htmlFile)
+            assertTrue(htmlFile.exists() && htmlFile.readText().contains("명상록"))
+
+            // ZIP Backup
+            com.mdiwebma.booklife.data.BookLifeExportUtils.exportBackupZip(db, dataDir, zipFile)
+            assertTrue(zipFile.exists() && zipFile.length() > 0L)
+        }
+
+        // ZIP Restore -> verify fresh deviceId & restored book + image
+        com.mdiwebma.booklife.data.BookLifeExportUtils.restoreBackupZip(zipFile, restoredDir)
+        BookLifeDatabase.open(restoredDir).use { restoredDb ->
+            val restoredRepo = BookLifeRepository(restoredDb)
+            val newDeviceId = com.mdiwebma.gsync.sql.GSyncStore(restoredDb.driver).getOrCreateDeviceId()
+            assertTrue("복원된 DB는 새 deviceId를 발급받아야 함", newDeviceId != origDeviceId)
+            assertEquals(1, restoredRepo.listBooks().size)
+            assertEquals("명상록", restoredRepo.listBooks().first().title)
+            assertEquals(1, restoredRepo.listAllPostImages(BookLifeConst.TYPE_BOOK).size)
+        }
+    }
+
+    @Test
+    fun `diary and writing notes preserve attached filename and support text updates`() {
+        val dataDir = tempFolder.newFolder("notes_check")
+        BookLifeDatabase.open(dataDir).use { db ->
+            val repo = BookLifeRepository(db)
+            val diary = repo.createDiary(title = "오늘", text = "일기 본문")
+            val dNote = repo.createDiaryNote(diary, "일기 메모", filename = "diary_pic.jpg")
+            assertEquals("diary_pic.jpg", dNote.attachedFilename())
+            repo.updateCommentText(dNote.id, "일기 메모 수정됨")
+            val updatedDNote = repo.listCommentsForPost(diary.id).first()
+            assertEquals("일기 메모 수정됨", updatedDNote.text)
+            assertEquals("diary_pic.jpg", updatedDNote.attachedFilename())
+
+            val writing = repo.createWriting(title = "에세이", text = "초안")
+            val wNote = repo.createWritingNote(writing, "글 메모", filename = "writing_pic.png")
+            assertEquals("writing_pic.png", wNote.attachedFilename())
+            repo.updateCommentText(wNote.id, "글 메모 수정됨")
+            val updatedWNote = repo.listCommentsForPost(writing.id).first()
+            assertEquals("글 메모 수정됨", updatedWNote.text)
+            assertEquals("writing_pic.png", updatedWNote.attachedFilename())
+        }
+    }
+
     private class InMemorySyncStorage : SyncStorageProvider {
         private val files = LinkedHashMap<String, ByteArray>()
 

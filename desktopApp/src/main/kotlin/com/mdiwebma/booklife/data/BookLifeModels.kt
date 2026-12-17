@@ -2,6 +2,9 @@ package com.mdiwebma.booklife.data
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 object BookLifeConst {
@@ -116,7 +119,7 @@ data class BookInfoData(
 data class BookNoteInfoData(
     val page: Int = 0,
     val color: Int = 0,
-    val imageName: String? = null,
+    val filename: String? = null,
 )
 
 @Serializable
@@ -156,6 +159,20 @@ data class DayReadLogSummary(
     val day: Int,
     val totalMinutes: Int,
     val bookMinutes: Map<Long, Int>,
+)
+
+data class PlanningData(
+    val year: Int,
+    val month: Int,
+    val week: Int,
+    val annual: String = "",
+    val monthly: String = "",
+    val weekly: String = "",
+)
+
+data class GalleryImageItem(
+    val file: File,
+    val post: PostRecord,
 )
 
 data class ReadingTimerState(
@@ -242,6 +259,17 @@ data class CommentRecord(
         if (type != BookLifeConst.TYPE_ROUTINE_NOTE) return null
         val raw = info?.takeIf { it.isNotBlank() } ?: return null
         return runCatching { bookLifeJson.decodeFromString<RoutineNoteInfoData>(raw) }.getOrNull()
+    }
+
+    /**
+     * 모든 노트 타입(BookNoteInfo / DiaryNoteInfo / RoutineNoteInfo / WritingNoteInfo)의
+     * 공통 첨부 이미지 파일명(`info.filename`)을 반환한다.
+     */
+    fun attachedFilename(): String? {
+        val raw = info?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            bookLifeJson.parseToJsonElement(raw).jsonObject["filename"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 }
 

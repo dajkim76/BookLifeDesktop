@@ -213,6 +213,13 @@ class BookLifeRepository(
         )
     }
 
+    fun updateBookTitleAndText(postId: Long, title: String, text: String) {
+        driver.exec(
+            "UPDATE post SET title = ?, text = ?, updated_time = ?, is_mark_down = 1 WHERE id = ?",
+            arrayOf(title, text, System.currentTimeMillis(), postId),
+        )
+    }
+
     // ==================== Writings ====================
 
     fun listWritings(
@@ -350,11 +357,11 @@ class BookLifeRepository(
         ::mapComment,
     )
 
-    fun createBookNote(post: PostRecord, text: String, page: Int = 0): CommentRecord {
+    fun createBookNote(post: PostRecord, text: String, page: Int = 0, filename: String? = null): CommentRecord {
         val now = System.currentTimeMillis()
         val syncId = SyncIdGenerator.newId(now)
-        val infoJson = if (page > 0) {
-            bookLifeJson.encodeToString(BookNoteInfoData.serializer(), BookNoteInfoData(page = page))
+        val infoJson = if (page > 0 || !filename.isNullOrBlank()) {
+            bookLifeJson.encodeToString(BookNoteInfoData.serializer(), BookNoteInfoData(page = page, filename = filename))
         } else {
             null
         }
@@ -370,10 +377,10 @@ class BookLifeRepository(
         return CommentRecord(id, syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_BOOK_NOTE, text, infoJson, 0L)
     }
 
-    fun updateBookNote(commentId: Long, text: String, page: Int) {
+    fun updateBookNote(commentId: Long, text: String, page: Int, filename: String? = null) {
         val now = System.currentTimeMillis()
-        val infoJson = if (page > 0) {
-            bookLifeJson.encodeToString(BookNoteInfoData.serializer(), BookNoteInfoData(page = page))
+        val infoJson = if (page > 0 || !filename.isNullOrBlank()) {
+            bookLifeJson.encodeToString(BookNoteInfoData.serializer(), BookNoteInfoData(page = page, filename = filename))
         } else {
             null
         }
@@ -488,19 +495,85 @@ class BookLifeRepository(
         )
     }
 
-    fun createDiaryNote(post: PostRecord, text: String): CommentRecord {
+    fun createDiaryNote(post: PostRecord, text: String, filename: String? = null): CommentRecord {
         val now = System.currentTimeMillis()
         val syncId = SyncIdGenerator.newId(now)
+        val infoJson = if (!filename.isNullOrBlank()) {
+            buildJsonObject { put("filename", filename) }.toString()
+        } else {
+            null
+        }
         val id = driver.insertAndReturnId(
             """
             INSERT INTO comment
             (sync_id, post_id, post_sync_id, created_time, updated_time, type, text, info, favorite_time)
-            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
             """.trimIndent(),
-            arrayOf(syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_DIARY_NOTE, text),
+            arrayOf(syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_DIARY_NOTE, text, infoJson),
         )
         driver.exec("UPDATE post SET updated_time = ? WHERE id = ?", arrayOf(now, post.id))
-        return CommentRecord(id, syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_DIARY_NOTE, text, null, 0L)
+        return CommentRecord(id, syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_DIARY_NOTE, text, infoJson, 0L)
+    }
+
+    fun createWritingNote(post: PostRecord, text: String, filename: String? = null): CommentRecord {
+        val now = System.currentTimeMillis()
+        val syncId = SyncIdGenerator.newId(now)
+        val infoJson = if (!filename.isNullOrBlank()) {
+            buildJsonObject { put("filename", filename) }.toString()
+        } else {
+            null
+        }
+        val id = driver.insertAndReturnId(
+            """
+            INSERT INTO comment
+            (sync_id, post_id, post_sync_id, created_time, updated_time, type, text, info, favorite_time)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+            """.trimIndent(),
+            arrayOf(syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_WRITING_NOTE, text, infoJson),
+        )
+        driver.exec("UPDATE post SET updated_time = ? WHERE id = ?", arrayOf(now, post.id))
+        return CommentRecord(id, syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_WRITING_NOTE, text, infoJson, 0L)
+    }
+
+    fun updateCommentText(commentId: Long, text: String) {
+        driver.exec(
+            "UPDATE comment SET text = ?, updated_time = ? WHERE id = ?",
+            arrayOf(text, System.currentTimeMillis(), commentId),
+        )
+    }
+
+    /**
+     * 일기/루틴/글쓰기 노트의 본문과 첨부 이미지 파일명(info.filename)을 함께 갱신한다.
+     * 기존 info JSON의 다른 필드(예: RoutineNoteInfo의 setting_id/name/tag/color)는 보존한다.
+     */
+    fun updateCommentTextAndAttachment(commentId: Long, text: String, filename: String?) {
+        val now = System.currentTimeMillis()
+        val existingInfo = driver.query(
+            "SELECT info FROM comment WHERE id = ?",
+            arrayOf(commentId),
+        ) { it.getStringOrNull(0) }.firstOrNull()
+
+        val updatedInfo: String? = runCatching {
+            val existingObj = existingInfo?.takeIf { it.isNotBlank() }
+                ?.let { bookLifeJson.parseToJsonElement(it).jsonObject }
+                ?: JsonObject(emptyMap())
+            val rebuilt = buildJsonObject {
+                for ((k, v) in existingObj) {
+                    if (k != "filename") put(k, v)
+                }
+                if (!filename.isNullOrBlank()) {
+                    put("filename", filename)
+                }
+            }
+            if (rebuilt.isEmpty()) null else rebuilt.toString()
+        }.getOrElse {
+            if (!filename.isNullOrBlank()) buildJsonObject { put("filename", filename) }.toString() else null
+        }
+
+        driver.exec(
+            "UPDATE comment SET text = ?, info = ?, updated_time = ? WHERE id = ?",
+            arrayOf(text, updatedInfo, now, commentId),
+        )
     }
 
     fun listRoutines(): List<SettingRecord> = listSettingsByType(BookLifeConst.TYPE_ROUTINE)
@@ -732,15 +805,22 @@ class BookLifeRepository(
     // ==================== Media ====================
 
     /**
-     * 외부 이미지 파일을 현재 글의 로컬 postDir에 복사하고 본문에 삽입할 `./파일명` 경로를 반환한다.
+     * 외부 이미지 파일을 현재 글의 로컬 postDir에 복사하고 파일명만 반환한다 (노트 info.filename 용).
      */
-    fun savePostImage(postType: Int, postId: Long, sourceFile: File): String {
+    fun copyImageToPostDir(postType: Int, postId: Long, sourceFile: File): String {
         val ext = sourceFile.extension.lowercase().ifBlank { "png" }
         val fileName = "${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.$ext"
         val dir = File(imagesRootDir, BookLifeConst.postDirOf(postType, postId))
         if (!dir.exists()) dir.mkdirs()
         sourceFile.copyTo(File(dir, fileName), overwrite = true)
-        return "./$fileName"
+        return fileName
+    }
+
+    /**
+     * 외부 이미지 파일을 현재 글의 로컬 postDir에 복사하고 본문에 삽입할 `./파일명` 경로를 반환한다.
+     */
+    fun savePostImage(postType: Int, postId: Long, sourceFile: File): String {
+        return "./${copyImageToPostDir(postType, postId, sourceFile)}"
     }
 
     fun listPostImages(postType: Int, postId: Long): List<File> {
@@ -750,6 +830,248 @@ class BookLifeRepository(
             ?.filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".gsync.tmp") }
             ?.sortedByDescending { it.lastModified() }
             .orEmpty()
+    }
+
+    fun listAllPostImages(filterType: Int? = null): List<GalleryImageItem> {
+        val posts = if (filterType != null) {
+            driver.query("SELECT $POST_COLUMNS FROM post WHERE type = ? ORDER BY updated_time DESC", arrayOf(filterType), ::mapPost)
+        } else {
+            driver.query("SELECT $POST_COLUMNS FROM post ORDER BY updated_time DESC", emptyArray(), ::mapPost)
+        }
+        val imageExts = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "avif")
+        val result = ArrayList<GalleryImageItem>()
+        for (post in posts) {
+            val files = listPostImages(post.type, post.id)
+            for (file in files) {
+                val ext = file.extension.lowercase()
+                if (file.name == "book_cover" || ext in imageExts) {
+                    result.add(GalleryImageItem(file = file, post = post))
+                }
+            }
+        }
+        return result.sortedByDescending { it.file.lastModified() }
+    }
+
+    // ==================== Categories ====================
+
+    fun listCategories(): List<SettingRecord> = listSettingsByType(BookLifeConst.TYPE_CATEGORY)
+
+    fun createCategory(name: String): SettingRecord {
+        val now = System.currentTimeMillis()
+        val syncId = SyncIdGenerator.newId(now)
+        val token = BookLifeConst.CATEGORY_PREFIX + SyncIdGenerator.newId(now)
+        val id = driver.insertAndReturnId(
+            """
+            INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
+            VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, 0)
+            """.trimIndent(),
+            arrayOf(syncId, now, now, BookLifeConst.TYPE_CATEGORY, name.trim(), token),
+        )
+        return SettingRecord(id, syncId, now, now, BookLifeConst.TYPE_CATEGORY, name.trim(), null, token, null, 0L)
+    }
+
+    fun listBooksByCategory(categoryToken: String): List<PostRecord> = driver.query(
+        """
+        SELECT $POST_COLUMNS FROM post
+        WHERE type = ? AND info IS NOT NULL AND json_valid(info) AND json_extract(info, '$.category') = ?
+        ORDER BY updated_time DESC, id DESC
+        """.trimIndent(),
+        arrayOf(BookLifeConst.TYPE_BOOK, categoryToken),
+        ::mapPost,
+    )
+
+    // ==================== Planning (TYPE_PLAN) & Mission ====================
+
+    fun getMissionStatement(): String {
+        val synced = driver.query(
+            "SELECT name FROM main_settings WHERE sync_id = ?",
+            arrayOf(MISSION_SYNC_ID),
+        ) { it.getString(0) }.firstOrNull()
+        if (!synced.isNullOrBlank()) return synced
+        return driver.query(
+            "SELECT value FROM main_settings WHERE `key` = 'mission'",
+        ) { it.getString(0) }.firstOrNull().orEmpty()
+    }
+
+    fun saveMissionStatement(text: String) {
+        val now = System.currentTimeMillis()
+        driver.inTransaction {
+            val existingId = driver.query(
+                "SELECT id FROM main_settings WHERE sync_id = ?",
+                arrayOf(MISSION_SYNC_ID),
+            ) { it.getLong(0) }.firstOrNull()
+            if (existingId != null) {
+                driver.exec(
+                    "UPDATE main_settings SET name = ?, updated_time = 0 WHERE id = ?",
+                    arrayOf(text, existingId),
+                )
+            } else {
+                driver.exec(
+                    """
+                    INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
+                    VALUES (?, ?, 0, ?, ?, NULL, '', NULL, 0)
+                    """.trimIndent(),
+                    arrayOf(MISSION_SYNC_ID, now, BookLifeConst.TYPE_PLAN, text),
+                )
+            }
+        }
+    }
+
+    fun getPlanning(year: Int, month: Int, week: Int): PlanningData {
+        val row = driver.query(
+            """
+            SELECT name,
+                   COALESCE(json_extract(value, '$.' || ?), ''),
+                   COALESCE(json_extract(info, '$.' || ?), '')
+            FROM main_settings
+            WHERE type = ? AND updated_time = ?
+            """.trimIndent(),
+            arrayOf(month.toString(), week.toString(), BookLifeConst.TYPE_PLAN, year.toLong()),
+        ) { Triple(it.getString(0), it.getString(1), it.getString(2)) }.firstOrNull()
+        return if (row != null) {
+            PlanningData(year, month, week, annual = row.first, monthly = row.second, weekly = row.third)
+        } else {
+            PlanningData(year, month, week)
+        }
+    }
+
+    fun saveAnnualPlanning(year: Int, annual: String) {
+        driver.inTransaction {
+            val existingId = ensureYearPlanRow(year)
+            driver.exec("UPDATE main_settings SET name = ? WHERE id = ?", arrayOf(annual, existingId))
+        }
+    }
+
+    fun saveMonthlyPlanning(year: Int, month: Int, monthly: String) {
+        driver.inTransaction {
+            val existingId = ensureYearPlanRow(year)
+            driver.exec(
+                """
+                UPDATE main_settings
+                SET value = json_set(CASE WHEN json_valid(value) THEN value ELSE '{}' END, '$.' || ?, ?)
+                WHERE id = ?
+                """.trimIndent(),
+                arrayOf(month.toString(), monthly, existingId),
+            )
+        }
+    }
+
+    fun saveWeeklyPlanning(year: Int, week: Int, weekly: String) {
+        driver.inTransaction {
+            val existingId = ensureYearPlanRow(year)
+            driver.exec(
+                """
+                UPDATE main_settings
+                SET info = json_set(CASE WHEN info IS NOT NULL AND json_valid(info) THEN info ELSE '{}' END, '$.' || ?, ?)
+                WHERE id = ?
+                """.trimIndent(),
+                arrayOf(week.toString(), weekly, existingId),
+            )
+        }
+    }
+
+    private fun ensureYearPlanRow(year: Int): Long {
+        val existingId = driver.query(
+            "SELECT id FROM main_settings WHERE type = ? AND updated_time = ?",
+            arrayOf(BookLifeConst.TYPE_PLAN, year.toLong()),
+        ) { it.getLong(0) }.firstOrNull()
+        if (existingId != null) return existingId
+
+        val monthlyInit = buildJsonObject { for (m in 1..12) put(m.toString(), "") }.toString()
+        val weeklyInit = buildJsonObject { for (w in 1..53) put(w.toString(), "") }.toString()
+        return driver.insertAndReturnId(
+            """
+            INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
+            VALUES (?, ?, ?, ?, '', NULL, ?, ?, 0)
+            """.trimIndent(),
+            arrayOf(
+                BookLifeConst.planSyncId(year.toLong()),
+                System.currentTimeMillis(),
+                year.toLong(),
+                BookLifeConst.TYPE_PLAN,
+                monthlyInit,
+                weeklyInit,
+            ),
+        )
+    }
+
+    fun savePlanning(year: Int, month: Int, week: Int, annual: String, monthly: String, weekly: String) {
+        driver.inTransaction {
+            saveAnnualPlanning(year, annual)
+            saveMonthlyPlanning(year, month, monthly)
+            saveWeeklyPlanning(year, week, weekly)
+        }
+    }
+
+    // ==================== Report Statistics ====================
+
+    fun getReadingStreakDays(today: LocalDate = LocalDate.now()): Int {
+        val cache = HashMap<Int, Map<Int, DayReadLogSummary>>()
+        fun minsOn(date: LocalDate): Int {
+            val key = date.year * 100 + date.monthValue
+            val monthMap = cache.getOrPut(key) { getMonthlyReadLog(date.year, date.monthValue) }
+            return monthMap[date.dayOfMonth]?.totalMinutes ?: 0
+        }
+        var streak = 0
+        var cursor = if (minsOn(today) > 0) today else today.minusDays(1)
+        while (minsOn(cursor) > 0) {
+            streak++
+            cursor = cursor.minusDays(1)
+            if (streak > 3650) break
+        }
+        return streak
+    }
+
+    fun getRecent14DaysReadMinutes(today: LocalDate = LocalDate.now()): List<Pair<LocalDate, Int>> {
+        val cache = HashMap<Int, Map<Int, DayReadLogSummary>>()
+        return (13 downTo 0).map { offset ->
+            val d = today.minusDays(offset.toLong())
+            val key = d.year * 100 + d.monthValue
+            val monthMap = cache.getOrPut(key) { getMonthlyReadLog(d.year, d.monthValue) }
+            d to (monthMap[d.dayOfMonth]?.totalMinutes ?: 0)
+        }
+    }
+
+    fun getYearlyMonthlyReadMinutes(year: Int): IntArray {
+        val result = IntArray(12)
+        for (m in 1..12) {
+            result[m - 1] = getMonthlyReadLog(year, m).values.sumOf { it.totalMinutes }
+        }
+        return result
+    }
+
+    fun getYearlyMonthlyDoneBooksCount(year: Int): IntArray {
+        val zone = ZoneId.systemDefault()
+        val fromMs = LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val toMs = LocalDate.of(year + 1, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        val doneBooks = listDoneBooksInRange(fromMs, toMs)
+        val result = IntArray(12)
+        for (book in doneBooks) {
+            val month = Instant.ofEpochMilli(book.calendarTime).atZone(zone).toLocalDate().monthValue
+            if (month in 1..12) result[month - 1]++
+        }
+        return result
+    }
+
+    fun getCategoryBookCounts(): List<Pair<String, Int>> {
+        val categories = listCategories().associate { it.value to it.name }
+        val rawTokens = driver.query(
+            """
+            SELECT COALESCE(json_extract(info, '$.category'), '')
+            FROM post
+            WHERE type = ? AND info IS NOT NULL AND json_valid(info)
+            """.trimIndent(),
+            arrayOf(BookLifeConst.TYPE_BOOK),
+        ) { it.getString(0) }
+        val counts = LinkedHashMap<String, Int>()
+        for (token in rawTokens) {
+            val label = when {
+                token.isBlank() -> "미분류"
+                else -> categories[token] ?: token
+            }
+            counts[label] = (counts[label] ?: 0) + 1
+        }
+        return counts.entries.sortedByDescending { it.value }.map { it.key to it.value }
     }
 
     // ==================== Internal Helpers ====================
@@ -821,5 +1143,6 @@ class BookLifeRepository(
     companion object {
         private const val POST_COLUMNS =
             "id, sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down"
+        private const val MISSION_SYNC_ID = "plan_mission"
     }
 }

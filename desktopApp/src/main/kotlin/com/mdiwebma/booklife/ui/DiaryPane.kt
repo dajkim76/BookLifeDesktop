@@ -1,5 +1,6 @@
 package com.mdiwebma.booklife.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,12 +44,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.denser.hyphen.ui.HyphenViewer
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.image.HyphenImageTarget
+import com.denser.hyphen.ui.link.HyphenLinkConfig
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.CommentRecord
 import com.mdiwebma.booklife.data.DiaryCheckItemData
@@ -206,12 +215,16 @@ fun DiaryDetailPane(
 ) {
     var titleDraft by remember(diary.id) { mutableStateOf(diary.title) }
     val hyphenState = remember(diary.id) {
-        createBookLineHyphenState().apply { setMarkdown(diary.text) }
+        createBookLineHyphenState().apply { setMarkdown(normalizeLegacyMarkdownImagePaths(diary.text)) }
     }
     var isRawMode by remember(diary.id) { mutableStateOf(false) }
-    val rawTextFieldState = rememberTextFieldState(initialText = diary.text)
+    val rawTextFieldState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(diary.text))
     var dirtyCounter by remember(diary.id) { mutableStateOf(0) }
-    var memoDraft by remember(diary.id) { mutableStateOf("") }
+    var activeDiaryTab by remember(diary.id) { mutableStateOf(0) } // 0 = 일기 본문, 1 = 노트 · 루틴
+    var lightboxImageFile by remember(diary.id) { mutableStateOf<File?>(null) }
+    var editingNote by remember(diary.id) { mutableStateOf<CommentRecord?>(null) }
+    var showDeleteDiaryConfirm by remember(diary.id) { mutableStateOf(false) }
+    var pendingDeleteNote by remember(diary.id) { mutableStateOf<CommentRecord?>(null) }
 
     val postImagesDir = remember(diary.id, diary.type) {
         File(state.repository.imagesRootDir, diary.postDir).also { if (!it.exists()) it.mkdirs() }
@@ -220,6 +233,19 @@ fun DiaryDetailPane(
         HyphenImageConfig(
             baseDir = postImagesDir,
             targetProvider = { HyphenImageTarget(directory = postImagesDir, urlPrefix = "./") },
+            onImageClick = { url ->
+                val resolved = BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, diary.type, diary.id, url)
+                if (resolved.exists()) lightboxImageFile = resolved
+            },
+        )
+    }
+    val linkConfig = remember(diary.id) {
+        HyphenLinkConfig(
+            onFollowLink = { url ->
+                if (url.startsWith("book:")) {
+                    state.openBookInSplitViewBySyncId(url.removePrefix("book:").trim())
+                }
+            },
         )
     }
 
@@ -270,11 +296,7 @@ fun DiaryDetailPane(
                     }) {
                         Text(if (diary.favorite) "★" else "☆")
                     }
-                    TextButton(onClick = {
-                        state.repository.deletePost(diary.id)
-                        state.reloadDiaries()
-                        state.reloadCalendarMonth()
-                    }) {
+                    TextButton(onClick = { showDeleteDiaryConfirm = true }) {
                         Text("삭제", color = MaterialTheme.colorScheme.error)
                     }
                 }
@@ -300,108 +322,312 @@ fun DiaryDetailPane(
         }
         HorizontalDivider()
 
-        val editorScrollState = rememberScrollState()
-        BookLineMarkdownEditor(
-            state = hyphenState,
+        // Sub-tab switcher: 일기 본문 vs 노트 · 루틴
+        Row(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            showToolbar = true,
-            isRawMode = isRawMode,
-            rawTextFieldState = rawTextFieldState,
-            onToggleRawMode = {
-                isRawMode = toggleHyphenRawMode(
-                    state = hyphenState,
-                    currentIsRawMode = isRawMode,
-                    rawTextFieldState = rawTextFieldState,
-                    onMarkdownChange = { dirtyCounter++ },
-                )
-            },
-            imageConfig = imageConfig,
-            editorScrollState = editorScrollState,
-            onMarkdownChange = { dirtyCounter++ },
-        )
-
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = activeDiaryTab == 0,
+                onClick = { activeDiaryTab = 0 },
+                label = { Text("📓 일기 본문", style = MaterialTheme.typography.labelSmall) },
+            )
+            FilterChip(
+                selected = activeDiaryTab == 1,
+                onClick = { activeDiaryTab = 1 },
+                label = { Text("💬 노트 · 루틴 (${comments.size})", style = MaterialTheme.typography.labelSmall) },
+            )
+        }
         HorizontalDivider()
 
-        // Diary Notes & Routine Logs timeline (하단 패널)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(210.dp)
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                "타임라인 메모 · 루틴 기록 (${comments.size})",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (activeDiaryTab == 0) {
+            val editorScrollState = rememberScrollState()
+            BookLineMarkdownEditor(
+                state = hyphenState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                showToolbar = true,
+                isRawMode = isRawMode,
+                rawTextFieldState = rawTextFieldState,
+                onToggleRawMode = {
+                    isRawMode = toggleHyphenRawMode(
+                        state = hyphenState,
+                        currentIsRawMode = isRawMode,
+                        rawTextFieldState = rawTextFieldState,
+                        onMarkdownChange = { dirtyCounter++ },
+                    )
+                },
+                imageConfig = imageConfig,
+                linkConfig = linkConfig,
+                editorScrollState = editorScrollState,
+                onMarkdownChange = { dirtyCounter++ },
             )
+        } else {
+            // Inline Markdown Diary Note Composer
+            var composerResetKey by remember(diary.id) { mutableStateOf(0) }
+            val noteEditorState = remember(diary.id, composerResetKey) { createBookLineHyphenState() }
+            var noteComposerDirty by remember(diary.id, composerResetKey) { mutableStateOf(0) }
+            var pendingImageFile by remember(diary.id, composerResetKey) { mutableStateOf<File?>(null) }
+            val composerScroll = rememberScrollState()
 
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = memoDraft,
-                    onValueChange = { memoDraft = it },
-                    placeholder = { Text("짧은 타임라인 메모 추가...") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    textStyle = MaterialTheme.typography.bodySmall,
-                )
-                Button(
-                    enabled = memoDraft.isNotBlank(),
-                    onClick = {
-                        state.repository.createDiaryNote(diary, memoDraft.trim())
-                        memoDraft = ""
-                        state.selectDiary(diary)
-                    },
-                ) { Text("추가") }
-            }
-
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(comments, key = { it.id }) { comment ->
-                    val isRoutine = comment.type == BookLifeConst.TYPE_ROUTINE_NOTE
-                    val routineInfo = if (isRoutine) comment.parsedRoutineNoteInfo() else null
+            Surface(tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        tonalElevation = 1.dp,
-                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().height(150.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = if (isRoutine) "✅" else "💬",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Column(Modifier.weight(1f)) {
-                                val header = buildList {
-                                    add(timeFmt.format(Date(comment.createdTime)))
-                                    if (routineInfo != null && routineInfo.tag.isNotBlank()) add("#${routineInfo.tag}")
-                                }.joinToString(" · ")
-                                Text(header, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(comment.text, style = MaterialTheme.typography.bodySmall)
-                            }
-                            Text(
-                                text = "삭제",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.clickable {
-                                    state.repository.deleteComment(comment.id)
+                        BookLineMarkdownEditor(
+                            state = noteEditorState,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                            showToolbar = true,
+                            imageConfig = imageConfig,
+                            linkConfig = linkConfig,
+                            hintText = "일기 노트를 마크다운으로 작성하세요 (이미지·서식 지원)...",
+                            editorScrollState = composerScroll,
+                            onMarkdownChange = { noteComposerDirty++ },
+                        )
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        NoteAttachmentControls(
+                            attachedFile = pendingImageFile,
+                            onAttachPicked = { pendingImageFile = it },
+                            onClearAttachment = { pendingImageFile = null },
+                        )
+                        Spacer(Modifier.weight(1f))
+                        val currentMd = remember(noteComposerDirty, composerResetKey) { noteEditorState.toMarkdownClean() }
+                        Button(
+                            enabled = currentMd.isNotBlank() || pendingImageFile != null,
+                            onClick = {
+                                val mdToSave = noteEditorState.toMarkdownClean().trim()
+                                val savedFilename = pendingImageFile?.let {
+                                    state.repository.copyImageToPostDir(diary.type, diary.id, it)
+                                }
+                                if (mdToSave.isNotBlank() || savedFilename != null) {
+                                    state.repository.createDiaryNote(diary, mdToSave, savedFilename)
                                     state.selectDiary(diary)
-                                },
-                            )
+                                    composerResetKey++
+                                }
+                            },
+                        ) { Text("노트 저장") }
+                    }
+                }
+            }
+            HorizontalDivider()
+
+            // Diary Notes & Routine Logs timeline (Markdown + Images + Edit)
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (comments.isEmpty()) {
+                    item {
+                        Text(
+                            "아직 작성된 일기 노트나 루틴 기록이 없습니다.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    }
+                } else {
+                    items(comments, key = { it.id }) { comment ->
+                        val isRoutine = comment.type == BookLifeConst.TYPE_ROUTINE_NOTE
+                        val routineInfo = if (isRoutine) comment.parsedRoutineNoteInfo() else null
+                        val attachedFile = remember(comment.id, comment.info, postImagesDir) {
+                            comment.attachedFilename()?.let { fn ->
+                                BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, diary.type, diary.id, fn)
+                                    .takeIf { it.exists() && it.isFile }
+                            }
+                        }
+                        val renderedMd = remember(comment.id, comment.text) {
+                            normalizeLegacyMarkdownImagePaths(comment.text)
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            tonalElevation = 1.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val header = buildList {
+                                        add(if (isRoutine) "✅ 루틴" else "💬 노트")
+                                        add(timeFmt.format(Date(comment.createdTime)))
+                                        if (routineInfo != null && routineInfo.tag.isNotBlank()) add("#${routineInfo.tag}")
+                                    }.joinToString(" · ")
+                                    Text(
+                                        header,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "편집",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clickable { editingNote = comment }
+                                            .padding(horizontal = 6.dp),
+                                    )
+                                    Text(
+                                        text = "삭제",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.clickable {
+                                            pendingDeleteNote = comment
+                                        },
+                                    )
+                                }
+
+                                if (attachedFile != null) {
+                                    AsyncImage(
+                                        model = attachedFile,
+                                        contentDescription = attachedFile.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 260.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { lightboxImageFile = attachedFile },
+                                    )
+                                }
+
+                                if (renderedMd.isNotBlank()) {
+                                    HyphenViewer(
+                                        markdown = renderedMd,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
+                                        imageConfig = imageConfig,
+                                        linkConfig = linkConfig,
+                                        onLinkClick = { url ->
+                                            if (url.startsWith("book:")) {
+                                                state.openBookInSplitViewBySyncId(url.removePrefix("book:").trim())
+                                            }
+                                        },
+                                        onImageClick = { url ->
+                                            val resolved = BookLifeConst.resolvePostImageFile(
+                                                state.repository.imagesRootDir,
+                                                diary.type,
+                                                diary.id,
+                                                url,
+                                            )
+                                            if (resolved.exists()) lightboxImageFile = resolved
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+
+        lightboxImageFile?.let { imgFile ->
+            AlertDialog(
+                onDismissRequest = { lightboxImageFile = null },
+                title = { Text(imgFile.name) },
+                text = {
+                    AsyncImage(
+                        model = imgFile,
+                        contentDescription = imgFile.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                },
+                confirmButton = { TextButton(onClick = { lightboxImageFile = null }) { Text("닫기") } },
+            )
+        }
+
+        editingNote?.let { targetNote ->
+            val editState = remember(targetNote.id) {
+                createBookLineHyphenState().apply { setMarkdown(normalizeLegacyMarkdownImagePaths(targetNote.text)) }
+            }
+            var editFilename by remember(targetNote.id) { mutableStateOf(targetNote.attachedFilename()) }
+            var editNewImageFile by remember(targetNote.id) { mutableStateOf<File?>(null) }
+            val currentAttachedFile = editNewImageFile ?: editFilename?.let { fn ->
+                BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, diary.type, diary.id, fn).takeIf { it.exists() }
+            }
+            val editScroll = rememberScrollState()
+            AlertDialog(
+                onDismissRequest = { editingNote = null },
+                title = { Text("일기 노트 편집") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NoteAttachmentControls(
+                            attachedFile = currentAttachedFile,
+                            onAttachPicked = { editNewImageFile = it },
+                            onClearAttachment = {
+                                editNewImageFile = null
+                                editFilename = null
+                            },
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth().height(260.dp),
+                        ) {
+                            BookLineMarkdownEditor(
+                                state = editState,
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                                showToolbar = true,
+                                imageConfig = imageConfig,
+                                linkConfig = linkConfig,
+                                editorScrollState = editScroll,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val finalFilename = editNewImageFile?.let {
+                                state.repository.copyImageToPostDir(diary.type, diary.id, it)
+                            } ?: editFilename
+                            state.repository.updateCommentTextAndAttachment(
+                                commentId = targetNote.id,
+                                text = editState.toMarkdownClean().trim(),
+                                filename = finalFilename,
+                            )
+                            state.selectDiary(diary)
+                            editingNote = null
+                        },
+                    ) { Text("저장") }
+                },
+                dismissButton = { TextButton(onClick = { editingNote = null }) { Text("취소") } },
+            )
+        }
+
+        if (showDeleteDiaryConfirm) {
+            DeleteConfirmDialog(
+                title = "일기 삭제",
+                message = "${diaryLocalDate(diary).format(DIARY_FULL_FMT)} 일기와 연결된 노트를 삭제하시겠습니까?",
+                onConfirm = {
+                    showDeleteDiaryConfirm = false
+                    state.repository.deletePost(diary.id)
+                    state.reloadDiaries()
+                    state.reloadCalendarMonth()
+                },
+                onDismiss = { showDeleteDiaryConfirm = false },
+            )
+        }
+
+        pendingDeleteNote?.let { target ->
+            DeleteConfirmDialog(
+                title = "일기 노트 삭제",
+                message = "선택한 노트/루틴 기록을 삭제하시겠습니까?",
+                onConfirm = {
+                    pendingDeleteNote = null
+                    state.repository.deleteComment(target.id)
+                    state.selectDiary(diary)
+                },
+                onDismiss = { pendingDeleteNote = null },
+            )
         }
     }
 }

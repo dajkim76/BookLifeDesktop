@@ -18,16 +18,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mdiwebma.booklife.data.BookLifeExportUtils
 import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.booklife.sync.DesktopSyncManager
 import kotlinx.coroutines.launch
 import java.awt.Desktop
+import java.awt.FileDialog
+import java.awt.Frame
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -122,17 +127,43 @@ fun BookLifeSettingsDialog(
 
                 HorizontalDivider()
 
-                // Data Folder
-                Text("로컬 데이터 경로", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                // Data Folder & ZIP Backup
+                var backupMessage by remember { mutableStateOf("") }
+                Text("로컬 데이터 · ZIP 백업", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(dataDir.absolutePath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(dataDir)
-                        }
-                    },
-                ) {
-                    Text("데이터 폴더 열기 (Finder)")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(dataDir)
+                            }
+                        },
+                    ) {
+                        Text("폴더 열기")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val fd = FileDialog(null as Frame?, "BookLife ZIP 백업 저장", FileDialog.SAVE)
+                            fd.file = "booklife_backup.zip"
+                            fd.isVisible = true
+                            val dir = fd.directory
+                            val fileName = fd.file
+                            if (dir != null && fileName != null) {
+                                val out = File(dir, if (fileName.endsWith(".zip", true)) fileName else "$fileName.zip")
+                                runCatching {
+                                    BookLifeExportUtils.exportBackupZip(state.repository.db, dataDir, out)
+                                    backupMessage = "백업 완료: ${out.name}"
+                                }.onFailure { err ->
+                                    backupMessage = "백업 실패: ${err.message}"
+                                }
+                            }
+                        },
+                    ) {
+                        Text("ZIP 백업 내보내기")
+                    }
+                }
+                if (backupMessage.isNotBlank()) {
+                    Text(backupMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
         },

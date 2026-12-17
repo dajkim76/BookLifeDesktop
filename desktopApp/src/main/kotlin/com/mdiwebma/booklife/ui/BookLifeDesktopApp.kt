@@ -274,9 +274,10 @@ fun BookLifeDesktopApp(
                                         )
                                     }
                                 }
-                                else -> {
-                                    PhasePlaceholderPane(section = state.activeSection)
-                                }
+                                NavSection.REPORT -> ReportDashboardPane(state = state)
+                                NavSection.PLANNING -> PlanningBoardPane(state = state)
+                                NavSection.IMAGES -> ImageGalleryPane(state = state)
+                                NavSection.CATEGORY -> CategoryManagerPane(state = state)
                             }
                         }
 

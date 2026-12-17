@@ -29,6 +29,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_close_esc
+import writer.shared.generated.resources.bl_cmd_badge
+import writer.shared.generated.resources.bl_cmd_external_editor
+import writer.shared.generated.resources.bl_cmd_focus
+import writer.shared.generated.resources.bl_cmd_new_book
+import writer.shared.generated.resources.bl_cmd_new_writing
+import writer.shared.generated.resources.bl_cmd_settings
+import writer.shared.generated.resources.bl_cmd_split
+import writer.shared.generated.resources.bl_cmd_sync_now
+import writer.shared.generated.resources.bl_cmd_today_diary
+import writer.shared.generated.resources.bl_empty_content
+import writer.shared.generated.resources.bl_layer_books
+import writer.shared.generated.resources.bl_layer_diary
+import writer.shared.generated.resources.bl_nav_book_notes
+import writer.shared.generated.resources.bl_nav_diary
+import writer.shared.generated.resources.bl_nav_writing
+import writer.shared.generated.resources.bl_no_search_results
+import writer.shared.generated.resources.bl_palette_hint
+import writer.shared.generated.resources.bl_untitled
 
 private data class PaletteEntry(
     val id: String,
@@ -52,20 +73,37 @@ fun CommandPaletteDialog(
         runCatching { focusRequester.requestFocus() }
     }
 
-    val entries = remember(query, state.books, state.writings, state.diaries, state.allBookNotes) {
+    val cmdBadge = stringResource(Res.string.bl_cmd_badge)
+    val cmdNewWriting = stringResource(Res.string.bl_cmd_new_writing)
+    val cmdNewBook = stringResource(Res.string.bl_cmd_new_book)
+    val cmdTodayDiary = stringResource(Res.string.bl_cmd_today_diary)
+    val diarySubtitle = stringResource(Res.string.bl_nav_diary)
+    val cmdSyncNow = stringResource(Res.string.bl_cmd_sync_now)
+    val cmdExtEditor = stringResource(Res.string.bl_cmd_external_editor)
+    val cmdFocus = stringResource(Res.string.bl_cmd_focus)
+    val cmdSplit = stringResource(Res.string.bl_cmd_split)
+    val cmdSettings = stringResource(Res.string.bl_cmd_settings)
+    val bookBadge = stringResource(Res.string.bl_layer_books)
+    val writingBadge = "✍️ ${stringResource(Res.string.bl_nav_writing)}"
+    val diaryBadge = stringResource(Res.string.bl_layer_diary)
+    val noteBadge = "📝 ${stringResource(Res.string.bl_nav_book_notes)}"
+    val untitledLabel = stringResource(Res.string.bl_untitled)
+    val emptyLabel = stringResource(Res.string.bl_empty_content)
+
+    val entries = remember(query, state.books, state.writings, state.diaries, state.allBookNotes, cmdBadge) {
         val q = query.trim()
         val list = mutableListOf<PaletteEntry>()
 
         // Quick commands
         val commands = listOf(
-            PaletteEntry("cmd_new_writing", "⚡ 명령", "새 글 쓰기", "Cmd+N") { state.createNewWriting() },
-            PaletteEntry("cmd_new_book", "⚡ 명령", "새 책 추가", "Cmd+Shift+B") { state.showAddBookDialog = true },
-            PaletteEntry("cmd_new_diary", "⚡ 명령", "오늘 일기 쓰기", "일기") { state.createNewDiary(LocalDate.now()) },
-            PaletteEntry("cmd_sync", "⚡ 명령", "Google Drive 지금 동기화", "Cmd+R") { onSyncNow() },
-            PaletteEntry("cmd_ext", "⚡ 명령", "외부 마크다운 편집기 열기", "Cmd+Shift+E") { onOpenExternalEditor() },
-            PaletteEntry("cmd_focus", "⚡ 명령", "집중 모드 토글", "Cmd+\\") { state.toggleFocusMode() },
-            PaletteEntry("cmd_split", "⚡ 명령", "분할 보기 토글", "Cmd+Shift+\\") { state.toggleSplitView() },
-            PaletteEntry("cmd_settings", "⚡ 명령", "환경설정 열기", "Cmd+,") { state.showSettingsDialog = true },
+            PaletteEntry("cmd_new_writing", cmdBadge, cmdNewWriting, "Cmd+N") { state.createNewWriting() },
+            PaletteEntry("cmd_new_book", cmdBadge, cmdNewBook, "Cmd+Shift+B") { state.showAddBookDialog = true },
+            PaletteEntry("cmd_new_diary", cmdBadge, cmdTodayDiary, diarySubtitle) { state.createNewDiary(LocalDate.now()) },
+            PaletteEntry("cmd_sync", cmdBadge, cmdSyncNow, "Cmd+R") { onSyncNow() },
+            PaletteEntry("cmd_ext", cmdBadge, cmdExtEditor, "Cmd+Shift+E") { onOpenExternalEditor() },
+            PaletteEntry("cmd_focus", cmdBadge, cmdFocus, "Cmd+\\") { state.toggleFocusMode() },
+            PaletteEntry("cmd_split", cmdBadge, cmdSplit, "Cmd+Shift+\\") { state.toggleSplitView() },
+            PaletteEntry("cmd_settings", cmdBadge, cmdSettings, "Cmd+,") { state.showSettingsDialog = true },
         )
         list += if (q.isEmpty()) commands else commands.filter { it.title.contains(q, ignoreCase = true) }
 
@@ -74,8 +112,8 @@ fun CommandPaletteDialog(
         matchedBooks.forEach { book ->
             list += PaletteEntry(
                 id = "book_${book.id}",
-                badge = "📚 책",
-                title = book.title.ifBlank { "(제목 없음)" },
+                badge = bookBadge,
+                title = book.title.ifBlank { untitledLabel },
                 subtitle = book.parsedBookInfo()?.bookItem?.author.orEmpty(),
             ) {
                 state.activeSection = NavSection.BOOKSHELF
@@ -88,8 +126,8 @@ fun CommandPaletteDialog(
         matchedWritings.forEach { w ->
             list += PaletteEntry(
                 id = "writing_${w.id}",
-                badge = "✍️ 글",
-                title = w.title.ifBlank { "제목 없음" },
+                badge = writingBadge,
+                title = w.title.ifBlank { untitledLabel },
                 subtitle = w.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(60).orEmpty(),
             ) {
                 state.activeSection = NavSection.WRITING
@@ -102,8 +140,8 @@ fun CommandPaletteDialog(
         matchedDiaries.forEach { d ->
             list += PaletteEntry(
                 id = "diary_${d.id}",
-                badge = "📓 일기",
-                title = d.title.ifBlank { d.text.take(40).ifBlank { "(일기)" } },
+                badge = diaryBadge,
+                title = d.title.ifBlank { d.text.take(40).ifBlank { emptyLabel } },
                 subtitle = d.text.take(60),
             ) {
                 state.activeSection = NavSection.DIARY
@@ -116,7 +154,7 @@ fun CommandPaletteDialog(
             state.repository.listAllBookNotes(searchQuery = q, limit = 6).forEach { note ->
                 list += PaletteEntry(
                     id = "note_${note.comment.id}",
-                    badge = "📝 노트",
+                    badge = noteBadge,
                     title = note.comment.text.take(60),
                     subtitle = note.book.title,
                 ) {
@@ -136,7 +174,7 @@ fun CommandPaletteDialog(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("책 · 글 · 일기 · 노트 검색 또는 명령 실행 (Cmd+K)") },
+                placeholder = { Text(stringResource(Res.string.bl_palette_hint)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             )
@@ -149,7 +187,7 @@ fun CommandPaletteDialog(
                 if (entries.isEmpty()) {
                     item {
                         Text(
-                            "검색 결과가 없습니다.",
+                            stringResource(Res.string.bl_no_search_results),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(12.dp),
@@ -198,7 +236,7 @@ fun CommandPaletteDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("닫기 (Esc)") }
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_close_esc)) }
         },
     )
 }

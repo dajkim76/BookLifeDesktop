@@ -3,6 +3,7 @@ package com.mdiwebma.writer
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -26,17 +27,55 @@ import com.mdiwebma.booklife.data.BookLifeRepository
 import com.mdiwebma.booklife.sync.DesktopSyncManager
 import com.mdiwebma.booklife.ui.BookLifeAppState
 import com.mdiwebma.booklife.ui.BookLifeDesktopApp
+import com.mdiwebma.booklife.ui.LanguagePreference
 import com.mdiwebma.booklife.ui.NavSection
 import com.mdiwebma.writer.settings.WindowBounds
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_app_title
+import writer.shared.generated.resources.bl_menu_add_book
+import writer.shared.generated.resources.bl_menu_command_palette
+import writer.shared.generated.resources.bl_menu_focus_mode
+import writer.shared.generated.resources.bl_menu_new_writing
+import writer.shared.generated.resources.bl_menu_open_external_editor
+import writer.shared.generated.resources.bl_menu_preferences
+import writer.shared.generated.resources.bl_menu_split_view
+import writer.shared.generated.resources.bl_menu_sync_now
+import writer.shared.generated.resources.bl_menu_toggle_inspector
+import writer.shared.generated.resources.bl_menu_view
+import writer.shared.generated.resources.bl_nav_book_notes
+import writer.shared.generated.resources.bl_nav_bookshelf
+import writer.shared.generated.resources.bl_nav_calendar
+import writer.shared.generated.resources.bl_nav_diary
+import writer.shared.generated.resources.bl_nav_images
+import writer.shared.generated.resources.bl_nav_planning
+import writer.shared.generated.resources.bl_nav_report
+import writer.shared.generated.resources.bl_nav_writing
+import writer.shared.generated.resources.menu_file
+import writer.shared.generated.resources.menu_settings
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
 import java.awt.Taskbar
+import java.util.Locale
 import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
+
+private val SYSTEM_DEFAULT_LOCALE: Locale = Locale.getDefault()
+
+private fun applyLanguageLocale(preference: LanguagePreference) {
+    val target = when (preference) {
+        LanguagePreference.SYSTEM -> SYSTEM_DEFAULT_LOCALE
+        LanguagePreference.EN -> Locale.ENGLISH
+        LanguagePreference.KO -> Locale.KOREAN
+    }
+    if (Locale.getDefault() != target) {
+        Locale.setDefault(target)
+    }
+}
 
 fun main(args: Array<String>) = application {
     val isMac = remember {
@@ -53,12 +92,30 @@ fun main(args: Array<String>) = application {
             NavSection.entries.firstOrNull { it.name == savedSectionName }?.let {
                 activeSection = it
             }
+            val savedLangName = prefs.getStringOrNull("booklife_language")
+            LanguagePreference.entries.firstOrNull { it.name == savedLangName }?.let {
+                languagePreference = it
+            }
+            if (prefs.hasKey("booklife_ui_font_scale")) {
+                uiFontScale = prefs.getFloat("booklife_ui_font_scale", 1.0f).coerceIn(0.8f, 1.5f)
+            }
+            applyLanguageLocale(languagePreference)
         }
     }
 
     LaunchedEffect(appState) {
         snapshotFlow { appState.activeSection }.collectLatest { section ->
             prefs.putString("booklife_last_section", section.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.languagePreference }.collectLatest { lang ->
+            prefs.putString("booklife_language", lang.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.uiFontScale }.collectLatest { scale ->
+            prefs.putFloat("booklife_ui_font_scale", scale)
         }
     }
     val syncManager = remember {
@@ -166,6 +223,11 @@ fun main(args: Array<String>) = application {
             }
         }
 
+        applyLanguageLocale(appState.languagePreference)
+        val appTitle = key(appState.languagePreference) {
+            stringResource(Res.string.bl_app_title)
+        }
+
         Window(
             onCloseRequest = {
                 persistMainWindowBounds()
@@ -173,30 +235,31 @@ fun main(args: Array<String>) = application {
                 checkExitIfNoWindows()
             },
             state = mainWindowState,
-            title = "BookLife Desktop",
+            title = appTitle,
             icon = appIconPainter,
         ) {
-            MenuBar {
-                Menu("파일") {
+            key(appState.languagePreference) {
+                MenuBar {
+                Menu(stringResource(Res.string.menu_file)) {
                     Item(
-                        text = "새 글",
+                        text = stringResource(Res.string.bl_menu_new_writing),
                         shortcut = KeyShortcut(Key.N, meta = isMac, ctrl = !isMac),
                         onClick = { appState.createNewWriting() },
                     )
                     Item(
-                        text = "책 추가",
+                        text = stringResource(Res.string.bl_menu_add_book),
                         shortcut = KeyShortcut(Key.B, shift = true, meta = isMac, ctrl = !isMac),
                         onClick = { appState.showAddBookDialog = true },
                     )
                     Separator()
                     Item(
-                        text = "외부 편집기 열기",
+                        text = stringResource(Res.string.bl_menu_open_external_editor),
                         shortcut = KeyShortcut(Key.E, shift = true, meta = isMac, ctrl = !isMac),
                         onClick = { showExternalEditorWindow = true },
                     )
                     Separator()
                     Item(
-                        text = "지금 동기화",
+                        text = stringResource(Res.string.bl_menu_sync_now),
                         shortcut = KeyShortcut(Key.R, meta = isMac, ctrl = !isMac),
                         onClick = {
                             if (syncManager.auth.isSignedIn()) {
@@ -207,73 +270,73 @@ fun main(args: Array<String>) = application {
                         },
                     )
                 }
-                Menu("보기") {
+                Menu(stringResource(Res.string.bl_menu_view)) {
                     Item(
-                        text = "통합 검색 / 명령 팔레트",
+                        text = stringResource(Res.string.bl_menu_command_palette),
                         shortcut = KeyShortcut(Key.K, meta = isMac, ctrl = !isMac),
                         onClick = { appState.showCommandPalette = true },
                     )
                     Separator()
                     Item(
-                        text = "책장",
+                        text = stringResource(Res.string.bl_nav_bookshelf),
                         shortcut = KeyShortcut(Key.One, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.BOOKSHELF },
                     )
                     Item(
-                        text = "캘린더",
+                        text = stringResource(Res.string.bl_nav_calendar),
                         shortcut = KeyShortcut(Key.Two, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.CALENDAR },
                     )
                     Item(
-                        text = "일기",
+                        text = stringResource(Res.string.bl_nav_diary),
                         shortcut = KeyShortcut(Key.Three, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.DIARY },
                     )
                     Item(
-                        text = "글쓰기",
+                        text = stringResource(Res.string.bl_nav_writing),
                         shortcut = KeyShortcut(Key.Four, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.WRITING },
                     )
                     Item(
-                        text = "전체 책노트",
+                        text = stringResource(Res.string.bl_nav_book_notes),
                         shortcut = KeyShortcut(Key.Five, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.BOOK_NOTES },
                     )
                     Item(
-                        text = "리포트",
+                        text = stringResource(Res.string.bl_nav_report),
                         shortcut = KeyShortcut(Key.Six, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.REPORT },
                     )
                     Item(
-                        text = "플래닝",
+                        text = stringResource(Res.string.bl_nav_planning),
                         shortcut = KeyShortcut(Key.Seven, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.PLANNING },
                     )
                     Item(
-                        text = "이미지 모아보기",
+                        text = stringResource(Res.string.bl_nav_images),
                         shortcut = KeyShortcut(Key.Eight, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.IMAGES },
                     )
                     Separator()
                     Item(
-                        text = "집중 모드",
+                        text = stringResource(Res.string.bl_menu_focus_mode),
                         shortcut = KeyShortcut(Key.Backslash, meta = isMac, ctrl = !isMac),
                         onClick = { appState.toggleFocusMode() },
                     )
                     Item(
-                        text = "분할 보기",
+                        text = stringResource(Res.string.bl_menu_split_view),
                         shortcut = KeyShortcut(Key.Backslash, shift = true, meta = isMac, ctrl = !isMac),
                         onClick = { appState.toggleSplitView() },
                     )
                     Item(
-                        text = "인스펙터 토글",
+                        text = stringResource(Res.string.bl_menu_toggle_inspector),
                         shortcut = KeyShortcut(Key.I, meta = isMac, ctrl = !isMac),
                         onClick = { appState.showInspector = !appState.showInspector },
                     )
                 }
-                Menu("설정") {
+                Menu(stringResource(Res.string.menu_settings)) {
                     Item(
-                        text = "환경설정...",
+                        text = stringResource(Res.string.bl_menu_preferences),
                         shortcut = KeyShortcut(Key.Comma, meta = isMac, ctrl = !isMac),
                         onClick = { appState.showSettingsDialog = true },
                     )
@@ -285,6 +348,7 @@ fun main(args: Array<String>) = application {
                 syncManager = syncManager,
                 onOpenExternalEditor = { showExternalEditorWindow = true },
             )
+            }
         }
     }
 

@@ -37,7 +37,35 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import java.time.Month
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle as JavaTextStyle
+import java.util.Locale
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_book_fallback
+import writer.shared.generated.resources.bl_books_count_value
+import writer.shared.generated.resources.bl_category_distribution
+import writer.shared.generated.resources.bl_chart_monthly_books
+import writer.shared.generated.resources.bl_chart_monthly_time
+import writer.shared.generated.resources.bl_chart_recent_14
+import writer.shared.generated.resources.bl_days_value
+import writer.shared.generated.resources.bl_drilldown_header
+import writer.shared.generated.resources.bl_duration_hour
+import writer.shared.generated.resources.bl_duration_hour_min
+import writer.shared.generated.resources.bl_duration_min
+import writer.shared.generated.resources.bl_kpi_library_sub
+import writer.shared.generated.resources.bl_kpi_month_books
+import writer.shared.generated.resources.bl_kpi_month_time
+import writer.shared.generated.resources.bl_kpi_streak
+import writer.shared.generated.resources.bl_kpi_streak_sub
+import writer.shared.generated.resources.bl_kpi_total_library
+import writer.shared.generated.resources.bl_kpi_year_books_sub
+import writer.shared.generated.resources.bl_kpi_year_time_sub
+import writer.shared.generated.resources.bl_no_book_data
+import writer.shared.generated.resources.bl_no_read_logs_month
+import writer.shared.generated.resources.bl_report_title
+import writer.shared.generated.resources.bl_year_label
 
 @Composable
 fun ReportDashboardPane(
@@ -69,10 +97,10 @@ fun ReportDashboardPane(
     ) {
         // Header + Year switcher
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("📊 독서 리포트", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(stringResource(Res.string.bl_report_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { selectedYear-- }) { Text("◀") }
-            Text("${selectedYear}년", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(stringResource(Res.string.bl_year_label, selectedYear), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             TextButton(onClick = { selectedYear++ }) { Text("▶") }
         }
 
@@ -81,16 +109,36 @@ fun ReportDashboardPane(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            KpiCard("🔥 연속 독서일", "${streakDays}일", "오늘/어제 기준", Modifier.weight(1f))
-            KpiCard("📚 이번 달 완독", "${thisMonthBooks}권", "${selectedYear}년 누적 ${yearTotalBooks}권", Modifier.weight(1f))
-            KpiCard("⏱ 이번 달 독서", formatMinutesLabel(thisMonthMins), "${selectedYear}년 누적 ${formatMinutesLabel(yearTotalMins)}", Modifier.weight(1f))
-            KpiCard("📖 전체 서재", "${state.books.size}권", "등록된 도서", Modifier.weight(1f))
+            KpiCard(
+                stringResource(Res.string.bl_kpi_streak),
+                stringResource(Res.string.bl_days_value, streakDays),
+                stringResource(Res.string.bl_kpi_streak_sub),
+                Modifier.weight(1f),
+            )
+            KpiCard(
+                stringResource(Res.string.bl_kpi_month_books),
+                stringResource(Res.string.bl_books_count_value, thisMonthBooks),
+                stringResource(Res.string.bl_kpi_year_books_sub, selectedYear, yearTotalBooks),
+                Modifier.weight(1f),
+            )
+            KpiCard(
+                stringResource(Res.string.bl_kpi_month_time),
+                formatMinutesLabel(thisMonthMins),
+                stringResource(Res.string.bl_kpi_year_time_sub, selectedYear, formatMinutesLabel(yearTotalMins)),
+                Modifier.weight(1f),
+            )
+            KpiCard(
+                stringResource(Res.string.bl_kpi_total_library),
+                stringResource(Res.string.bl_books_count_value, state.books.size),
+                stringResource(Res.string.bl_kpi_library_sub),
+                Modifier.weight(1f),
+            )
         }
 
         // Recent 14 days bar chart
         Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("최근 14일 일별 독서 시간 (분)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(Res.string.bl_chart_recent_14), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 val dateFmt = remember { DateTimeFormatter.ofPattern("M/d") }
                 SimpleBarChart(
                     labels = recent14.map { it.first.format(dateFmt) },
@@ -102,12 +150,16 @@ fun ReportDashboardPane(
         }
 
         // Yearly monthly read minutes & done books
+        val monthLabels = remember {
+            val locale = Locale.getDefault()
+            (1..12).map { Month.of(it).getDisplayName(JavaTextStyle.SHORT, locale) }
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.weight(1f)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${selectedYear}년 월별 독서 시간 (분) — 월 클릭 시 일별 상세", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(Res.string.bl_chart_monthly_time, selectedYear), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     SimpleBarChart(
-                        labels = (1..12).map { "${it}월" },
+                        labels = monthLabels,
                         values = monthlyMins.toList(),
                         barColor = MaterialTheme.colorScheme.primary,
                         selectedIndex = drilldownMonth?.minus(1),
@@ -118,9 +170,9 @@ fun ReportDashboardPane(
             }
             Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.weight(1f)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("${selectedYear}년 월별 완독 권수", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(Res.string.bl_chart_monthly_books, selectedYear), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     SimpleBarChart(
-                        labels = (1..12).map { "${it}월" },
+                        labels = monthLabels,
                         values = monthlyBooks.toList(),
                         barColor = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.fillMaxWidth().height(170.dp),
@@ -134,24 +186,35 @@ fun ReportDashboardPane(
             val monthLogs = remember(selectedYear, month, state.calendarMonthReadLogs) {
                 state.repository.getMonthlyReadLog(selectedYear, month)
             }
+            val dayFmt = remember {
+                if (Locale.getDefault().language == "ko") DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
+                else DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+            }
             Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "${selectedYear}년 ${month}월 일별 독서 상세 (${monthLogs.size}일 · 총 ${formatMinutesLabel(monthLogs.values.sumOf { it.totalMinutes })})",
+                        stringResource(
+                            Res.string.bl_drilldown_header,
+                            selectedYear,
+                            month,
+                            monthLogs.size,
+                            formatMinutesLabel(monthLogs.values.sumOf { it.totalMinutes }),
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     if (monthLogs.isEmpty()) {
-                        Text("이 달의 독서 타이머 기록이 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(Res.string.bl_no_read_logs_month), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else {
                         monthLogs.entries.sortedByDescending { it.key }.forEach { (day, summary) ->
-                            val bookNames = summary.bookMinutes.entries.joinToString(", ") { (bId, mins) ->
-                                val title = state.repository.getPostById(bId)?.title ?: "책 #$bId"
-                                "$title (${mins}분)"
+                            val fallbackBookList = summary.bookMinutes.entries.map { (bId, mins) ->
+                                val title = state.repository.getPostById(bId)?.title ?: stringResource(Res.string.bl_book_fallback, bId)
+                                "$title (${stringResource(Res.string.bl_duration_min, mins)})"
                             }
+                            val bookNames = fallbackBookList.joinToString(", ")
                             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                                Text("${month}월 ${day}일", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(80.dp))
-                                Text("${summary.totalMinutes}분", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(64.dp))
+                                Text(LocalDate.of(selectedYear, month, day).format(dayFmt), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(80.dp))
+                                Text(stringResource(Res.string.bl_duration_min, summary.totalMinutes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(64.dp))
                                 Text(bookNames, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -163,10 +226,10 @@ fun ReportDashboardPane(
         // Category Distribution
         Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("카테고리별 도서 분포", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(Res.string.bl_category_distribution), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 HorizontalDivider()
                 if (categoryCounts.isEmpty()) {
-                    Text("도서 데이터가 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.bl_no_book_data), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     val maxCount = categoryCounts.maxOf { it.second }.coerceAtLeast(1)
                     categoryCounts.take(10).forEach { (label, count) ->
@@ -189,7 +252,7 @@ fun ReportDashboardPane(
                                         .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)),
                                 )
                             }
-                            Text("${count}권", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(44.dp), textAlign = TextAlign.End)
+                            Text(stringResource(Res.string.bl_books_count_value, count), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(44.dp), textAlign = TextAlign.End)
                         }
                     }
                 }
@@ -277,9 +340,11 @@ private fun SimpleBarChart(
     }
 }
 
+@Composable
 private fun formatMinutesLabel(minutes: Int): String {
-    if (minutes < 60) return "${minutes}분"
+    if (minutes < 60) return stringResource(Res.string.bl_duration_min, minutes)
     val h = minutes / 60
     val m = minutes % 60
-    return if (m == 0) "${h}시간" else "${h}시간 ${m}분"
+    return if (m == 0) stringResource(Res.string.bl_duration_hour, h)
+    else stringResource(Res.string.bl_duration_hour_min, h, m)
 }

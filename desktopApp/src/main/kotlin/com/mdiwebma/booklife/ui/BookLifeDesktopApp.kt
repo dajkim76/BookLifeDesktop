@@ -29,6 +29,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,12 +40,53 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mdiwebma.booklife.data.BookLifeConst
+import com.mdiwebma.writer.registerDefaultMarkdownHandler
+import com.mdiwebma.writer.settings.WriterSettingsDialog
 import com.mdiwebma.booklife.sync.DesktopSyncManager
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_add_book
+import writer.shared.generated.resources.bl_app_title
+import writer.shared.generated.resources.bl_cancel
+import writer.shared.generated.resources.bl_create
+import writer.shared.generated.resources.bl_create_bookshelf_title
+import writer.shared.generated.resources.bl_create_folder_title
+import writer.shared.generated.resources.bl_empty_bookshelf_msg
+import writer.shared.generated.resources.bl_empty_diary_msg
+import writer.shared.generated.resources.bl_empty_notes_msg
+import writer.shared.generated.resources.bl_empty_writing_msg
+import writer.shared.generated.resources.bl_enter_name_hint
+import writer.shared.generated.resources.bl_external_editor
+import writer.shared.generated.resources.bl_favorite_star
+import writer.shared.generated.resources.bl_focus_off
+import writer.shared.generated.resources.bl_focus_on
+import writer.shared.generated.resources.bl_go_to_bookshelf
+import writer.shared.generated.resources.bl_inspector_off
+import writer.shared.generated.resources.bl_inspector_on
+import writer.shared.generated.resources.bl_nav_bookshelf
+import writer.shared.generated.resources.bl_nav_calendar
+import writer.shared.generated.resources.bl_nav_diary
+import writer.shared.generated.resources.bl_nav_writing
+import writer.shared.generated.resources.bl_new_bookshelf
+import writer.shared.generated.resources.bl_new_folder
+import writer.shared.generated.resources.bl_new_writing
+import writer.shared.generated.resources.bl_search_cmd_k
+import writer.shared.generated.resources.bl_settings
+import writer.shared.generated.resources.bl_sign_in
+import writer.shared.generated.resources.bl_split_off
+import writer.shared.generated.resources.bl_split_on
+import writer.shared.generated.resources.bl_sync_connected
+import writer.shared.generated.resources.bl_sync_disconnected
+import writer.shared.generated.resources.bl_sync_now
+import writer.shared.generated.resources.bl_syncing
+import writer.shared.generated.resources.bl_write_today_diary
 
 @Composable
 fun BookLifeDesktopApp(
@@ -78,8 +120,17 @@ fun BookLifeDesktopApp(
     var liveWritingMarkdown by remember { mutableStateOf("") }
     var newCollectionDialogType by remember { mutableStateOf<Int?>(null) } // TYPE_BOOKSHELF or TYPE_FOLDER
 
-    MaterialTheme(colorScheme = colorScheme) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, state.uiFontScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * state.uiFontScale,
+        )
+    }
+
+    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+        MaterialTheme(colorScheme = colorScheme) {
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // ==================== Top Toolbar ====================
                 Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth().height(44.dp)) {
@@ -92,40 +143,40 @@ fun BookLifeDesktopApp(
                             Text(if (state.showSidebar) "◧" else "☰", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            text = "BookLife Desktop",
+                            text = stringResource(Res.string.bl_app_title),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                         )
                         TextButton(onClick = { state.showCommandPalette = true }) {
-                            Text("🔍 통합 검색 (Cmd+K)", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(Res.string.bl_search_cmd_k), style = MaterialTheme.typography.labelMedium)
                         }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { state.createNewWriting() }) {
-                            Text("+ 새 글", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(Res.string.bl_new_writing), style = MaterialTheme.typography.labelMedium)
                         }
                         TextButton(onClick = { state.showAddBookDialog = true }) {
-                            Text("+ 책 추가", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(Res.string.bl_add_book), style = MaterialTheme.typography.labelMedium)
                         }
                         TextButton(onClick = { state.toggleSplitView() }) {
                             Text(
-                                text = if (state.splitViewBook != null) "분할 끄기" else "분할 보기",
+                                text = stringResource(if (state.splitViewBook != null) Res.string.bl_split_off else Res.string.bl_split_on),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
                         TextButton(onClick = { state.showInspector = !state.showInspector }) {
                             Text(
-                                text = if (state.showInspector) "인스펙터 끄기" else "인스펙터",
+                                text = stringResource(if (state.showInspector) Res.string.bl_inspector_off else Res.string.bl_inspector_on),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
                         TextButton(onClick = { state.toggleFocusMode() }) {
                             Text(
-                                text = if (state.isFocusMode) "집중 해제" else "집중 모드",
+                                text = stringResource(if (state.isFocusMode) Res.string.bl_focus_off else Res.string.bl_focus_on),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
                         TextButton(onClick = onOpenExternalEditor) {
-                            Text("외부 편집기", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(Res.string.bl_external_editor), style = MaterialTheme.typography.labelMedium)
                         }
                         TextButton(
                             enabled = !syncState.isSyncing,
@@ -138,9 +189,9 @@ fun BookLifeDesktopApp(
                             },
                         ) {
                             val label = when {
-                                syncState.isSyncing -> "☁ 동기화 중..."
-                                syncState.isSignedIn -> "☁ 동기화"
-                                else -> "☁ 로그인"
+                                syncState.isSyncing -> stringResource(Res.string.bl_syncing)
+                                syncState.isSignedIn -> stringResource(Res.string.bl_sync_now)
+                                else -> stringResource(Res.string.bl_sign_in)
                             }
                             Text(label, style = MaterialTheme.typography.labelMedium)
                         }
@@ -155,8 +206,8 @@ fun BookLifeDesktopApp(
                         NavigationSidebar(
                             state = state,
                             syncSummary = syncState.lastSummary.ifBlank {
-                                if (syncState.isSignedIn) syncState.accountEmail.ifBlank { "Google Drive 연결됨" }
-                                else "동기화 미연결"
+                                if (syncState.isSignedIn) syncState.accountEmail.ifBlank { stringResource(Res.string.bl_sync_connected) }
+                                else stringResource(Res.string.bl_sync_disconnected)
                             },
                             onAddBookshelf = { newCollectionDialogType = BookLifeConst.TYPE_BOOKSHELF },
                             onAddFolder = { newCollectionDialogType = BookLifeConst.TYPE_FOLDER },
@@ -216,8 +267,8 @@ fun BookLifeDesktopApp(
                                         )
                                     } else {
                                         EmptyWorkspaceState(
-                                            title = "책장에서 책을 선택하거나 새로 추가해 보세요",
-                                            actionLabel = "+ 새 책 추가",
+                                            title = stringResource(Res.string.bl_empty_bookshelf_msg),
+                                            actionLabel = stringResource(Res.string.bl_add_book),
                                             onAction = { state.showAddBookDialog = true },
                                         )
                                     }
@@ -232,8 +283,8 @@ fun BookLifeDesktopApp(
                                         )
                                     } else {
                                         EmptyWorkspaceState(
-                                            title = "글 목록에서 글을 선택하거나 새 글을 작성해 보세요",
-                                            actionLabel = "+ 새 글 쓰기",
+                                            title = stringResource(Res.string.bl_empty_writing_msg),
+                                            actionLabel = stringResource(Res.string.bl_new_writing),
                                             onAction = { state.createNewWriting() },
                                         )
                                     }
@@ -248,8 +299,8 @@ fun BookLifeDesktopApp(
                                         )
                                     } else {
                                         EmptyWorkspaceState(
-                                            title = "오늘의 일기를 작성해 보세요",
-                                            actionLabel = "+ 오늘 일기 쓰기",
+                                            title = stringResource(Res.string.bl_empty_diary_msg),
+                                            actionLabel = stringResource(Res.string.bl_write_today_diary),
                                             onAction = { state.createNewDiary() },
                                         )
                                     }
@@ -268,8 +319,8 @@ fun BookLifeDesktopApp(
                                         )
                                     } else {
                                         EmptyWorkspaceState(
-                                            title = "독서 노트를 선택하면 해당 책의 상세와 전체 노트가 표시됩니다",
-                                            actionLabel = "책장으로 이동",
+                                            title = stringResource(Res.string.bl_empty_notes_msg),
+                                            actionLabel = stringResource(Res.string.bl_go_to_bookshelf),
                                             onAction = { state.activeSection = NavSection.BOOKSHELF },
                                         )
                                     }
@@ -311,6 +362,19 @@ fun BookLifeDesktopApp(
             )
         }
 
+        if (state.showMarkdownEditorSettingsDialog) {
+            WriterSettingsDialog(
+                selectedTextSizeLevel = state.editorTextSizeLevel,
+                onSelectTextSizeLevel = { state.updateEditorTextSizeLevel(it) },
+                selectedLineHeightLevel = state.editorLineHeightLevel,
+                onSelectLineHeightLevel = { state.updateEditorLineHeightLevel(it) },
+                selectedFontFamily = state.editorFontFamily,
+                onSelectFontFamily = { state.updateEditorFontFamily(it) },
+                onSetDefaultMarkdownApp = { registerDefaultMarkdownHandler() },
+                onDismiss = { state.showMarkdownEditorSettingsDialog = false },
+            )
+        }
+
         if (state.showAddBookDialog) {
             AddBookDialog(
                 onDismiss = { state.showAddBookDialog = false },
@@ -347,15 +411,17 @@ fun BookLifeDesktopApp(
 
         newCollectionDialogType?.let { type ->
             var nameDraft by remember(type) { mutableStateOf("") }
-            val label = if (type == BookLifeConst.TYPE_BOOKSHELF) "새 책장" else "새 폴더"
+            val titleText = stringResource(
+                if (type == BookLifeConst.TYPE_BOOKSHELF) Res.string.bl_create_bookshelf_title else Res.string.bl_create_folder_title,
+            )
             AlertDialog(
                 onDismissRequest = { newCollectionDialogType = null },
-                title = { Text("$label 만들기") },
+                title = { Text(titleText) },
                 text = {
                     OutlinedTextField(
                         value = nameDraft,
                         onValueChange = { nameDraft = it },
-                        placeholder = { Text("이름 입력") },
+                        placeholder = { Text(stringResource(Res.string.bl_enter_name_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -372,10 +438,11 @@ fun BookLifeDesktopApp(
                             state.reloadAll()
                             newCollectionDialogType = null
                         },
-                    ) { Text("만들기") }
+                    ) { Text(stringResource(Res.string.bl_create)) }
                 },
-                dismissButton = { TextButton(onClick = { newCollectionDialogType = null }) { Text("취소") } },
+                dismissButton = { TextButton(onClick = { newCollectionDialogType = null }) { Text(stringResource(Res.string.bl_cancel)) } },
             )
+        }
         }
     }
 }
@@ -400,7 +467,7 @@ private fun NavigationSidebar(
         ) {
             // Primary 4 sections
             SidebarSectionRow(
-                label = "📚 책장",
+                label = "📚 ${stringResource(Res.string.bl_nav_bookshelf)}",
                 selected = state.activeSection == NavSection.BOOKSHELF && state.selectedBookshelfFilter == null && !state.bookshelfFavoriteOnly,
                 onClick = {
                     state.activeSection = NavSection.BOOKSHELF
@@ -413,7 +480,7 @@ private fun NavigationSidebar(
             if (state.activeSection == NavSection.BOOKSHELF) {
                 BookLifeConst.ALL_READ_STATES.forEach { rs ->
                     SidebarSubRow(
-                        label = BookLifeConst.readStateLabel(rs),
+                        label = readStateLabelRes(rs),
                         selected = state.selectedBookshelfFilter == rs && !state.bookshelfFavoriteOnly,
                         onClick = {
                             state.selectedBookshelfFilter = rs
@@ -423,7 +490,7 @@ private fun NavigationSidebar(
                     )
                 }
                 SidebarSubRow(
-                    label = "★ 즐겨찾기",
+                    label = stringResource(Res.string.bl_favorite_star),
                     selected = state.bookshelfFavoriteOnly,
                     onClick = {
                         state.selectedBookshelfFilter = null
@@ -442,21 +509,21 @@ private fun NavigationSidebar(
                         },
                     )
                 }
-                SidebarSubRow(label = "+ 새 책장", selected = false, onClick = onAddBookshelf)
+                SidebarSubRow(label = stringResource(Res.string.bl_new_bookshelf), selected = false, onClick = onAddBookshelf)
             }
 
             SidebarSectionRow(
-                label = "📅 캘린더",
+                label = "📅 ${stringResource(Res.string.bl_nav_calendar)}",
                 selected = state.activeSection == NavSection.CALENDAR,
                 onClick = { state.activeSection = NavSection.CALENDAR },
             )
             SidebarSectionRow(
-                label = "📓 일기",
+                label = "📓 ${stringResource(Res.string.bl_nav_diary)}",
                 selected = state.activeSection == NavSection.DIARY,
                 onClick = { state.activeSection = NavSection.DIARY },
             )
             SidebarSectionRow(
-                label = "✍️ 글쓰기",
+                label = "✍️ ${stringResource(Res.string.bl_nav_writing)}",
                 selected = state.activeSection == NavSection.WRITING && state.selectedFolderFilter == null,
                 onClick = {
                     state.activeSection = NavSection.WRITING
@@ -475,7 +542,7 @@ private fun NavigationSidebar(
                         },
                     )
                 }
-                SidebarSubRow(label = "+ 새 폴더", selected = false, onClick = onAddFolder)
+                SidebarSubRow(label = stringResource(Res.string.bl_new_folder), selected = false, onClick = onAddFolder)
             }
 
             Spacer(Modifier.height(8.dp))
@@ -491,7 +558,7 @@ private fun NavigationSidebar(
                 NavSection.CATEGORY,
             ).forEach { section ->
                 SidebarSectionRow(
-                    label = "${section.icon} ${section.label}",
+                    label = "${section.icon} ${section.labelRes()}",
                     selected = state.activeSection == section,
                     onClick = { state.activeSection = section },
                 )
@@ -517,7 +584,7 @@ private fun NavigationSidebar(
                 overflow = TextOverflow.Ellipsis,
             )
             SidebarSectionRow(
-                label = "⚙ 설정",
+                label = stringResource(Res.string.bl_settings),
                 selected = false,
                 onClick = { state.showSettingsDialog = true },
             )
@@ -584,20 +651,6 @@ private fun EmptyWorkspaceState(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(onClick = onAction) { Text(actionLabel) }
-        }
-    }
-}
-
-@Composable
-private fun PhasePlaceholderPane(section: NavSection) {
-    val phaseText = when (section) {
-        NavSection.CALENDAR, NavSection.DIARY, NavSection.BOOK_NOTES -> "Phase 2 구현 예정"
-        else -> "Phase 3 구현 예정"
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("${section.icon} ${section.label}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text(phaseText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

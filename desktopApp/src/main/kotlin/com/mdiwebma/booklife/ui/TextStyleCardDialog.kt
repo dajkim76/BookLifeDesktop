@@ -29,6 +29,24 @@ import com.mdiwebma.booklife.data.BookLifeExportUtils
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_close
+import writer.shared.generated.resources.bl_copied_clipboard_fail
+import writer.shared.generated.resources.bl_copied_clipboard_ok
+import writer.shared.generated.resources.bl_copy_clipboard
+import writer.shared.generated.resources.bl_save_png
+import writer.shared.generated.resources.bl_save_png_dialog_title
+import writer.shared.generated.resources.bl_saved_file_ok
+import writer.shared.generated.resources.bl_text_card_quote
+import writer.shared.generated.resources.bl_text_card_source
+import writer.shared.generated.resources.bl_text_card_title
+
+private sealed interface CardStatus {
+    data object CopiedOk : CardStatus
+    data object CopiedFail : CardStatus
+    data class SavedFile(val fileName: String) : CardStatus
+}
 
 @Composable
 fun TextStyleCardDialog(
@@ -39,7 +57,8 @@ fun TextStyleCardDialog(
     var quote by remember { mutableStateOf(initialQuote) }
     var footer by remember { mutableStateOf(initialFooter) }
     var selectedThemeIdx by remember { mutableStateOf(0) }
-    var statusMessage by remember { mutableStateOf("") }
+    var cardStatus by remember { mutableStateOf<CardStatus?>(null) }
+    val pngDialogTitle = stringResource(Res.string.bl_save_png_dialog_title)
 
     val theme = BookLifeExportUtils.TEXT_CARD_THEMES[selectedThemeIdx]
     val previewBitmap = remember(quote, footer, selectedThemeIdx) {
@@ -48,7 +67,7 @@ fun TextStyleCardDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("텍스트 스타일 카드 만들기") },
+        title = { Text(stringResource(Res.string.bl_text_card_title)) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -57,7 +76,7 @@ fun TextStyleCardDialog(
             ) {
                 Image(
                     bitmap = previewBitmap,
-                    contentDescription = "텍스트 카드 미리보기",
+                    contentDescription = stringResource(Res.string.bl_text_card_title),
                     modifier = Modifier.size(260.dp).clip(RoundedCornerShape(10.dp)),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -72,7 +91,7 @@ fun TextStyleCardDialog(
                 OutlinedTextField(
                     value = quote,
                     onValueChange = { quote = it },
-                    label = { Text("문장") },
+                    label = { Text(stringResource(Res.string.bl_text_card_quote)) },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
@@ -80,12 +99,18 @@ fun TextStyleCardDialog(
                 OutlinedTextField(
                     value = footer,
                     onValueChange = { footer = it },
-                    label = { Text("출처 (책 제목 / 저자)") },
+                    label = { Text(stringResource(Res.string.bl_text_card_source)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (statusMessage.isNotBlank()) {
-                    Text(statusMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                val statusText = when (val s = cardStatus) {
+                    CardStatus.CopiedOk -> stringResource(Res.string.bl_copied_clipboard_ok)
+                    CardStatus.CopiedFail -> stringResource(Res.string.bl_copied_clipboard_fail)
+                    is CardStatus.SavedFile -> stringResource(Res.string.bl_saved_file_ok, s.fileName)
+                    null -> ""
+                }
+                if (statusText.isNotBlank()) {
+                    Text(statusText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
         },
@@ -95,12 +120,12 @@ fun TextStyleCardDialog(
                     onClick = {
                         val img = BookLifeExportUtils.renderTextStyleCard(quote, footer, theme, sizePx = 1080)
                         val ok = BookLifeExportUtils.copyImageToClipboard(img)
-                        statusMessage = if (ok) "클립보드에 복사되었습니다 ✓" else "클립보드 복사 실패"
+                        cardStatus = if (ok) CardStatus.CopiedOk else CardStatus.CopiedFail
                     },
-                ) { Text("클립보드 복사") }
+                ) { Text(stringResource(Res.string.bl_copy_clipboard)) }
                 Button(
                     onClick = {
-                        val fd = FileDialog(null as Frame?, "텍스트 카드 PNG 저장", FileDialog.SAVE)
+                        val fd = FileDialog(null as Frame?, pngDialogTitle, FileDialog.SAVE)
                         fd.file = "booklife_card.png"
                         fd.isVisible = true
                         val dir = fd.directory
@@ -108,12 +133,12 @@ fun TextStyleCardDialog(
                         if (dir != null && fileName != null) {
                             val out = File(dir, if (fileName.endsWith(".png", true)) fileName else "$fileName.png")
                             BookLifeExportUtils.saveTextStyleCardPng(quote, footer, theme, out)
-                            statusMessage = "저장 완료: ${out.name} ✓"
+                            cardStatus = CardStatus.SavedFile(out.name)
                         }
                     },
-                ) { Text("PNG 저장") }
+                ) { Text(stringResource(Res.string.bl_save_png)) }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("닫기") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_close)) } },
     )
 }

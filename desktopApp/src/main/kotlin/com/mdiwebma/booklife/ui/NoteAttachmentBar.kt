@@ -20,6 +20,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_attach_image
+import writer.shared.generated.resources.bl_cancel
+import writer.shared.generated.resources.bl_change_image
+import writer.shared.generated.resources.bl_delete
+import writer.shared.generated.resources.bl_pick_image_title
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -44,6 +51,7 @@ fun NoteAttachmentControls(
     onClearAttachment: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pickTitle = stringResource(Res.string.bl_pick_image_title)
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -51,10 +59,13 @@ fun NoteAttachmentControls(
     ) {
         OutlinedButton(
             onClick = {
-                pickLocalImageFile()?.let(onAttachPicked)
+                pickLocalImageFile(pickTitle)?.let(onAttachPicked)
             },
         ) {
-            Text(if (attachedFile == null) "📎 이미지 첨부" else "📎 이미지 변경", style = MaterialTheme.typography.labelSmall)
+            Text(
+                stringResource(if (attachedFile == null) Res.string.bl_attach_image else Res.string.bl_change_image),
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
         if (attachedFile != null && attachedFile.exists()) {
             AsyncImage(
@@ -97,11 +108,11 @@ fun DeleteConfirmDialog(
                 ),
                 onClick = onConfirm,
             ) {
-                Text("삭제")
+                Text(stringResource(Res.string.bl_delete))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("취소") }
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_cancel)) }
         },
     )
 }

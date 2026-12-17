@@ -1,8 +1,11 @@
 package com.mdiwebma.booklife.ui
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.TextUnit
 import com.mdiwebma.booklife.data.BookInfoData
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.BookLifeRepository
@@ -12,9 +15,15 @@ import com.mdiwebma.booklife.data.DayReadLogSummary
 import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.booklife.data.ReadingTimerState
 import com.mdiwebma.booklife.data.SettingRecord
+import com.mdiwebma.writer.settings.EditorFontFamily
+import com.mdiwebma.writer.settings.EditorLineHeightPreset
+import com.mdiwebma.writer.settings.EditorTextSizePreset
+import com.mdiwebma.writer.settings.WriterSettings
+import com.mdiwebma.writer.settings.toComposeFontFamily
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 enum class NavSection(val label: String, val icon: String, val phaseReady: Boolean) {
     BOOKSHELF("책장", "📚", true),
@@ -34,8 +43,15 @@ enum class ThemePreference(val label: String) {
     DARK("다크"),
 }
 
+enum class LanguagePreference {
+    SYSTEM,
+    EN,
+    KO,
+}
+
 class BookLifeAppState(
     val repository: BookLifeRepository,
+    val writerSettings: WriterSettings = WriterSettings(),
 ) {
     var activeSection by mutableStateOf(NavSection.BOOKSHELF)
 
@@ -46,9 +62,46 @@ class BookLifeAppState(
     var isFocusMode by mutableStateOf(false)
     var splitViewBook by mutableStateOf<PostRecord?>(null)
     var showSettingsDialog by mutableStateOf(false)
+    var showMarkdownEditorSettingsDialog by mutableStateOf(false)
     var showAddBookDialog by mutableStateOf(false)
     var showCommandPalette by mutableStateOf(false)
     var themePreference by mutableStateOf(ThemePreference.SYSTEM)
+    var languagePreference by mutableStateOf(LanguagePreference.SYSTEM)
+    var uiFontScale by mutableStateOf(1.0f)
+
+    // Markdown editor settings (shared with ExternalEditorWindow via WriterSettings)
+    var editorTextSizeLevel by mutableStateOf(writerSettings.loadTextSizeLevel())
+    var editorLineHeightLevel by mutableStateOf(writerSettings.loadLineHeightLevel())
+    var editorFontFamily by mutableStateOf(writerSettings.loadFontFamily())
+
+    val editorTextSizePreset: EditorTextSizePreset
+        get() = EditorTextSizePreset.fromLevel(editorTextSizeLevel)
+
+    val editorLineHeight: TextUnit
+        get() = EditorLineHeightPreset.fromLevel(editorLineHeightLevel).lineHeight
+
+    val editorComposeFontFamily: FontFamily
+        @Composable get() = editorFontFamily.toComposeFontFamily()
+
+    fun stepUiFontScale(deltaSteps: Int) {
+        val currentSteps = (uiFontScale * 20f).roundToInt()
+        uiFontScale = (currentSteps + deltaSteps).coerceIn(16, 30) / 20f
+    }
+
+    fun updateEditorTextSizeLevel(level: Int) {
+        editorTextSizeLevel = level
+        writerSettings.saveTextSizeLevel(level)
+    }
+
+    fun updateEditorLineHeightLevel(level: Int) {
+        editorLineHeightLevel = level
+        writerSettings.saveLineHeightLevel(level)
+    }
+
+    fun updateEditorFontFamily(fontFamily: EditorFontFamily) {
+        editorFontFamily = fontFamily
+        writerSettings.saveFontFamily(fontFamily)
+    }
 
     // Reading timer state
     var readingTimer by mutableStateOf<ReadingTimerState?>(null)
@@ -86,6 +139,7 @@ class BookLifeAppState(
     var calendarSelectedDate by mutableStateOf(LocalDate.now())
     var calendarMonthDiaries by mutableStateOf<List<PostRecord>>(emptyList())
     var calendarMonthDoneBooks by mutableStateOf<List<PostRecord>>(emptyList())
+    var calendarMonthNoteBooksByDay by mutableStateOf<Map<Int, List<PostRecord>>>(emptyMap())
     var calendarMonthReadLogs by mutableStateOf<Map<Int, DayReadLogSummary>>(emptyMap())
 
     // All Book Notes state
@@ -275,6 +329,19 @@ class BookLifeAppState(
         reloadCalendarMonth()
     }
 
+    fun openOrCreateDiary(date: LocalDate = LocalDate.now()) {
+        val zone = ZoneId.systemDefault()
+        val fromMs = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val toMs = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        val existing = repository.listDiariesInRange(fromMs, toMs).firstOrNull()
+        if (existing != null) {
+            activeSection = NavSection.DIARY
+            selectDiary(existing)
+        } else {
+            createNewDiary(date)
+        }
+    }
+
     fun saveDiary(postId: Long, title: String, text: String) {
         repository.updateDiaryContent(postId, title, text)
         val updated = repository.getPostById(postId)
@@ -293,6 +360,10 @@ class BookLifeAppState(
         val toMs = ym.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
         calendarMonthDiaries = repository.listDiariesInRange(fromMs, toMs)
         calendarMonthDoneBooks = repository.listDoneBooksInRange(fromMs, toMs)
+        val noteActivities = repository.listBookNoteActivitiesInRange(fromMs, toMs)
+        calendarMonthNoteBooksByDay = noteActivities
+            .groupBy { java.time.Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate().dayOfMonth }
+            .mapValues { (_, list) -> list.map { it.second }.distinctBy { it.id } }
         calendarMonthReadLogs = repository.getMonthlyReadLog(ym.year, ym.monthValue)
     }
 

@@ -33,6 +33,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mdiwebma.booklife.data.SettingRecord
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_add
+import writer.shared.generated.resources.bl_add_category_title
+import writer.shared.generated.resources.bl_add_short
+import writer.shared.generated.resources.bl_cancel
+import writer.shared.generated.resources.bl_categories_title
+import writer.shared.generated.resources.bl_category_books_header
+import writer.shared.generated.resources.bl_category_name_hint
+import writer.shared.generated.resources.bl_delete
+import writer.shared.generated.resources.bl_delete_category_msg
+import writer.shared.generated.resources.bl_delete_category_title
+import writer.shared.generated.resources.bl_no_books_in_category
+import writer.shared.generated.resources.bl_no_categories
+import writer.shared.generated.resources.bl_select_category_msg
 
 @Composable
 fun CategoryManagerPane(
@@ -56,14 +71,14 @@ fun CategoryManagerPane(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("🏷 카테고리 (${categories.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { showAddDialog = true }) { Text("+ 추가", style = MaterialTheme.typography.labelSmall) }
+                Text(stringResource(Res.string.bl_categories_title, categories.size), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { showAddDialog = true }) { Text(stringResource(Res.string.bl_add_short), style = MaterialTheme.typography.labelSmall) }
             }
             HorizontalDivider()
 
             if (categories.isEmpty()) {
                 Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-                    Text("등록된 카테고리가 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.bl_no_categories), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -89,7 +104,7 @@ fun CategoryManagerPane(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "삭제",
+                                text = stringResource(Res.string.bl_delete),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.clickable {
@@ -113,13 +128,13 @@ fun CategoryManagerPane(
             val cat = selectedCategory
             if (cat == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("카테고리를 선택해 주세요.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.bl_select_category_msg), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
-                Text("${cat.name} (${booksInCategory.size}권)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text(stringResource(Res.string.bl_category_books_header, cat.name, booksInCategory.size), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 HorizontalDivider()
                 if (booksInCategory.isEmpty()) {
-                    Text("이 카테고리에 속한 책이 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.bl_no_books_in_category), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(booksInCategory, key = { it.id }) { book ->
@@ -160,12 +175,12 @@ fun CategoryManagerPane(
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            title = { Text("새 카테고리 추가") },
+            title = { Text(stringResource(Res.string.bl_add_category_title)) },
             text = {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    placeholder = { Text("카테고리 이름") },
+                    placeholder = { Text(stringResource(Res.string.bl_category_name_hint)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -179,16 +194,16 @@ fun CategoryManagerPane(
                         selectedCategory = created
                         showAddDialog = false
                     },
-                ) { Text("추가") }
+                ) { Text(stringResource(Res.string.bl_add)) }
             },
-            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("취소") } },
+            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(stringResource(Res.string.bl_cancel)) } },
         )
     }
 
     pendingDeleteCategory?.let { target ->
         DeleteConfirmDialog(
-            title = "카테고리 삭제",
-            message = "'${target.name}' 카테고리를 삭제하시겠습니까?",
+            title = stringResource(Res.string.bl_delete_category_title),
+            message = stringResource(Res.string.bl_delete_category_msg, target.name),
             onConfirm = {
                 pendingDeleteCategory = null
                 state.repository.deleteSetting(target.id)

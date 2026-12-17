@@ -36,12 +36,30 @@ import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.temporal.WeekFields
 import java.util.Locale
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_editing_status
+import writer.shared.generated.resources.bl_month_num_label
+import writer.shared.generated.resources.bl_plan_annual
+import writer.shared.generated.resources.bl_plan_hint_annual
+import writer.shared.generated.resources.bl_plan_hint_mission
+import writer.shared.generated.resources.bl_plan_hint_monthly
+import writer.shared.generated.resources.bl_plan_hint_weekly
+import writer.shared.generated.resources.bl_plan_mission
+import writer.shared.generated.resources.bl_plan_monthly
+import writer.shared.generated.resources.bl_plan_weekly
+import writer.shared.generated.resources.bl_planning_title
+import writer.shared.generated.resources.bl_save
+import writer.shared.generated.resources.bl_saved_check
+import writer.shared.generated.resources.bl_week_num_label
+import writer.shared.generated.resources.bl_year_label
 
-private enum class PlanTab(val label: String, val icon: String) {
-    MISSION("사명서", "📜"),
-    ANNUAL("연간 목표", "📅"),
-    MONTHLY("월간 계획", "🗓"),
-    WEEKLY("주간 실행", "✅"),
+private enum class PlanTab(val labelRes: StringResource, val icon: String) {
+    MISSION(Res.string.bl_plan_mission, "📜"),
+    ANNUAL(Res.string.bl_plan_annual, "📅"),
+    MONTHLY(Res.string.bl_plan_monthly, "🗓"),
+    WEEKLY(Res.string.bl_plan_weekly, "✅"),
 }
 
 @Composable
@@ -77,13 +95,11 @@ fun PlanningBoardPane(
             PlanTab.WEEKLY -> state.repository.getPlanning(capturedYear, capturedMonth, capturedWeek).weekly
         }
     }
-    val placeholderHint = remember(editorKey) {
-        when (capturedTab) {
-            PlanTab.MISSION -> "나의 사명서를 마크다운으로 작성하세요..."
-            PlanTab.ANNUAL -> "${capturedYear}년 연간 목표를 마크다운으로 작성하세요..."
-            PlanTab.MONTHLY -> "${capturedYear}년 ${capturedMonth}월 계획을 마크다운으로 작성하세요..."
-            PlanTab.WEEKLY -> "${capturedYear}년 ${capturedWeek}주차 실행 계획을 마크다운으로 작성하세요..."
-        }
+    val placeholderHint = when (capturedTab) {
+        PlanTab.MISSION -> stringResource(Res.string.bl_plan_hint_mission)
+        PlanTab.ANNUAL -> stringResource(Res.string.bl_plan_hint_annual, capturedYear)
+        PlanTab.MONTHLY -> stringResource(Res.string.bl_plan_hint_monthly, capturedYear, capturedMonth)
+        PlanTab.WEEKLY -> stringResource(Res.string.bl_plan_hint_weekly, capturedYear, capturedWeek)
     }
 
     val hyphenState = remember(editorKey) {
@@ -94,6 +110,8 @@ fun PlanningBoardPane(
     val rawTextFieldState = rememberTextFieldState(initialText = rawDbMarkdown)
     var dirtyCounter by remember(editorKey) { mutableStateOf(0) }
     var savedNotice by remember(editorKey) { mutableStateOf("") }
+    val savedLabel = stringResource(Res.string.bl_saved_check)
+    val editingLabel = stringResource(Res.string.bl_editing_status)
 
     // 각 editorKey 시점의 (tab, year, month, week)를 값으로 고정 캡처해,
     // 탭 전환 직후 DisposableEffect.onDispose가 새 탭으로 덮어쓰는 버그를 원천 차단한다.
@@ -106,14 +124,14 @@ fun PlanningBoardPane(
             PlanTab.WEEKLY -> state.repository.saveWeeklyPlanning(y, w, md)
         }
         lastSavedMarkdown = md
-        savedNotice = "저장됨 ✓"
+        savedNotice = savedLabel
     }
 
     LaunchedEffect(editorKey, dirtyCounter) {
         if (dirtyCounter == 0) return@LaunchedEffect
         val currentMd = hyphenState.toMarkdownClean()
         if (currentMd == lastSavedMarkdown) return@LaunchedEffect
-        savedNotice = "편집 중..."
+        savedNotice = editingLabel
         delay(600)
         persistFor(capturedTab, capturedYear, capturedMonth, capturedWeek, hyphenState.toMarkdownClean())
     }
@@ -149,22 +167,22 @@ fun PlanningBoardPane(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("🎯 사명서 · 플래닝", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(Res.string.bl_planning_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
 
                     if (activeTab != PlanTab.MISSION) {
                         TextButton(onClick = { year-- }) { Text("◀") }
-                        Text("${year}년", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(Res.string.bl_year_label, year), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         TextButton(onClick = { year++ }) { Text("▶") }
                     }
                     if (activeTab == PlanTab.MONTHLY) {
                         TextButton(onClick = { if (month > 1) month-- else { month = 12; year-- } }) { Text("◀") }
-                        Text("${month}월", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(Res.string.bl_month_num_label, month), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         TextButton(onClick = { if (month < 12) month++ else { month = 1; year++ } }) { Text("▶") }
                     }
                     if (activeTab == PlanTab.WEEKLY) {
                         TextButton(onClick = { if (week > 1) week-- }) { Text("◀") }
-                        Text("${week}주차", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(Res.string.bl_week_num_label, week), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         TextButton(onClick = { if (week < 53) week++ }) { Text("▶") }
                     }
 
@@ -173,7 +191,7 @@ fun PlanningBoardPane(
                     }
                     Button(onClick = {
                         persistFor(capturedTab, capturedYear, capturedMonth, capturedWeek, hyphenState.toMarkdownClean())
-                    }) { Text("저장") }
+                    }) { Text(stringResource(Res.string.bl_save)) }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -181,7 +199,7 @@ fun PlanningBoardPane(
                         FilterChip(
                             selected = activeTab == tab,
                             onClick = { activeTab = tab },
-                            label = { Text("${tab.icon} ${tab.label}", style = MaterialTheme.typography.labelMedium) },
+                            label = { Text("${tab.icon} ${stringResource(tab.labelRes)}", style = MaterialTheme.typography.labelMedium) },
                         )
                     }
                 }
@@ -211,6 +229,9 @@ fun PlanningBoardPane(
                 )
             },
             editorScrollState = scrollState,
+            textSizePreset = state.editorTextSizePreset,
+            lineHeight = state.editorLineHeight,
+            fontFamily = state.editorComposeFontFamily,
             onMarkdownChange = {
                 if (hyphenState.toMarkdownClean() != lastSavedMarkdown) dirtyCounter++
             },

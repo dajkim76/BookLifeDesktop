@@ -628,6 +628,40 @@ class BookLifeRepository(
         ::mapPost,
     )
 
+    /**
+     * 지정 기간 내 독서 노트(comment.type = TYPE_BOOK_NOTE)가 작성된 날짜(created_time)와 책 쌍을 반환한다.
+     */
+    fun listBookNoteActivitiesInRange(fromMs: Long, toMs: Long): List<Pair<Long, PostRecord>> = driver.query(
+        """
+        SELECT c.created_time,
+               p.id, p.sync_id, p.created_time, p.updated_time, p.type, p.title, p.text, p.info, p.tag, p.app_tag, p.rating, p.favorite, p.calendar_time, p.is_mark_down
+        FROM comment c
+        JOIN post p ON p.id = c.post_id
+        WHERE c.type = ? AND p.type = ? AND c.created_time BETWEEN ? AND ?
+        ORDER BY c.created_time DESC, c.id DESC
+        """.trimIndent(),
+        arrayOf(BookLifeConst.TYPE_BOOK_NOTE, BookLifeConst.TYPE_BOOK, fromMs, toMs),
+    ) { row ->
+        val noteCreatedAt = row.getLong(0)
+        val book = PostRecord(
+            id = row.getLong(1),
+            syncId = row.getString(2),
+            createdTime = row.getLong(3),
+            updatedTime = row.getLong(4),
+            type = row.getInt(5),
+            title = row.getString(6),
+            text = row.getString(7),
+            info = row.getStringOrNull(8),
+            tag = row.getString(9),
+            appTag = row.getString(10),
+            rating = row.getInt(11),
+            favorite = row.getInt(12) != 0,
+            calendarTime = row.getLong(13),
+            isMarkDown = row.getInt(14) != 0,
+        )
+        noteCreatedAt to book
+    }
+
     fun getMonthlyReadLog(year: Int, month: Int): Map<Int, DayReadLogSummary> {
         val rawInfo = driver.query(
             "SELECT info FROM main_settings WHERE type = ? AND updated_time = ? AND favorite = ?",

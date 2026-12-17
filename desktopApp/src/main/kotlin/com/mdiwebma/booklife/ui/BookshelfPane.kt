@@ -73,6 +73,66 @@ import com.mdiwebma.writer.editor.createBookLineHyphenState
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.toMarkdownClean
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_add
+import writer.shared.generated.resources.bl_add_book
+import writer.shared.generated.resources.bl_add_book_title
+import writer.shared.generated.resources.bl_apply
+import writer.shared.generated.resources.bl_author
+import writer.shared.generated.resources.bl_author_label
+import writer.shared.generated.resources.bl_biblio_pages_section
+import writer.shared.generated.resources.bl_book_note_hint
+import writer.shared.generated.resources.bl_book_title
+import writer.shared.generated.resources.bl_book_title_required
+import writer.shared.generated.resources.bl_bookshelf_label
+import writer.shared.generated.resources.bl_bookshelves_multi
+import writer.shared.generated.resources.bl_cancel
+import writer.shared.generated.resources.bl_card
+import writer.shared.generated.resources.bl_category_label
+import writer.shared.generated.resources.bl_category_section
+import writer.shared.generated.resources.bl_close
+import writer.shared.generated.resources.bl_delete
+import writer.shared.generated.resources.bl_delete_book_msg
+import writer.shared.generated.resources.bl_delete_book_note_msg
+import writer.shared.generated.resources.bl_delete_book_note_title
+import writer.shared.generated.resources.bl_delete_book_title
+import writer.shared.generated.resources.bl_edit
+import writer.shared.generated.resources.bl_edit_book_meta_title
+import writer.shared.generated.resources.bl_edit_book_note_title
+import writer.shared.generated.resources.bl_edit_info
+import writer.shared.generated.resources.bl_export
+import writer.shared.generated.resources.bl_export_notes_dialog_title
+import writer.shared.generated.resources.bl_favorite
+import writer.shared.generated.resources.bl_favorite_star
+import writer.shared.generated.resources.bl_finish_reading
+import writer.shared.generated.resources.bl_isbn
+import writer.shared.generated.resources.bl_isbn_label
+import writer.shared.generated.resources.bl_linked_writings_header
+import writer.shared.generated.resources.bl_memo_title_hint
+import writer.shared.generated.resources.bl_no_book_notes
+import writer.shared.generated.resources.bl_no_books
+import writer.shared.generated.resources.bl_no_bookshelves
+import writer.shared.generated.resources.bl_page_short
+import writer.shared.generated.resources.bl_pages_unit
+import writer.shared.generated.resources.bl_pubdate
+import writer.shared.generated.resources.bl_pubdate_label
+import writer.shared.generated.resources.bl_publisher
+import writer.shared.generated.resources.bl_publisher_label
+import writer.shared.generated.resources.bl_read_pages
+import writer.shared.generated.resources.bl_save
+import writer.shared.generated.resources.bl_save_note
+import writer.shared.generated.resources.bl_search_books_hint
+import writer.shared.generated.resources.bl_split_off
+import writer.shared.generated.resources.bl_start_reading
+import writer.shared.generated.resources.bl_tab_book_memo
+import writer.shared.generated.resources.bl_tab_book_notes
+import writer.shared.generated.resources.bl_total_pages
+import writer.shared.generated.resources.bl_total_read_minutes
+import writer.shared.generated.resources.bl_uncategorized
+import writer.shared.generated.resources.bl_untitled
+import writer.shared.generated.resources.bl_view_grid
+import writer.shared.generated.resources.bl_view_list
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
@@ -150,13 +210,13 @@ fun BookshelfListPane(
                     state.bookSearchQuery = it
                     state.reloadBooks()
                 },
-                placeholder = { Text("책·노트 FTS 검색", style = MaterialTheme.typography.bodySmall) },
+                placeholder = { Text(stringResource(Res.string.bl_search_books_hint), style = MaterialTheme.typography.bodySmall) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 textStyle = MaterialTheme.typography.bodySmall,
             )
             TextButton(onClick = { state.bookGridMode = !state.bookGridMode }) {
-                Text(if (state.bookGridMode) "목록" else "그리드", style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(if (state.bookGridMode) Res.string.bl_view_list else Res.string.bl_view_grid), style = MaterialTheme.typography.labelSmall)
             }
         }
         HorizontalDivider()
@@ -164,9 +224,9 @@ fun BookshelfListPane(
         if (state.books.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("표시할 책이 없습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.bl_no_books), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { state.showAddBookDialog = true }) {
-                        Text("+ 책 추가")
+                        Text(stringResource(Res.string.bl_add_book))
                     }
                 }
             }
@@ -194,7 +254,7 @@ fun BookshelfListPane(
                                 modifier = Modifier.align(Alignment.CenterHorizontally),
                             )
                             Text(
-                                text = book.title.ifBlank { "(제목 없음)" },
+                                text = book.title.ifBlank { stringResource(Res.string.bl_untitled) },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
@@ -241,7 +301,7 @@ fun BookshelfListPane(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = book.title.ifBlank { "(제목 없음)" },
+                                    text = book.title.ifBlank { stringResource(Res.string.bl_untitled) },
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1,
@@ -258,7 +318,7 @@ fun BookshelfListPane(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = author.ifBlank { BookLifeConst.readStateLabel(book.readState()) },
+                                    text = author.ifBlank { readStateLabelRes(book.readState()) },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -326,7 +386,7 @@ fun BookDetailPane(
                         height = if (compactSplit) 80.dp else 116.dp,
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val displayBookTitle = bookInfo.bookItem?.title?.takeIf { it.isNotBlank() } ?: book.title.ifBlank { "(제목 없음)" }
+                        val displayBookTitle = bookInfo.bookItem?.title?.takeIf { it.isNotBlank() } ?: book.title.ifBlank { stringResource(Res.string.bl_untitled) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = displayBookTitle,
@@ -335,7 +395,7 @@ fun BookDetailPane(
                                 modifier = Modifier.weight(1f),
                             )
                             if (onCloseSplit != null) {
-                                TextButton(onClick = onCloseSplit) { Text("분할 닫기") }
+                                TextButton(onClick = onCloseSplit) { Text(stringResource(Res.string.bl_split_off)) }
                             } else {
                                 val isTimingThisBook = state.readingTimer?.bookId == book.id
                                 TextButton(onClick = {
@@ -345,7 +405,7 @@ fun BookDetailPane(
                                         state.startReadingTimer(book)
                                     }
                                 }) {
-                                    Text(if (isTimingThisBook) "⏹ 독서 완료" else "▶ 독서 시작")
+                                    Text(stringResource(if (isTimingThisBook) Res.string.bl_finish_reading else Res.string.bl_start_reading))
                                 }
                                 TextButton(onClick = {
                                     state.updateSelectedBook(
@@ -357,13 +417,14 @@ fun BookDetailPane(
                                         bookInfo = bookInfo,
                                     )
                                 }) {
-                                    Text(if (book.favorite) "★ 즐겨찾기" else "☆ 즐겨찾기")
+                                    Text(if (book.favorite) stringResource(Res.string.bl_favorite_star) else "☆ ${stringResource(Res.string.bl_favorite)}")
                                 }
                                 TextButton(onClick = { showEditBookMetaDialog = true }) {
-                                    Text("정보 편집")
+                                    Text(stringResource(Res.string.bl_edit_info))
                                 }
+                                val exportTitle = stringResource(Res.string.bl_export_notes_dialog_title)
                                 TextButton(onClick = {
-                                    val fd = FileDialog(null as Frame?, "독서 노트 내보내기 (HTML/인쇄용 PDF)", FileDialog.SAVE)
+                                    val fd = FileDialog(null as Frame?, exportTitle, FileDialog.SAVE)
                                     val safeTitle = book.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
                                     fd.file = "$safeTitle.html"
                                     fd.isVisible = true
@@ -375,30 +436,30 @@ fun BookDetailPane(
                                         runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(out.toURI()) }
                                     }
                                 }) {
-                                    Text("내보내기")
+                                    Text(stringResource(Res.string.bl_export))
                                 }
                                 TextButton(onClick = { showDeleteBookConfirm = true }) {
-                                    Text("삭제", color = MaterialTheme.colorScheme.error)
+                                    Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
 
                         val metaLine1 = listOfNotNull(
-                            bookInfo.bookItem?.author?.takeIf { it.isNotBlank() }?.let { "저자: $it" },
-                            bookInfo.bookItem?.publisher?.takeIf { it.isNotBlank() }?.let { "출판사: $it" },
-                            bookInfo.bookItem?.pubdate?.takeIf { it.isNotBlank() }?.let { "출간: $it" },
+                            bookInfo.bookItem?.author?.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.bl_author_label, it) },
+                            bookInfo.bookItem?.publisher?.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.bl_publisher_label, it) },
+                            bookInfo.bookItem?.pubdate?.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.bl_pubdate_label, it) },
                         ).joinToString(" · ")
                         if (metaLine1.isNotBlank()) {
                             Text(metaLine1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
 
                         val metaLine2 = listOfNotNull(
-                            bookInfo.bookItem?.isbn?.takeIf { it.isNotBlank() }?.let { "ISBN: $it" },
-                            bookInfo.page.takeIf { it > 0 }?.let { "${it}쪽" },
-                            bookInfo.readMinutes.takeIf { it > 0 }?.let { "누적 독서 ${it}분" },
-                            bookInfo.category.takeIf { it.isNotBlank() }?.let { "분류: ${categoryNameMap[it] ?: it}" },
+                            bookInfo.bookItem?.isbn?.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.bl_isbn_label, it) },
+                            bookInfo.page.takeIf { it > 0 }?.let { stringResource(Res.string.bl_pages_unit, it) },
+                            bookInfo.readMinutes.takeIf { it > 0 }?.let { stringResource(Res.string.bl_total_read_minutes, it) },
+                            bookInfo.category.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.bl_category_label, categoryNameMap[it] ?: it) },
                             book.bookshelfTokens().takeIf { it.isNotEmpty() }?.let { tokens ->
-                                "책장: " + tokens.joinToString(", ") { bookshelfNameMap[it] ?: it }
+                                stringResource(Res.string.bl_bookshelf_label, tokens.joinToString(", ") { bookshelfNameMap[it] ?: it })
                             },
                         ).joinToString(" · ")
                         if (metaLine2.isNotBlank()) {
@@ -445,7 +506,7 @@ fun BookDetailPane(
                                         bookInfo = bookInfo,
                                     )
                                 },
-                                label = { Text(BookLifeConst.readStateLabel(rs), style = MaterialTheme.typography.labelSmall) },
+                                label = { Text(readStateLabelRes(rs), style = MaterialTheme.typography.labelSmall) },
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -482,7 +543,7 @@ fun BookDetailPane(
                             OutlinedTextField(
                                 value = progressDraft,
                                 onValueChange = { v -> progressDraft = v.filter { it.isDigit() } },
-                                label = { Text("쪽") },
+                                label = { Text(stringResource(Res.string.bl_page_short)) },
                                 singleLine = true,
                                 modifier = Modifier.width(80.dp),
                                 textStyle = MaterialTheme.typography.labelSmall,
@@ -499,7 +560,7 @@ fun BookDetailPane(
                                     bookInfo = bookInfo.copy(upToPage = nextPage),
                                 )
                             }) {
-                                Text("적용", style = MaterialTheme.typography.labelSmall)
+                                Text(stringResource(Res.string.bl_apply), style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -547,12 +608,12 @@ fun BookDetailPane(
             FilterChip(
                 selected = activeDetailTab == 0,
                 onClick = { activeDetailTab = 0 },
-                label = { Text("📝 독서 노트 (${comments.size})", style = MaterialTheme.typography.labelSmall) },
+                label = { Text(stringResource(Res.string.bl_tab_book_notes, comments.size), style = MaterialTheme.typography.labelSmall) },
             )
             FilterChip(
                 selected = activeDetailTab == 1,
                 onClick = { activeDetailTab = 1 },
-                label = { Text("✍️ 책 메모 (마크다운)", style = MaterialTheme.typography.labelSmall) },
+                label = { Text(stringResource(Res.string.bl_tab_book_memo), style = MaterialTheme.typography.labelSmall) },
             )
         }
         HorizontalDivider()
@@ -605,7 +666,7 @@ fun BookDetailPane(
                     decorationBox = { inner ->
                         if (memoTitleDraft.isEmpty()) {
                             Text(
-                                "메모 제목을 입력하세요",
+                                stringResource(Res.string.bl_memo_title_hint),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             )
@@ -637,6 +698,9 @@ fun BookDetailPane(
                 imageConfig = bookImageConfig,
                 linkConfig = bookLinkConfig,
                 editorScrollState = memoScroll,
+                textSizePreset = state.editorTextSizePreset,
+                lineHeight = state.editorLineHeight,
+                fontFamily = state.editorComposeFontFamily,
                 onMarkdownChange = { memoDirtyCounter++ },
             )
         } else {
@@ -660,8 +724,11 @@ fun BookDetailPane(
                             showToolbar = true,
                             imageConfig = bookImageConfig,
                             linkConfig = bookLinkConfig,
-                            hintText = "독서 노트를 마크다운으로 작성하세요 (이미지·서식 지원)...",
+                            hintText = stringResource(Res.string.bl_book_note_hint),
                             editorScrollState = composerScroll,
+                            textSizePreset = state.editorTextSizePreset,
+                            lineHeight = state.editorLineHeight,
+                            fontFamily = state.editorComposeFontFamily,
                             onMarkdownChange = { noteComposerDirty++ },
                         )
                     }
@@ -673,7 +740,7 @@ fun BookDetailPane(
                         OutlinedTextField(
                             value = notePageDraft,
                             onValueChange = { v -> notePageDraft = v.filter { it.isDigit() } },
-                            placeholder = { Text("페이지") },
+                            placeholder = { Text(stringResource(Res.string.bl_page_short)) },
                             singleLine = true,
                             modifier = Modifier.width(96.dp),
                             textStyle = MaterialTheme.typography.bodySmall,
@@ -704,7 +771,7 @@ fun BookDetailPane(
                                 }
                             },
                         ) {
-                            Text("노트 저장")
+                            Text(stringResource(Res.string.bl_save_note))
                         }
                     }
                 }
@@ -719,7 +786,7 @@ fun BookDetailPane(
                 if (comments.isEmpty()) {
                     item {
                         Text(
-                            "아직 작성된 독서 노트가 없습니다.",
+                            stringResource(Res.string.bl_no_book_notes),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 12.dp),
@@ -756,7 +823,7 @@ fun BookDetailPane(
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
-                                        text = "편집",
+                                        text = stringResource(Res.string.bl_edit),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
@@ -764,7 +831,7 @@ fun BookDetailPane(
                                             .padding(horizontal = 6.dp),
                                     )
                                     Text(
-                                        text = "카드",
+                                        text = stringResource(Res.string.bl_card),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
@@ -782,7 +849,7 @@ fun BookDetailPane(
                                             .padding(horizontal = 6.dp),
                                     )
                                     Text(
-                                        text = "삭제",
+                                        text = stringResource(Res.string.bl_delete),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.clickable {
@@ -841,7 +908,7 @@ fun BookDetailPane(
                     item {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "이 책을 연결한 글 (${backlinks.size})",
+                            stringResource(Res.string.bl_linked_writings_header, backlinks.size),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -859,7 +926,7 @@ fun BookDetailPane(
                                 },
                         ) {
                             Text(
-                                text = "✍️ ${writing.title.ifBlank { "(제목 없음)" }}",
+                                text = "✍️ ${writing.title.ifBlank { stringResource(Res.string.bl_untitled) }}",
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(10.dp),
                             )
@@ -885,7 +952,7 @@ fun BookDetailPane(
                             .clip(RoundedCornerShape(8.dp)),
                     )
                 },
-                confirmButton = { TextButton(onClick = { lightboxImageFile = null }) { Text("닫기") } },
+                confirmButton = { TextButton(onClick = { lightboxImageFile = null }) { Text(stringResource(Res.string.bl_close)) } },
             )
         }
 
@@ -905,7 +972,7 @@ fun BookDetailPane(
 
             AlertDialog(
                 onDismissRequest = { editingNote = null },
-                title = { Text("독서 노트 편집") },
+                title = { Text(stringResource(Res.string.bl_edit_book_note_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
@@ -915,7 +982,7 @@ fun BookDetailPane(
                             OutlinedTextField(
                                 value = editPage,
                                 onValueChange = { editPage = it.filter(Char::isDigit) },
-                                label = { Text("페이지") },
+                                label = { Text(stringResource(Res.string.bl_page_short)) },
                                 singleLine = true,
                                 modifier = Modifier.width(100.dp),
                             )
@@ -940,6 +1007,9 @@ fun BookDetailPane(
                                 imageConfig = bookImageConfig,
                                 linkConfig = bookLinkConfig,
                                 editorScrollState = editScroll,
+                                textSizePreset = state.editorTextSizePreset,
+                                lineHeight = state.editorLineHeight,
+                                fontFamily = state.editorComposeFontFamily,
                             )
                         }
                     }
@@ -959,9 +1029,9 @@ fun BookDetailPane(
                             state.selectBook(book)
                             editingNote = null
                         },
-                    ) { Text("저장") }
+                    ) { Text(stringResource(Res.string.bl_save)) }
                 },
-                dismissButton = { TextButton(onClick = { editingNote = null }) { Text("취소") } },
+                dismissButton = { TextButton(onClick = { editingNote = null }) { Text(stringResource(Res.string.bl_cancel)) } },
             )
         }
 
@@ -1000,8 +1070,8 @@ fun BookDetailPane(
 
         if (showDeleteBookConfirm) {
             DeleteConfirmDialog(
-                title = "책 삭제",
-                message = "'${bookInfo.bookItem?.title?.ifBlank { book.title } ?: book.title}'과(와) 연결된 모든 독서 노트를 삭제하시겠습니까?",
+                title = stringResource(Res.string.bl_delete_book_title),
+                message = stringResource(Res.string.bl_delete_book_msg, bookInfo.bookItem?.title?.ifBlank { book.title } ?: book.title),
                 onConfirm = {
                     showDeleteBookConfirm = false
                     state.repository.deletePost(book.id)
@@ -1013,8 +1083,8 @@ fun BookDetailPane(
 
         pendingDeleteComment?.let { target ->
             DeleteConfirmDialog(
-                title = "독서 노트 삭제",
-                message = "선택한 독서 노트를 삭제하시겠습니까?",
+                title = stringResource(Res.string.bl_delete_book_note_title),
+                message = stringResource(Res.string.bl_delete_book_note_msg),
                 onConfirm = {
                     pendingDeleteComment = null
                     state.repository.deleteComment(target.id)
@@ -1049,7 +1119,7 @@ private fun EditBookMetaDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("책 정보 · 분류 · 책장 편집") },
+        title = { Text(stringResource(Res.string.bl_edit_book_meta_title)) },
         text = {
             Column(
                 modifier = Modifier
@@ -1059,9 +1129,9 @@ private fun EditBookMetaDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Bookshelf multi-selector (상단 배치로 즉시 접근)
-                Text("책장 (복수 선택 가능)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(Res.string.bl_bookshelves_multi), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 if (allBookshelves.isEmpty()) {
-                    Text("등록된 책장이 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.bl_no_bookshelves), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         allBookshelves.forEach { shelf ->
@@ -1080,12 +1150,12 @@ private fun EditBookMetaDialog(
                 HorizontalDivider()
 
                 // Category selector
-                Text("분류 (카테고리)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(Res.string.bl_category_section), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     FilterChip(
                         selected = selectedCategory.isBlank(),
                         onClick = { selectedCategory = "" },
-                        label = { Text("미분류", style = MaterialTheme.typography.labelSmall) },
+                        label = { Text(stringResource(Res.string.bl_uncategorized), style = MaterialTheme.typography.labelSmall) },
                     )
                     allCategories.forEach { cat ->
                         FilterChip(
@@ -1099,19 +1169,19 @@ private fun EditBookMetaDialog(
                 HorizontalDivider()
 
                 // 서지/페이지 정보
-                Text("서지 · 페이지 정보", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(value = bookTitle, onValueChange = { bookTitle = it }, label = { Text("책 제목") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(stringResource(Res.string.bl_biblio_pages_section), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(value = bookTitle, onValueChange = { bookTitle = it }, label = { Text(stringResource(Res.string.bl_book_title)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text("저자") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = publisher, onValueChange = { publisher = it }, label = { Text("출판사") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text(stringResource(Res.string.bl_author)) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = publisher, onValueChange = { publisher = it }, label = { Text(stringResource(Res.string.bl_publisher)) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = totalPages, onValueChange = { totalPages = it.filter(Char::isDigit) }, label = { Text("총 페이지") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = upToPage, onValueChange = { upToPage = it.filter(Char::isDigit) }, label = { Text("읽은 페이지") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = totalPages, onValueChange = { totalPages = it.filter(Char::isDigit) }, label = { Text(stringResource(Res.string.bl_total_pages)) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = upToPage, onValueChange = { upToPage = it.filter(Char::isDigit) }, label = { Text(stringResource(Res.string.bl_read_pages)) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = pubdate, onValueChange = { pubdate = it }, label = { Text("출간일") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = isbn, onValueChange = { isbn = it }, label = { Text("ISBN") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = pubdate, onValueChange = { pubdate = it }, label = { Text(stringResource(Res.string.bl_pubdate)) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = isbn, onValueChange = { isbn = it }, label = { Text(stringResource(Res.string.bl_isbn)) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
             }
         },
@@ -1134,9 +1204,9 @@ private fun EditBookMetaDialog(
                     )
                     onSave(updatedInfo, selectedShelves.toList())
                 },
-            ) { Text("저장") }
+            ) { Text(stringResource(Res.string.bl_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_cancel)) } },
     )
 }
 
@@ -1154,22 +1224,22 @@ fun AddBookDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("새 책 추가") },
+        title = { Text(stringResource(Res.string.bl_add_book_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("제목 *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text("저자") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = publisher, onValueChange = { publisher = it }, label = { Text("출판사") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(stringResource(Res.string.bl_book_title_required)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text(stringResource(Res.string.bl_author)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = publisher, onValueChange = { publisher = it }, label = { Text(stringResource(Res.string.bl_publisher)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = pages, onValueChange = { pages = it.filter(Char::isDigit) }, label = { Text("총 페이지") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = isbn, onValueChange = { isbn = it }, label = { Text("ISBN") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = pages, onValueChange = { pages = it.filter(Char::isDigit) }, label = { Text(stringResource(Res.string.bl_total_pages)) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = isbn, onValueChange = { isbn = it }, label = { Text(stringResource(Res.string.bl_isbn)) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BookLifeConst.ALL_READ_STATES.forEach { rs ->
                         FilterChip(
                             selected = readState == rs,
                             onClick = { readState = rs },
-                            label = { Text(BookLifeConst.readStateLabel(rs), style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(readStateLabelRes(rs), style = MaterialTheme.typography.labelSmall) },
                         )
                     }
                 }
@@ -1179,8 +1249,8 @@ fun AddBookDialog(
             Button(
                 enabled = title.isNotBlank(),
                 onClick = { onConfirm(title, author, publisher, isbn, pages.toIntOrNull() ?: 0, readState) },
-            ) { Text("추가") }
+            ) { Text(stringResource(Res.string.bl_add)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_cancel)) } },
     )
 }

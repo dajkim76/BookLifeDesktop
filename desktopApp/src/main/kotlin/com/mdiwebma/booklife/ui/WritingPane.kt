@@ -62,6 +62,45 @@ import com.mdiwebma.writer.editor.createBookLineHyphenState
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.toMarkdownClean
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_attachments_count
+import writer.shared.generated.resources.bl_cancel
+import writer.shared.generated.resources.bl_chars_no_spaces
+import writer.shared.generated.resources.bl_chars_with_spaces
+import writer.shared.generated.resources.bl_close
+import writer.shared.generated.resources.bl_delete
+import writer.shared.generated.resources.bl_delete_writing_msg
+import writer.shared.generated.resources.bl_delete_writing_note_msg
+import writer.shared.generated.resources.bl_delete_writing_note_title
+import writer.shared.generated.resources.bl_delete_writing_title
+import writer.shared.generated.resources.bl_doc_stats
+import writer.shared.generated.resources.bl_edit
+import writer.shared.generated.resources.bl_edit_writing_note_title
+import writer.shared.generated.resources.bl_insert_book_link_title
+import writer.shared.generated.resources.bl_inspector_title
+import writer.shared.generated.resources.bl_link_book
+import writer.shared.generated.resources.bl_linked_books_count
+import writer.shared.generated.resources.bl_new_writing
+import writer.shared.generated.resources.bl_new_writing_short
+import writer.shared.generated.resources.bl_no_attachments
+import writer.shared.generated.resources.bl_no_folder_item
+import writer.shared.generated.resources.bl_no_headings
+import writer.shared.generated.resources.bl_no_linked_books
+import writer.shared.generated.resources.bl_no_writing_notes
+import writer.shared.generated.resources.bl_no_writings
+import writer.shared.generated.resources.bl_outline_count
+import writer.shared.generated.resources.bl_save
+import writer.shared.generated.resources.bl_save_note
+import writer.shared.generated.resources.bl_search_writings_hint
+import writer.shared.generated.resources.bl_select_folder_title
+import writer.shared.generated.resources.bl_tab_writing_body
+import writer.shared.generated.resources.bl_tab_writing_notes
+import writer.shared.generated.resources.bl_uncategorized
+import writer.shared.generated.resources.bl_untitled
+import writer.shared.generated.resources.bl_word_count
+import writer.shared.generated.resources.bl_writing_note_hint
+import writer.shared.generated.resources.bl_writing_title_hint
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -89,13 +128,13 @@ fun WritingListPane(
                     state.writingSearchQuery = it
                     state.reloadWritings()
                 },
-                placeholder = { Text("글 FTS 검색", style = MaterialTheme.typography.bodySmall) },
+                placeholder = { Text(stringResource(Res.string.bl_search_writings_hint), style = MaterialTheme.typography.bodySmall) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 textStyle = MaterialTheme.typography.bodySmall,
             )
             TextButton(onClick = { state.createNewWriting() }) {
-                Text("+ 새 글", style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(Res.string.bl_new_writing_short), style = MaterialTheme.typography.labelSmall)
             }
         }
         HorizontalDivider()
@@ -103,8 +142,8 @@ fun WritingListPane(
         if (state.writings.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("작성된 글이 없습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { state.createNewWriting() }) { Text("+ 새 글 쓰기") }
+                    Text(stringResource(Res.string.bl_no_writings), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { state.createNewWriting() }) { Text(stringResource(Res.string.bl_new_writing)) }
                 }
             }
         } else {
@@ -122,7 +161,7 @@ fun WritingListPane(
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
                         Text(
-                            text = post.title.ifBlank { "제목 없음" },
+                            text = post.title.ifBlank { stringResource(Res.string.bl_untitled) },
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
@@ -176,7 +215,8 @@ fun WritingEditorPane(
     var pendingDeleteNote by remember(post.id) { mutableStateOf<CommentRecord?>(null) }
 
     val currentFolderToken = post.folderTokens().firstOrNull()
-    val currentFolderName = state.folders.firstOrNull { it.value == currentFolderToken }?.name ?: "미분류"
+    val currentFolderName = state.folders.firstOrNull { it.value == currentFolderToken }?.name
+        ?: stringResource(Res.string.bl_uncategorized)
 
     val writingComments = state.selectedWritingComments
     val noteDateFmt = remember { SimpleDateFormat("yyyy.MM.dd HH:mm", Locale.getDefault()) }
@@ -248,7 +288,7 @@ fun WritingEditorPane(
                 decorationBox = { inner ->
                     if (titleDraft.isEmpty()) {
                         Text(
-                            "제목을 입력하세요",
+                            stringResource(Res.string.bl_writing_title_hint),
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                         )
@@ -260,10 +300,10 @@ fun WritingEditorPane(
                 Text("📂 $currentFolderName", style = MaterialTheme.typography.labelMedium)
             }
             TextButton(onClick = { showBookLinkPicker = true }) {
-                Text("📚 책 연결", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(Res.string.bl_link_book), style = MaterialTheme.typography.labelMedium)
             }
             TextButton(onClick = { showDeleteWritingConfirm = true }) {
-                Text("삭제", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
             }
         }
         HorizontalDivider()
@@ -280,12 +320,12 @@ fun WritingEditorPane(
             FilterChip(
                 selected = activeWritingTab == 0,
                 onClick = { activeWritingTab = 0 },
-                label = { Text("✍️ 본문 (마크다운)", style = MaterialTheme.typography.labelSmall) },
+                label = { Text(stringResource(Res.string.bl_tab_writing_body), style = MaterialTheme.typography.labelSmall) },
             )
             FilterChip(
                 selected = activeWritingTab == 1,
                 onClick = { activeWritingTab = 1 },
-                label = { Text("📝 글 노트 (${writingComments.size})", style = MaterialTheme.typography.labelSmall) },
+                label = { Text(stringResource(Res.string.bl_tab_writing_notes, writingComments.size), style = MaterialTheme.typography.labelSmall) },
             )
         }
         HorizontalDivider()
@@ -315,6 +355,9 @@ fun WritingEditorPane(
                 imageConfig = imageConfig,
                 linkConfig = linkConfig,
                 editorScrollState = scrollState,
+                textSizePreset = state.editorTextSizePreset,
+                lineHeight = state.editorLineHeight,
+                fontFamily = state.editorComposeFontFamily,
                 onMarkdownChange = {
                     dirtyCounter++
                     onMarkdownSnapshotChanged(hyphenState.toMarkdownClean())
@@ -341,8 +384,11 @@ fun WritingEditorPane(
                             showToolbar = true,
                             imageConfig = imageConfig,
                             linkConfig = linkConfig,
-                            hintText = "글 노트를 마크다운으로 작성하세요 (이미지·서식 지원)...",
+                            hintText = stringResource(Res.string.bl_writing_note_hint),
                             editorScrollState = composerScroll,
+                            textSizePreset = state.editorTextSizePreset,
+                            lineHeight = state.editorLineHeight,
+                            fontFamily = state.editorComposeFontFamily,
                             onMarkdownChange = { noteComposerDirty++ },
                         )
                     }
@@ -367,7 +413,7 @@ fun WritingEditorPane(
                                     composerResetKey++
                                 }
                             },
-                        ) { Text("노트 저장") }
+                        ) { Text(stringResource(Res.string.bl_save_note)) }
                     }
                 }
             }
@@ -381,7 +427,7 @@ fun WritingEditorPane(
                 if (writingComments.isEmpty()) {
                     item {
                         Text(
-                            "아직 작성된 글 노트가 없습니다.",
+                            stringResource(Res.string.bl_no_writing_notes),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 12.dp),
@@ -413,7 +459,7 @@ fun WritingEditorPane(
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
-                                        text = "편집",
+                                        text = stringResource(Res.string.bl_edit),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
@@ -431,7 +477,7 @@ fun WritingEditorPane(
                                             .padding(horizontal = 6.dp),
                                     )
                                     Text(
-                                        text = "삭제",
+                                        text = stringResource(Res.string.bl_delete),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.clickable {
@@ -495,7 +541,7 @@ fun WritingEditorPane(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(8.dp)),
                     )
                 },
-                confirmButton = { TextButton(onClick = { lightboxImageFile = null }) { Text("닫기") } },
+                confirmButton = { TextButton(onClick = { lightboxImageFile = null }) { Text(stringResource(Res.string.bl_close)) } },
             )
         }
 
@@ -511,7 +557,7 @@ fun WritingEditorPane(
             val editScroll = rememberScrollState()
             AlertDialog(
                 onDismissRequest = { editingNote = null },
-                title = { Text("글 노트 편집") },
+                title = { Text(stringResource(Res.string.bl_edit_writing_note_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NoteAttachmentControls(
@@ -534,6 +580,9 @@ fun WritingEditorPane(
                                 imageConfig = imageConfig,
                                 linkConfig = linkConfig,
                                 editorScrollState = editScroll,
+                                textSizePreset = state.editorTextSizePreset,
+                                lineHeight = state.editorLineHeight,
+                                fontFamily = state.editorComposeFontFamily,
                             )
                         }
                     }
@@ -552,15 +601,15 @@ fun WritingEditorPane(
                             state.selectWriting(post)
                             editingNote = null
                         },
-                    ) { Text("저장") }
+                    ) { Text(stringResource(Res.string.bl_save)) }
                 },
-                dismissButton = { TextButton(onClick = { editingNote = null }) { Text("취소") } },
+                dismissButton = { TextButton(onClick = { editingNote = null }) { Text(stringResource(Res.string.bl_cancel)) } },
             )
         }
         if (showFolderPicker) {
             AlertDialog(
                 onDismissRequest = { showFolderPicker = false },
-                title = { Text("폴더 선택") },
+                title = { Text(stringResource(Res.string.bl_select_folder_title)) },
                 text = {
                     LazyColumn(modifier = Modifier.heightIn(max = 300.dp).fillMaxWidth()) {
                         item(key = "folder_none") {
@@ -578,7 +627,7 @@ fun WritingEditorPane(
                                     }
                                     .padding(vertical = 10.dp, horizontal = 8.dp),
                             ) {
-                                Text("📂 미분류 (폴더 없음)", style = MaterialTheme.typography.bodyMedium)
+                                Text("📂 ${stringResource(Res.string.bl_no_folder_item)}", style = MaterialTheme.typography.bodyMedium)
                             }
                             HorizontalDivider()
                         }
@@ -604,14 +653,14 @@ fun WritingEditorPane(
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { showFolderPicker = false }) { Text("닫기") } },
+                confirmButton = { TextButton(onClick = { showFolderPicker = false }) { Text(stringResource(Res.string.bl_close)) } },
             )
         }
 
         if (showDeleteWritingConfirm) {
             DeleteConfirmDialog(
-                title = "글 삭제",
-                message = "'${post.title.ifBlank { "제목 없음" }}' 글과 연결된 노트를 삭제하시겠습니까?",
+                title = stringResource(Res.string.bl_delete_writing_title),
+                message = stringResource(Res.string.bl_delete_writing_msg, post.title.ifBlank { stringResource(Res.string.bl_untitled) }),
                 onConfirm = {
                     showDeleteWritingConfirm = false
                     state.repository.deletePost(post.id)
@@ -623,8 +672,8 @@ fun WritingEditorPane(
 
         pendingDeleteNote?.let { target ->
             DeleteConfirmDialog(
-                title = "글 노트 삭제",
-                message = "선택한 글 노트를 삭제하시겠습니까?",
+                title = stringResource(Res.string.bl_delete_writing_note_title),
+                message = stringResource(Res.string.bl_delete_writing_note_msg),
                 onConfirm = {
                     pendingDeleteNote = null
                     state.repository.deleteComment(target.id)
@@ -638,7 +687,7 @@ fun WritingEditorPane(
     if (showBookLinkPicker) {
         AlertDialog(
             onDismissRequest = { showBookLinkPicker = false },
-            title = { Text("책 링크 삽입 (book:<syncId>)") },
+            title = { Text(stringResource(Res.string.bl_insert_book_link_title)) },
             text = {
                 LazyColumn(modifier = Modifier.height(300.dp).fillMaxWidth()) {
                     items(state.books, key = { it.id }) { book ->
@@ -662,7 +711,7 @@ fun WritingEditorPane(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showBookLinkPicker = false }) { Text("닫기") } },
+            confirmButton = { TextButton(onClick = { showBookLinkPicker = false }) { Text(stringResource(Res.string.bl_close)) } },
         )
     }
 }
@@ -703,23 +752,23 @@ fun WritingInspectorPane(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("인스펙터", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text(stringResource(Res.string.bl_inspector_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         HorizontalDivider()
 
         // Stats
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("문서 통계", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("글자수(공백 포함): $charCount", style = MaterialTheme.typography.bodySmall)
-            Text("글자수(공백 제외): $charNoSpace", style = MaterialTheme.typography.bodySmall)
-            Text("단어수: $wordCount", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(Res.string.bl_doc_stats), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.bl_chars_with_spaces, charCount), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(Res.string.bl_chars_no_spaces, charNoSpace), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(Res.string.bl_word_count, wordCount), style = MaterialTheme.typography.bodySmall)
         }
         HorizontalDivider()
 
         // Outline
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("목차 (${headings.size})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.bl_outline_count, headings.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (headings.isEmpty()) {
-                Text("헤딩(#)이 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(Res.string.bl_no_headings), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 headings.forEach { (level, text) ->
                     Text(
@@ -736,9 +785,9 @@ fun WritingInspectorPane(
 
         // Linked books
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("연결된 책 (${linkedBooks.size})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.bl_linked_books_count, linkedBooks.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (linkedBooks.isEmpty()) {
-                Text("연결된 책이 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(Res.string.bl_no_linked_books), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 linkedBooks.forEach { book ->
                     Surface(
@@ -763,9 +812,9 @@ fun WritingInspectorPane(
 
         // Images
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("첨부 파일 (${images.size})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.bl_attachments_count, images.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (images.isEmpty()) {
-                Text("첨부된 파일이 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(Res.string.bl_no_attachments), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 images.forEach { file ->
                     Text("• ${file.name}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

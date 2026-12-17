@@ -73,12 +73,70 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Date
 import java.util.Locale
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_add
+import writer.shared.generated.resources.bl_add_item_hint
+import writer.shared.generated.resources.bl_add_routine_short
+import writer.shared.generated.resources.bl_add_routine_title
+import writer.shared.generated.resources.bl_all_count
+import writer.shared.generated.resources.bl_badge_note
+import writer.shared.generated.resources.bl_badge_routine
+import writer.shared.generated.resources.bl_cancel
+import writer.shared.generated.resources.bl_close
+import writer.shared.generated.resources.bl_delete
+import writer.shared.generated.resources.bl_delete_diary_msg
+import writer.shared.generated.resources.bl_delete_diary_note_msg
+import writer.shared.generated.resources.bl_delete_diary_note_title
+import writer.shared.generated.resources.bl_delete_diary_title
+import writer.shared.generated.resources.bl_diary_note_hint
+import writer.shared.generated.resources.bl_diary_title_hint
+import writer.shared.generated.resources.bl_edit
+import writer.shared.generated.resources.bl_edit_diary_note_title
+import writer.shared.generated.resources.bl_empty_content
+import writer.shared.generated.resources.bl_favorite_star
+import writer.shared.generated.resources.bl_next_older
+import writer.shared.generated.resources.bl_no_diaries
+import writer.shared.generated.resources.bl_no_diary_notes
+import writer.shared.generated.resources.bl_no_routines
+import writer.shared.generated.resources.bl_prev_latest
+import writer.shared.generated.resources.bl_record_action
+import writer.shared.generated.resources.bl_routine_checklist_title
+import writer.shared.generated.resources.bl_routine_logs_header
+import writer.shared.generated.resources.bl_routine_name_required
+import writer.shared.generated.resources.bl_routine_tags_hint
+import writer.shared.generated.resources.bl_save
+import writer.shared.generated.resources.bl_save_note
+import writer.shared.generated.resources.bl_search_diaries_hint
+import writer.shared.generated.resources.bl_tab_diary_body
+import writer.shared.generated.resources.bl_tab_diary_notes
+import writer.shared.generated.resources.bl_today_checklist_header
+import writer.shared.generated.resources.bl_today_short
+import writer.shared.generated.resources.bl_write_today_diary
 
-private val DIARY_MONTH_FMT = DateTimeFormatter.ofPattern("yyyy년 M월", Locale.KOREAN)
-private val DIARY_DAY_FMT = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
-private val DIARY_FULL_FMT = DateTimeFormatter.ofPattern("yyyy년 M월 d일 EEEE", Locale.KOREAN)
+private val DIARY_MONTH_FMT: DateTimeFormatter
+    get() = if (Locale.getDefault().language == "ko") {
+        DateTimeFormatter.ofPattern("yyyy년 M월", Locale.KOREAN)
+    } else {
+        DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+    }
+
+private val DIARY_DAY_FMT: DateTimeFormatter
+    get() = if (Locale.getDefault().language == "ko") {
+        DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
+    } else {
+        DateTimeFormatter.ofPattern("MMM d (EEE)", Locale.getDefault())
+    }
+
+private val DIARY_FULL_FMT: DateTimeFormatter
+    get() = if (Locale.getDefault().language == "ko") {
+        DateTimeFormatter.ofPattern("yyyy년 M월 d일 EEEE", Locale.KOREAN)
+    } else {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault())
+    }
 
 private fun diaryLocalDate(post: PostRecord): LocalDate {
     val ts = if (post.calendarTime > 0L) post.calendarTime else post.createdTime
@@ -109,13 +167,13 @@ fun DiaryListPane(
                         state.diarySearchQuery = it
                         state.reloadDiaries()
                     },
-                    placeholder = { Text("일기 FTS 검색", style = MaterialTheme.typography.bodySmall) },
+                    placeholder = { Text(stringResource(Res.string.bl_search_diaries_hint), style = MaterialTheme.typography.bodySmall) },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                     textStyle = MaterialTheme.typography.bodySmall,
                 )
                 TextButton(onClick = { state.createNewDiary(LocalDate.now()) }) {
-                    Text("+ 오늘", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(Res.string.bl_today_short), style = MaterialTheme.typography.labelSmall)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -125,7 +183,7 @@ fun DiaryListPane(
                         state.diaryFavoriteOnly = false
                         state.reloadDiaries()
                     },
-                    label = { Text("전체 (${state.diaries.size})", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_all_count, state.diaries.size), style = MaterialTheme.typography.labelSmall) },
                 )
                 FilterChip(
                     selected = state.diaryFavoriteOnly,
@@ -133,7 +191,7 @@ fun DiaryListPane(
                         state.diaryFavoriteOnly = true
                         state.reloadDiaries()
                     },
-                    label = { Text("★ 즐겨찾기", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_favorite_star), style = MaterialTheme.typography.labelSmall) },
                 )
             }
         }
@@ -142,9 +200,9 @@ fun DiaryListPane(
         if (state.diaries.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("작성된 일기가 없습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.bl_no_diaries), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedButton(onClick = { state.createNewDiary(LocalDate.now()) }) {
-                        Text("+ 오늘 일기 쓰기")
+                        Text(stringResource(Res.string.bl_write_today_diary))
                     }
                 }
             }
@@ -188,7 +246,8 @@ fun DiaryListPane(
                                 }
                             }
                             val titleOrPreview = diary.title.ifBlank {
-                                diary.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(60) ?: "(내용 없음)"
+                                diary.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(60)
+                                    ?: stringResource(Res.string.bl_empty_content)
                             }
                             Text(
                                 text = titleOrPreview,
@@ -281,7 +340,7 @@ fun DiaryDetailPane(
                     TextButton(
                         enabled = currentIndex > 0,
                         onClick = { if (currentIndex > 0) state.selectDiary(state.diaries[currentIndex - 1]) },
-                    ) { Text("← 최신") }
+                    ) { Text(stringResource(Res.string.bl_prev_latest)) }
                     TextButton(
                         enabled = currentIndex in 0 until state.diaries.lastIndex,
                         onClick = {
@@ -289,7 +348,7 @@ fun DiaryDetailPane(
                                 state.selectDiary(state.diaries[currentIndex + 1])
                             }
                         },
-                    ) { Text("이전 →") }
+                    ) { Text(stringResource(Res.string.bl_next_older)) }
                     TextButton(onClick = {
                         state.repository.togglePostFavorite(diary.id, !diary.favorite)
                         state.reloadDiaries()
@@ -297,7 +356,7 @@ fun DiaryDetailPane(
                         Text(if (diary.favorite) "★" else "☆")
                     }
                     TextButton(onClick = { showDeleteDiaryConfirm = true }) {
-                        Text("삭제", color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
                     }
                 }
                 BasicTextField(
@@ -310,7 +369,7 @@ fun DiaryDetailPane(
                     decorationBox = { inner ->
                         if (titleDraft.isEmpty()) {
                             Text(
-                                "오늘의 한 줄 제목 (선택)",
+                                stringResource(Res.string.bl_diary_title_hint),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             )
@@ -334,12 +393,12 @@ fun DiaryDetailPane(
             FilterChip(
                 selected = activeDiaryTab == 0,
                 onClick = { activeDiaryTab = 0 },
-                label = { Text("📓 일기 본문", style = MaterialTheme.typography.labelSmall) },
+                label = { Text(stringResource(Res.string.bl_tab_diary_body), style = MaterialTheme.typography.labelSmall) },
             )
             FilterChip(
                 selected = activeDiaryTab == 1,
                 onClick = { activeDiaryTab = 1 },
-                label = { Text("💬 노트 · 루틴 (${comments.size})", style = MaterialTheme.typography.labelSmall) },
+                label = { Text(stringResource(Res.string.bl_tab_diary_notes, comments.size), style = MaterialTheme.typography.labelSmall) },
             )
         }
         HorizontalDivider()
@@ -366,6 +425,9 @@ fun DiaryDetailPane(
                 imageConfig = imageConfig,
                 linkConfig = linkConfig,
                 editorScrollState = editorScrollState,
+                textSizePreset = state.editorTextSizePreset,
+                lineHeight = state.editorLineHeight,
+                fontFamily = state.editorComposeFontFamily,
                 onMarkdownChange = { dirtyCounter++ },
             )
         } else {
@@ -389,8 +451,11 @@ fun DiaryDetailPane(
                             showToolbar = true,
                             imageConfig = imageConfig,
                             linkConfig = linkConfig,
-                            hintText = "일기 노트를 마크다운으로 작성하세요 (이미지·서식 지원)...",
+                            hintText = stringResource(Res.string.bl_diary_note_hint),
                             editorScrollState = composerScroll,
+                            textSizePreset = state.editorTextSizePreset,
+                            lineHeight = state.editorLineHeight,
+                            fontFamily = state.editorComposeFontFamily,
                             onMarkdownChange = { noteComposerDirty++ },
                         )
                     }
@@ -415,7 +480,7 @@ fun DiaryDetailPane(
                                     composerResetKey++
                                 }
                             },
-                        ) { Text("노트 저장") }
+                        ) { Text(stringResource(Res.string.bl_save_note)) }
                     }
                 }
             }
@@ -429,7 +494,7 @@ fun DiaryDetailPane(
                 if (comments.isEmpty()) {
                     item {
                         Text(
-                            "아직 작성된 일기 노트나 루틴 기록이 없습니다.",
+                            stringResource(Res.string.bl_no_diary_notes),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 12.dp),
@@ -457,7 +522,10 @@ fun DiaryDetailPane(
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     val header = buildList {
-                                        add(if (isRoutine) "✅ 루틴" else "💬 노트")
+                                        add(
+                                            if (isRoutine) stringResource(Res.string.bl_badge_routine)
+                                            else stringResource(Res.string.bl_badge_note),
+                                        )
                                         add(timeFmt.format(Date(comment.createdTime)))
                                         if (routineInfo != null && routineInfo.tag.isNotBlank()) add("#${routineInfo.tag}")
                                     }.joinToString(" · ")
@@ -468,7 +536,7 @@ fun DiaryDetailPane(
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
-                                        text = "편집",
+                                        text = stringResource(Res.string.bl_edit),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
@@ -476,7 +544,7 @@ fun DiaryDetailPane(
                                             .padding(horizontal = 6.dp),
                                     )
                                     Text(
-                                        text = "삭제",
+                                        text = stringResource(Res.string.bl_delete),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.clickable {
@@ -540,7 +608,7 @@ fun DiaryDetailPane(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(8.dp)),
                     )
                 },
-                confirmButton = { TextButton(onClick = { lightboxImageFile = null }) { Text("닫기") } },
+                confirmButton = { TextButton(onClick = { lightboxImageFile = null }) { Text(stringResource(Res.string.bl_close)) } },
             )
         }
 
@@ -556,7 +624,7 @@ fun DiaryDetailPane(
             val editScroll = rememberScrollState()
             AlertDialog(
                 onDismissRequest = { editingNote = null },
-                title = { Text("일기 노트 편집") },
+                title = { Text(stringResource(Res.string.bl_edit_diary_note_title)) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         NoteAttachmentControls(
@@ -579,6 +647,9 @@ fun DiaryDetailPane(
                                 imageConfig = imageConfig,
                                 linkConfig = linkConfig,
                                 editorScrollState = editScroll,
+                                textSizePreset = state.editorTextSizePreset,
+                                lineHeight = state.editorLineHeight,
+                                fontFamily = state.editorComposeFontFamily,
                             )
                         }
                     }
@@ -597,16 +668,16 @@ fun DiaryDetailPane(
                             state.selectDiary(diary)
                             editingNote = null
                         },
-                    ) { Text("저장") }
+                    ) { Text(stringResource(Res.string.bl_save)) }
                 },
-                dismissButton = { TextButton(onClick = { editingNote = null }) { Text("취소") } },
+                dismissButton = { TextButton(onClick = { editingNote = null }) { Text(stringResource(Res.string.bl_cancel)) } },
             )
         }
 
         if (showDeleteDiaryConfirm) {
             DeleteConfirmDialog(
-                title = "일기 삭제",
-                message = "${diaryLocalDate(diary).format(DIARY_FULL_FMT)} 일기와 연결된 노트를 삭제하시겠습니까?",
+                title = stringResource(Res.string.bl_delete_diary_title),
+                message = stringResource(Res.string.bl_delete_diary_msg, diaryLocalDate(diary).format(DIARY_FULL_FMT)),
                 onConfirm = {
                     showDeleteDiaryConfirm = false
                     state.repository.deletePost(diary.id)
@@ -619,8 +690,8 @@ fun DiaryDetailPane(
 
         pendingDeleteNote?.let { target ->
             DeleteConfirmDialog(
-                title = "일기 노트 삭제",
-                message = "선택한 노트/루틴 기록을 삭제하시겠습니까?",
+                title = stringResource(Res.string.bl_delete_diary_note_title),
+                message = stringResource(Res.string.bl_delete_diary_note_msg),
                 onConfirm = {
                     pendingDeleteNote = null
                     state.repository.deleteComment(target.id)
@@ -652,24 +723,24 @@ fun DiaryRoutineInspectorPane(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("루틴 · 체크리스트", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Text(stringResource(Res.string.bl_routine_checklist_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         HorizontalDivider()
 
         // Quick routine logger (TYPE_ROUTINE)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "루틴 기록",
+                stringResource(Res.string.bl_routine_logs_header),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = { showAddRoutineDialog = true }) {
-                Text("+ 루틴", style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(Res.string.bl_add_routine_short), style = MaterialTheme.typography.labelSmall)
             }
         }
 
         if (state.routines.isEmpty()) {
-            Text("등록된 루틴이 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.bl_no_routines), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             state.routines.forEach { routine ->
                 Surface(
@@ -689,7 +760,7 @@ fun DiaryRoutineInspectorPane(
                                 state.repository.createRoutineNote(diary, routine)
                                 state.selectDiary(diary)
                             }) {
-                                Text("기록", style = MaterialTheme.typography.labelSmall)
+                                Text(stringResource(Res.string.bl_record_action), style = MaterialTheme.typography.labelSmall)
                             }
                         }
                         val tags = routine.value.split(' ').filter { it.isNotBlank() }
@@ -715,7 +786,7 @@ fun DiaryRoutineInspectorPane(
         HorizontalDivider()
 
         // Diary checklist (DiaryInfo.checkList)
-        Text("오늘의 체크리스트", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(Res.string.bl_today_checklist_header), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         checkList.forEachIndexed { idx, item ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -738,7 +809,7 @@ fun DiaryRoutineInspectorPane(
             OutlinedTextField(
                 value = newCheckItemDraft,
                 onValueChange = { newCheckItemDraft = it },
-                placeholder = { Text("항목 추가", style = MaterialTheme.typography.bodySmall) },
+                placeholder = { Text(stringResource(Res.string.bl_add_item_hint), style = MaterialTheme.typography.bodySmall) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 textStyle = MaterialTheme.typography.bodySmall,
@@ -751,7 +822,7 @@ fun DiaryRoutineInspectorPane(
                     newCheckItemDraft = ""
                     state.reloadDiaries()
                 },
-            ) { Text("추가") }
+            ) { Text(stringResource(Res.string.bl_add)) }
         }
     }
 
@@ -760,11 +831,11 @@ fun DiaryRoutineInspectorPane(
         var tags by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddRoutineDialog = false },
-            title = { Text("새 루틴 추가") },
+            title = { Text(stringResource(Res.string.bl_add_routine_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("루틴 이름 *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = tags, onValueChange = { tags = it }, label = { Text("태그 (공백 구분, 선택)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(Res.string.bl_routine_name_required)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = tags, onValueChange = { tags = it }, label = { Text(stringResource(Res.string.bl_routine_tags_hint)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
@@ -775,9 +846,9 @@ fun DiaryRoutineInspectorPane(
                         state.routines = state.repository.listRoutines()
                         showAddRoutineDialog = false
                     },
-                ) { Text("추가") }
+                ) { Text(stringResource(Res.string.bl_add)) }
             },
-            dismissButton = { TextButton(onClick = { showAddRoutineDialog = false }) { Text("취소") } },
+            dismissButton = { TextButton(onClick = { showAddRoutineDialog = false }) { Text(stringResource(Res.string.bl_cancel)) } },
         )
     }
 }

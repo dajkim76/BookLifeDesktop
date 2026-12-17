@@ -39,6 +39,16 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.GalleryImageItem
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_all
+import writer.shared.generated.resources.bl_close
+import writer.shared.generated.resources.bl_filter_books
+import writer.shared.generated.resources.bl_filter_diaries
+import writer.shared.generated.resources.bl_filter_writings
+import writer.shared.generated.resources.bl_gallery_title
+import writer.shared.generated.resources.bl_go_to_source
+import writer.shared.generated.resources.bl_no_images
 
 @Composable
 fun ImageGalleryPane(
@@ -63,18 +73,18 @@ fun ImageGalleryPane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("🖼 이미지 모아보기 (${items.size})", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(stringResource(Res.string.bl_gallery_title, items.size), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            FilterChip(selected = filterType == null, onClick = { filterType = null }, label = { Text("전체") })
-            FilterChip(selected = filterType == BookLifeConst.TYPE_BOOK, onClick = { filterType = BookLifeConst.TYPE_BOOK }, label = { Text("책") })
-            FilterChip(selected = filterType == BookLifeConst.TYPE_DIARY, onClick = { filterType = BookLifeConst.TYPE_DIARY }, label = { Text("일기") })
-            FilterChip(selected = filterType == BookLifeConst.TYPE_WRITING, onClick = { filterType = BookLifeConst.TYPE_WRITING }, label = { Text("글쓰기") })
+            FilterChip(selected = filterType == null, onClick = { filterType = null }, label = { Text(stringResource(Res.string.bl_all)) })
+            FilterChip(selected = filterType == BookLifeConst.TYPE_BOOK, onClick = { filterType = BookLifeConst.TYPE_BOOK }, label = { Text(stringResource(Res.string.bl_filter_books)) })
+            FilterChip(selected = filterType == BookLifeConst.TYPE_DIARY, onClick = { filterType = BookLifeConst.TYPE_DIARY }, label = { Text(stringResource(Res.string.bl_filter_diaries)) })
+            FilterChip(selected = filterType == BookLifeConst.TYPE_WRITING, onClick = { filterType = BookLifeConst.TYPE_WRITING }, label = { Text(stringResource(Res.string.bl_filter_writings)) })
         }
         HorizontalDivider()
 
         if (items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("저장된 이미지가 없습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(Res.string.bl_no_images), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyVerticalGrid(
@@ -149,9 +159,9 @@ fun ImageGalleryPane(
                         }
                         lightboxItem = null
                     },
-                ) { Text("원본으로 이동") }
+                ) { Text(stringResource(Res.string.bl_go_to_source)) }
             },
-            dismissButton = { TextButton(onClick = { lightboxItem = null }) { Text("닫기") } },
+            dismissButton = { TextButton(onClick = { lightboxItem = null }) { Text(stringResource(Res.string.bl_close)) } },
         )
     }
 }

@@ -26,6 +26,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mdiwebma.booklife.data.ReadingTimerState
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_discard_log
+import writer.shared.generated.resources.bl_keep_reading
+import writer.shared.generated.resources.bl_pages_unit
+import writer.shared.generated.resources.bl_quick_note_optional
+import writer.shared.generated.resources.bl_read_minutes_label
+import writer.shared.generated.resources.bl_read_pages
+import writer.shared.generated.resources.bl_save
+import writer.shared.generated.resources.bl_save_reading_log_title
+import writer.shared.generated.resources.bl_timer_finish
+import writer.shared.generated.resources.bl_timer_pause
+import writer.shared.generated.resources.bl_timer_paused
+import writer.shared.generated.resources.bl_timer_resume
 
 @Composable
 fun SidebarReadingTimerWidget(
@@ -63,17 +77,21 @@ fun SidebarReadingTimerWidget(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = formatted + if (!timer.isRunning) " (일시정지)" else "",
+                text = formatted + if (!timer.isRunning) stringResource(Res.string.bl_timer_paused) else "",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onTogglePause) {
-                    Text(if (timer.isRunning) "⏸ 정지" else "▶ 재개", style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        if (timer.isRunning) stringResource(Res.string.bl_timer_pause)
+                        else stringResource(Res.string.bl_timer_resume),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
                 }
                 TextButton(onClick = onRequestFinish) {
-                    Text("⏹ 완료", style = MaterialTheme.typography.labelSmall)
+                    Text(stringResource(Res.string.bl_timer_finish), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -96,28 +114,29 @@ fun ReadingFinishConfirmDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("독서 기록 저장") },
+        title = { Text(stringResource(Res.string.bl_save_reading_log_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("📖 ${timer.bookTitle}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = minutesDraft,
                     onValueChange = { minutesDraft = it.filter(Char::isDigit) },
-                    label = { Text("독서 시간 (분)") },
+                    label = { Text(stringResource(Res.string.bl_read_minutes_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val totalPagesSuffix = bookInfo?.page?.takeIf { it > 0 }?.let { " / ${stringResource(Res.string.bl_pages_unit, it)}" }.orEmpty()
                 OutlinedTextField(
                     value = upToPageDraft,
                     onValueChange = { upToPageDraft = it.filter(Char::isDigit) },
-                    label = { Text("읽은 페이지 (선택${bookInfo?.page?.takeIf { it > 0 }?.let { " / 총 ${it}p" }.orEmpty()})") },
+                    label = { Text(stringResource(Res.string.bl_read_pages, totalPagesSuffix)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = quickNoteDraft,
                     onValueChange = { quickNoteDraft = it },
-                    label = { Text("간단한 독서 메모 (선택)") },
+                    label = { Text(stringResource(Res.string.bl_quick_note_optional)) },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
@@ -131,14 +150,14 @@ fun ReadingFinishConfirmDialog(
                     val page = upToPageDraft.toIntOrNull()
                     state.finishReadingTimer(mins, page, quickNoteDraft)
                 },
-            ) { Text("저장") }
+            ) { Text(stringResource(Res.string.bl_save)) }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = { state.discardReadingTimer() }) {
-                    Text("기록 안 함", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(Res.string.bl_discard_log), color = MaterialTheme.colorScheme.error)
                 }
-                TextButton(onClick = onDismiss) { Text("계속 읽기") }
+                TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_keep_reading)) }
             }
         },
     )

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -37,6 +39,36 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_backup_done
+import writer.shared.generated.resources.bl_backup_failed
+import writer.shared.generated.resources.bl_close
+import writer.shared.generated.resources.bl_connected_account
+import writer.shared.generated.resources.bl_export_zip_backup
+import writer.shared.generated.resources.bl_google_account
+import writer.shared.generated.resources.bl_google_drive_sign_in
+import writer.shared.generated.resources.bl_language_section_title
+import writer.shared.generated.resources.bl_last_sync_time
+import writer.shared.generated.resources.bl_local_data_backup_title
+import writer.shared.generated.resources.bl_markdown_editor_settings_title
+import writer.shared.generated.resources.bl_oauth_not_configured
+import writer.shared.generated.resources.bl_open_folder
+import writer.shared.generated.resources.bl_open_markdown_editor_settings
+import writer.shared.generated.resources.bl_save_zip_dialog_title
+import writer.shared.generated.resources.bl_settings_dialog_title
+import writer.shared.generated.resources.bl_sign_out
+import writer.shared.generated.resources.bl_sync_guide_msg
+import writer.shared.generated.resources.bl_sync_in_progress
+import writer.shared.generated.resources.bl_sync_now_btn
+import writer.shared.generated.resources.bl_sync_section_title
+import writer.shared.generated.resources.bl_text_size_larger
+import writer.shared.generated.resources.bl_text_size_reset
+import writer.shared.generated.resources.bl_text_size_smaller
+import writer.shared.generated.resources.bl_theme_section_title
+import writer.shared.generated.resources.bl_ui_text_size_title
+import writer.shared.generated.resources.bl_waiting_browser_auth
+import kotlin.math.roundToInt
 
 @Composable
 fun BookLifeSettingsDialog(
@@ -51,28 +83,28 @@ fun BookLifeSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("BookLife Desktop 설정", fontWeight = FontWeight.Bold) },
+        title = { Text(stringResource(Res.string.bl_settings_dialog_title), fontWeight = FontWeight.Bold) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // Google Drive Sync section
-                Text("Google Drive 동기화 (appDataFolder)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(Res.string.bl_sync_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (!syncManager.auth.isConfigured()) {
                     Text(
-                        "local.properties에 Google OAuth Client ID/Secret이 설정되지 않았습니다.",
+                        stringResource(Res.string.bl_oauth_not_configured),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
                 } else if (syncState.isSignedIn) {
                     Text(
-                        "연결된 계정: ${syncState.accountEmail.ifBlank { "Google 계정" }}",
+                        stringResource(Res.string.bl_connected_account, syncState.accountEmail.ifBlank { stringResource(Res.string.bl_google_account) }),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (syncState.lastSyncTimeMs > 0L) {
                         Text(
-                            "마지막 동기화: ${dateFormat.format(Date(syncState.lastSyncTimeMs))}",
+                            stringResource(Res.string.bl_last_sync_time, dateFormat.format(Date(syncState.lastSyncTimeMs))),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -85,18 +117,18 @@ fun BookLifeSettingsDialog(
                             enabled = !syncState.isSyncing,
                             onClick = { scope.launch { syncManager.syncNow() } },
                         ) {
-                            Text(if (syncState.isSyncing) "동기화 중..." else "지금 동기화")
+                            Text(if (syncState.isSyncing) stringResource(Res.string.bl_sync_in_progress) else stringResource(Res.string.bl_sync_now_btn))
                         }
                         OutlinedButton(
                             enabled = !syncState.isSyncing,
                             onClick = { syncManager.signOut() },
                         ) {
-                            Text("로그아웃")
+                            Text(stringResource(Res.string.bl_sign_out))
                         }
                     }
                 } else {
                     Text(
-                        "Android BookLine과 동일한 Google 계정으로 로그인하면 책장·노트·일기·글쓰기가 자동 동기화됩니다.",
+                        stringResource(Res.string.bl_sync_guide_msg),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -104,7 +136,7 @@ fun BookLifeSettingsDialog(
                         enabled = !syncState.isSyncing,
                         onClick = { scope.launch { syncManager.signIn() } },
                     ) {
-                        Text(if (syncState.isSyncing) "브라우저 인증 대기 중..." else "Google Drive 로그인")
+                        Text(if (syncState.isSyncing) stringResource(Res.string.bl_waiting_browser_auth) else stringResource(Res.string.bl_google_drive_sign_in))
                     }
                 }
                 syncState.lastError?.let { err ->
@@ -114,22 +146,79 @@ fun BookLifeSettingsDialog(
                 HorizontalDivider()
 
                 // Theme section
-                Text("화면 테마", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(Res.string.bl_theme_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemePreference.entries.forEach { pref ->
                         FilterChip(
                             selected = state.themePreference == pref,
                             onClick = { state.themePreference = pref },
-                            label = { Text(pref.label, style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(pref.labelRes(), style = MaterialTheme.typography.labelSmall) },
                         )
                     }
                 }
 
                 HorizontalDivider()
 
+                // Language section
+                Text(stringResource(Res.string.bl_language_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LanguagePreference.entries.forEach { pref ->
+                        FilterChip(
+                            selected = state.languagePreference == pref,
+                            onClick = { state.languagePreference = pref },
+                            label = { Text(pref.labelRes(), style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                // UI Text Size section
+                Text(stringResource(Res.string.bl_ui_text_size_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        enabled = state.uiFontScale > 0.81f,
+                        onClick = { state.stepUiFontScale(-1) },
+                    ) {
+                        Text(stringResource(Res.string.bl_text_size_smaller))
+                    }
+                    Text(
+                        text = "${(state.uiFontScale * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    OutlinedButton(
+                        enabled = state.uiFontScale < 1.49f,
+                        onClick = { state.stepUiFontScale(+1) },
+                    ) {
+                        Text(stringResource(Res.string.bl_text_size_larger))
+                    }
+                    if ((state.uiFontScale * 100f).roundToInt() != 100) {
+                        TextButton(onClick = { state.uiFontScale = 1.0f }) {
+                            Text(stringResource(Res.string.bl_text_size_reset))
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                // Markdown Editor Settings section
+                Text(stringResource(Res.string.bl_markdown_editor_settings_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                OutlinedButton(
+                    onClick = { state.showMarkdownEditorSettingsDialog = true },
+                ) {
+                    Text(stringResource(Res.string.bl_open_markdown_editor_settings))
+                }
+
+                HorizontalDivider()
+
                 // Data Folder & ZIP Backup
-                var backupMessage by remember { mutableStateOf("") }
-                Text("로컬 데이터 · ZIP 백업", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                var backupResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+                val saveZipTitle = stringResource(Res.string.bl_save_zip_dialog_title)
+                Text(stringResource(Res.string.bl_local_data_backup_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(dataDir.absolutePath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -139,11 +228,11 @@ fun BookLifeSettingsDialog(
                             }
                         },
                     ) {
-                        Text("폴더 열기")
+                        Text(stringResource(Res.string.bl_open_folder))
                     }
                     OutlinedButton(
                         onClick = {
-                            val fd = FileDialog(null as Frame?, "BookLife ZIP 백업 저장", FileDialog.SAVE)
+                            val fd = FileDialog(null as Frame?, saveZipTitle, FileDialog.SAVE)
                             fd.file = "booklife_backup.zip"
                             fd.isVisible = true
                             val dir = fd.directory
@@ -152,23 +241,25 @@ fun BookLifeSettingsDialog(
                                 val out = File(dir, if (fileName.endsWith(".zip", true)) fileName else "$fileName.zip")
                                 runCatching {
                                     BookLifeExportUtils.exportBackupZip(state.repository.db, dataDir, out)
-                                    backupMessage = "백업 완료: ${out.name}"
+                                    backupResult = true to out.name
                                 }.onFailure { err ->
-                                    backupMessage = "백업 실패: ${err.message}"
+                                    backupResult = false to (err.message ?: "")
                                 }
                             }
                         },
                     ) {
-                        Text("ZIP 백업 내보내기")
+                        Text(stringResource(Res.string.bl_export_zip_backup))
                     }
                 }
-                if (backupMessage.isNotBlank()) {
-                    Text(backupMessage, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                backupResult?.let { (ok, detail) ->
+                    val msg = if (ok) stringResource(Res.string.bl_backup_done, detail)
+                    else stringResource(Res.string.bl_backup_failed, detail)
+                    Text(msg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("닫기") }
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_close)) }
         },
     )
 }

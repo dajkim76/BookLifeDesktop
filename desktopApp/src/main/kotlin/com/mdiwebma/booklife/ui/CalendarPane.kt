@@ -35,20 +35,75 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.denser.hyphen.ui.HyphenViewer
+import com.denser.hyphen.ui.image.HyphenImageConfig
+import com.denser.hyphen.ui.link.HyphenLinkConfig
+import java.io.File
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_add_read_log
+import writer.shared.generated.resources.bl_add_read_log_title
+import writer.shared.generated.resources.bl_book_fallback
+import writer.shared.generated.resources.bl_book_minutes_item
+import writer.shared.generated.resources.bl_cancel
+import writer.shared.generated.resources.bl_diary_count_header
+import writer.shared.generated.resources.bl_done_books_header
+import writer.shared.generated.resources.bl_empty_content
+import writer.shared.generated.resources.bl_layer_books
+import writer.shared.generated.resources.bl_layer_diary
+import writer.shared.generated.resources.bl_layer_reading
+import writer.shared.generated.resources.bl_month_done_tab
+import writer.shared.generated.resources.bl_month_summary
+import writer.shared.generated.resources.bl_no_diary_on_date
+import writer.shared.generated.resources.bl_no_done_books_month
+import writer.shared.generated.resources.bl_noted_books_header
+import writer.shared.generated.resources.bl_open_diary
+import writer.shared.generated.resources.bl_read_minutes_label
+import writer.shared.generated.resources.bl_reading_time_value
+import writer.shared.generated.resources.bl_save
+import writer.shared.generated.resources.bl_select_book
+import writer.shared.generated.resources.bl_selected_date_tab
+import writer.shared.generated.resources.bl_today
+import writer.shared.generated.resources.bl_write_diary
 
-private val CAL_MONTH_FMT = DateTimeFormatter.ofPattern("yyyy년 M월", Locale.KOREAN)
-private val CAL_DAY_DETAIL_FMT = DateTimeFormatter.ofPattern("yyyy년 M월 d일 (E)", Locale.KOREAN)
-private val DAY_HEADERS = listOf("일", "월", "화", "수", "목", "금", "토")
+private val CAL_MONTH_FMT: DateTimeFormatter
+    get() = if (Locale.getDefault().language == "ko") {
+        DateTimeFormatter.ofPattern("yyyy년 M월", Locale.KOREAN)
+    } else {
+        DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+    }
+
+private val CAL_DAY_DETAIL_FMT: DateTimeFormatter
+    get() = if (Locale.getDefault().language == "ko") {
+        DateTimeFormatter.ofPattern("yyyy년 M월 d일 (E)", Locale.KOREAN)
+    } else {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault())
+    }
+
+private val SUNDAY_FIRST_DAYS = listOf(
+    DayOfWeek.SUNDAY,
+    DayOfWeek.MONDAY,
+    DayOfWeek.TUESDAY,
+    DayOfWeek.WEDNESDAY,
+    DayOfWeek.THURSDAY,
+    DayOfWeek.FRIDAY,
+    DayOfWeek.SATURDAY,
+)
 
 @Composable
 fun CalendarWorkspacePane(
@@ -101,31 +156,32 @@ fun CalendarWorkspacePane(
                     val today = LocalDate.now()
                     state.calendarSelectedDate = today
                     state.reloadCalendarMonth(YearMonth.from(today))
-                }) { Text("오늘", style = MaterialTheme.typography.labelSmall) }
+                }) { Text(stringResource(Res.string.bl_today), style = MaterialTheme.typography.labelSmall) }
                 Spacer(Modifier.weight(1f))
                 FilterChip(
                     selected = showBooksLayer,
                     onClick = { showBooksLayer = !showBooksLayer },
-                    label = { Text("📚 완독", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_layer_books), style = MaterialTheme.typography.labelSmall) },
                 )
                 FilterChip(
                     selected = showReadLogLayer,
                     onClick = { showReadLogLayer = !showReadLogLayer },
-                    label = { Text("⏱ 독서", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_layer_reading), style = MaterialTheme.typography.labelSmall) },
                 )
                 FilterChip(
                     selected = showDiaryLayer,
                     onClick = { showDiaryLayer = !showDiaryLayer },
-                    label = { Text("📓 일기", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_layer_diary), style = MaterialTheme.typography.labelSmall) },
                 )
             }
             Spacer(Modifier.height(10.dp))
 
             // Weekday header
             Row(modifier = Modifier.fillMaxWidth()) {
-                DAY_HEADERS.forEach { d ->
+                val locale = Locale.getDefault()
+                SUNDAY_FIRST_DAYS.forEach { d ->
                     Text(
-                        text = d,
+                        text = d.getDisplayName(JavaTextStyle.SHORT, locale),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -159,7 +215,9 @@ fun CalendarWorkspacePane(
                                 val isSelected = cellDate == selectedDate
                                 val isToday = cellDate == today
                                 val dayReadMins = state.calendarMonthReadLogs[dayNum]?.totalMinutes ?: 0
-                                val dayBooks = doneBooksByDay[dayNum].orEmpty()
+                                val dayDoneBooks = doneBooksByDay[dayNum].orEmpty()
+                                val dayNoteBooks = state.calendarMonthNoteBooksByDay[dayNum].orEmpty()
+                                val dayActivityBooks = (dayDoneBooks + dayNoteBooks).distinctBy { it.id }
                                 val dayDiaries = diariesByDay[dayNum].orEmpty()
 
                                 Surface(
@@ -200,17 +258,32 @@ fun CalendarWorkspacePane(
                                                 )
                                             }
                                         }
-                                        if (showBooksLayer && dayBooks.isNotEmpty()) {
-                                            Text(
-                                                text = "📚 ${dayBooks.first().title}" + if (dayBooks.size > 1) " +${dayBooks.size - 1}" else "",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                        if (showBooksLayer && dayActivityBooks.isNotEmpty()) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                dayActivityBooks.take(4).forEach { book ->
+                                                    BookCoverThumbnail(
+                                                        book = book,
+                                                        imagesRootDir = state.repository.imagesRootDir,
+                                                        width = 20.dp,
+                                                        height = 28.dp,
+                                                    )
+                                                }
+                                                if (dayActivityBooks.size > 4) {
+                                                    Text(
+                                                        text = "+${dayActivityBooks.size - 4}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
                                         }
                                         if (showDiaryLayer && dayDiaries.isNotEmpty()) {
+                                            val fallbackDiaryLabel = stringResource(Res.string.bl_layer_diary)
                                             Text(
-                                                text = "📓 ${dayDiaries.first().title.ifBlank { "일기" }}",
+                                                text = if (dayDiaries.first().title.isNotBlank()) "📓 ${dayDiaries.first().title}" else fallbackDiaryLabel,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -241,12 +314,12 @@ fun CalendarWorkspacePane(
                 FilterChip(
                     selected = rightTab == 0,
                     onClick = { rightTab = 0 },
-                    label = { Text("선택 날짜", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_selected_date_tab), style = MaterialTheme.typography.labelSmall) },
                 )
                 FilterChip(
                     selected = rightTab == 1,
                     onClick = { rightTab = 1 },
-                    label = { Text("이번 달 완독 (${state.calendarMonthDoneBooks.size})", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_month_done_tab, state.calendarMonthDoneBooks.size), style = MaterialTheme.typography.labelSmall) },
                 )
             }
             HorizontalDivider()
@@ -256,6 +329,10 @@ fun CalendarWorkspacePane(
                 val readSummary = if (dayNum > 0) state.calendarMonthReadLogs[dayNum] else null
                 val dayDiaries = if (dayNum > 0) diariesByDay[dayNum].orEmpty() else emptyList()
                 val dayBooks = if (dayNum > 0) doneBooksByDay[dayNum].orEmpty() else emptyList()
+                val dayNoteBooks = if (dayNum > 0) {
+                    state.calendarMonthNoteBooksByDay[dayNum].orEmpty()
+                        .filter { nb -> dayBooks.none { it.id == nb.id } }
+                } else emptyList()
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -265,7 +342,7 @@ fun CalendarWorkspacePane(
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = { showAddReadLogDialog = true }) {
-                        Text("+ 독서 기록", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(Res.string.bl_add_read_log), style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
@@ -278,14 +355,15 @@ fun CalendarWorkspacePane(
                         Surface(shape = RoundedCornerShape(8.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    "⏱ 독서 시간: ${readSummary?.totalMinutes ?: 0}분",
+                                    stringResource(Res.string.bl_reading_time_value, readSummary?.totalMinutes ?: 0),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 readSummary?.bookMinutes?.forEach { (bookId, mins) ->
                                     val book = state.repository.getPostById(bookId)
+                                    val bookLabel = book?.title ?: stringResource(Res.string.bl_book_fallback, bookId)
                                     Text(
-                                        text = "• ${book?.title ?: "책 #$bookId"}: ${mins}분",
+                                        text = stringResource(Res.string.bl_book_minutes_item, bookLabel, mins),
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.clickable {
                                             if (book != null) {
@@ -302,7 +380,7 @@ fun CalendarWorkspacePane(
                     // Completed books on day
                     if (dayBooks.isNotEmpty()) {
                         item {
-                            Text("📚 완독 도서", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(Res.string.bl_done_books_header), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                         }
                         items(dayBooks, key = { "db_${it.id}" }) { book ->
                             Surface(
@@ -320,21 +398,63 @@ fun CalendarWorkspacePane(
                         }
                     }
 
+                    // Books with notes written on day
+                    if (dayNoteBooks.isNotEmpty()) {
+                        item {
+                            Text(stringResource(Res.string.bl_noted_books_header), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        }
+                        items(dayNoteBooks, key = { "nb_${it.id}" }) { book ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                tonalElevation = 1.dp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        state.activeSection = NavSection.BOOKSHELF
+                                        state.selectBook(book)
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    BookCoverThumbnail(
+                                        book = book,
+                                        imagesRootDir = state.repository.imagesRootDir,
+                                        width = 28.dp,
+                                        height = 40.dp,
+                                    )
+                                    Text(book.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+
                     // Diaries on day
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("📓 일기 (${dayDiaries.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { state.createNewDiary(selectedDate) }) {
-                                Text("+ 일기 쓰기", style = MaterialTheme.typography.labelSmall)
+                            Text(stringResource(Res.string.bl_diary_count_header, dayDiaries.size), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { state.openOrCreateDiary(selectedDate) }) {
+                                Text(
+                                    text = if (dayDiaries.isNotEmpty()) stringResource(Res.string.bl_open_diary) else stringResource(Res.string.bl_write_diary),
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
                             }
                         }
                     }
                     if (dayDiaries.isEmpty()) {
                         item {
-                            Text("이 날짜에 작성된 일기가 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(Res.string.bl_no_diary_on_date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else {
                         items(dayDiaries, key = { "dd_${it.id}" }) { diary ->
+                            val diaryImagesDir = remember(diary.id, diary.type) {
+                                File(state.repository.imagesRootDir, diary.postDir)
+                            }
+                            val renderedMd = remember(diary.id, diary.text) {
+                                normalizeLegacyMarkdownImagePaths(diary.text)
+                            }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 tonalElevation = 1.dp,
@@ -345,20 +465,42 @@ fun CalendarWorkspacePane(
                                         state.selectDiary(diary)
                                     },
                             ) {
-                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        diary.title.ifBlank { "(제목 없음)" },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    val preview = diary.text.take(120)
-                                    if (preview.isNotBlank()) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (diary.title.isNotBlank()) {
                                         Text(
-                                            preview,
+                                            diary.title,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    if (renderedMd.isNotBlank()) {
+                                        HyphenViewer(
+                                            markdown = renderedMd,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            maxLines = 10,
+                                            expandable = false,
+                                            textStyle = TextStyle(
+                                                fontSize = 13.sp,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            ),
+                                            imageConfig = HyphenImageConfig(baseDir = diaryImagesDir),
+                                            linkConfig = HyphenLinkConfig(
+                                                onFollowLink = { url ->
+                                                    if (url.startsWith("book:")) {
+                                                        state.openBookInSplitViewBySyncId(url.removePrefix("book:").trim())
+                                                    }
+                                                },
+                                            ),
+                                            onClick = {
+                                                state.activeSection = NavSection.DIARY
+                                                state.selectDiary(diary)
+                                            },
+                                        )
+                                    } else if (diary.title.isBlank()) {
+                                        Text(
+                                            stringResource(Res.string.bl_empty_content),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -370,7 +512,7 @@ fun CalendarWorkspacePane(
                 // Monthly completed books summary
                 val monthTotalMins = state.calendarMonthReadLogs.values.sumOf { it.totalMinutes }
                 Text(
-                    "${ym.format(CAL_MONTH_FMT)} 요약: 완독 ${state.calendarMonthDoneBooks.size}권 · 총 독서 ${monthTotalMins}분",
+                    stringResource(Res.string.bl_month_summary, ym.format(CAL_MONTH_FMT), state.calendarMonthDoneBooks.size, monthTotalMins),
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -380,7 +522,7 @@ fun CalendarWorkspacePane(
                 ) {
                     if (state.calendarMonthDoneBooks.isEmpty()) {
                         item {
-                            Text("이번 달 완독한 책이 없습니다.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(Res.string.bl_no_done_books_month), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     } else {
                         items(state.calendarMonthDoneBooks, key = { "mb_${it.id}" }) { book ->
@@ -412,17 +554,17 @@ fun CalendarWorkspacePane(
         var chosenBookId by remember { mutableStateOf(state.books.firstOrNull()?.id ?: 0L) }
         AlertDialog(
             onDismissRequest = { showAddReadLogDialog = false },
-            title = { Text("${selectedDate.format(CAL_DAY_DETAIL_FMT)} 독서 기록 추가") },
+            title = { Text(stringResource(Res.string.bl_add_read_log_title, selectedDate.format(CAL_DAY_DETAIL_FMT))) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = minutesDraft,
                         onValueChange = { minutesDraft = it.filter(Char::isDigit) },
-                        label = { Text("독서 시간 (분)") },
+                        label = { Text(stringResource(Res.string.bl_read_minutes_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text("책 선택", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(Res.string.bl_select_book), style = MaterialTheme.typography.labelMedium)
                     LazyColumn(modifier = Modifier.height(180.dp).fillMaxWidth()) {
                         items(state.books, key = { it.id }) { book ->
                             Row(
@@ -451,9 +593,9 @@ fun CalendarWorkspacePane(
                         state.reloadBooks()
                         showAddReadLogDialog = false
                     },
-                ) { Text("저장") }
+                ) { Text(stringResource(Res.string.bl_save)) }
             },
-            dismissButton = { TextButton(onClick = { showAddReadLogDialog = false }) { Text("취소") } },
+            dismissButton = { TextButton(onClick = { showAddReadLogDialog = false }) { Text(stringResource(Res.string.bl_cancel)) } },
         )
     }
 }

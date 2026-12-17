@@ -29,6 +29,12 @@ import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_all_count
+import writer.shared.generated.resources.bl_favorite_star
+import writer.shared.generated.resources.bl_no_notes_found
+import writer.shared.generated.resources.bl_search_all_notes_hint
 
 @Composable
 fun BookNotesFeedPane(
@@ -48,7 +54,7 @@ fun BookNotesFeedPane(
                     state.bookNotesSearchQuery = it
                     state.reloadAllBookNotes()
                 },
-                placeholder = { Text("책노트 검색 (내용 · 책 제목)", style = MaterialTheme.typography.bodySmall) },
+                placeholder = { Text(stringResource(Res.string.bl_search_all_notes_hint), style = MaterialTheme.typography.bodySmall) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = MaterialTheme.typography.bodySmall,
@@ -60,7 +66,7 @@ fun BookNotesFeedPane(
                         state.bookNotesFavoriteOnly = false
                         state.reloadAllBookNotes()
                     },
-                    label = { Text("전체 (${state.allBookNotes.size})", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_all_count, state.allBookNotes.size), style = MaterialTheme.typography.labelSmall) },
                 )
                 FilterChip(
                     selected = state.bookNotesFavoriteOnly,
@@ -68,7 +74,7 @@ fun BookNotesFeedPane(
                         state.bookNotesFavoriteOnly = true
                         state.reloadAllBookNotes()
                     },
-                    label = { Text("★ 즐겨찾기", style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_favorite_star), style = MaterialTheme.typography.labelSmall) },
                 )
             }
         }
@@ -76,7 +82,7 @@ fun BookNotesFeedPane(
 
         if (state.allBookNotes.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text("표시할 독서 노트가 없습니다.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(Res.string.bl_no_notes_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {

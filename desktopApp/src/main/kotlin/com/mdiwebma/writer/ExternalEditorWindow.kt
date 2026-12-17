@@ -21,6 +21,20 @@ import com.mdiwebma.writer.document.createPlatformDocumentStorage
 import com.mdiwebma.writer.settings.WriterSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import org.jetbrains.compose.resources.stringResource
+import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.bl_external_editor_title
+import writer.shared.generated.resources.menu_clear_recent
+import writer.shared.generated.resources.menu_file
+import writer.shared.generated.resources.menu_new_file
+import writer.shared.generated.resources.menu_no_recent_files
+import writer.shared.generated.resources.menu_open
+import writer.shared.generated.resources.menu_open_recent
+import writer.shared.generated.resources.menu_reopen_closed_file
+import writer.shared.generated.resources.menu_save
+import writer.shared.generated.resources.menu_save_as
+import writer.shared.generated.resources.menu_settings
+import writer.shared.generated.resources.menu_settings_item
 import java.io.File
 
 private const val EXTERNAL_EDITOR_SAMPLE = """# External Markdown Editor
@@ -153,18 +167,18 @@ fun ExternalEditorWindow(
     Window(
         onCloseRequest = { handleCloseRequest() },
         state = windowState,
-        title = "외부 마크다운 편집기",
+        title = stringResource(Res.string.bl_external_editor_title),
         icon = appIconPainter,
     ) {
         MenuBar {
-            Menu("파일") {
+            Menu(stringResource(Res.string.menu_file)) {
                 Item(
-                    text = "새 파일",
+                    text = stringResource(Res.string.menu_new_file),
                     shortcut = KeyShortcut(Key.T, meta = isMac, ctrl = !isMac),
                     onClick = { tabManager.newTab() },
                 )
                 Item(
-                    text = "닫은 파일 다시 열기",
+                    text = stringResource(Res.string.menu_reopen_closed_file),
                     shortcut = KeyShortcut(Key.T, shift = true, meta = isMac, ctrl = !isMac),
                     enabled = tabManager.canReopenClosedTab,
                     onClick = {
@@ -172,13 +186,13 @@ fun ExternalEditorWindow(
                     },
                 )
                 Item(
-                    text = "열기...",
+                    text = stringResource(Res.string.menu_open),
                     shortcut = KeyShortcut(Key.O, meta = isMac, ctrl = !isMac),
                     onClick = { openFileDialog(window) },
                 )
-                Menu("최근 파일") {
+                Menu(stringResource(Res.string.menu_open_recent)) {
                     if (recentFiles.isEmpty()) {
-                        Item(text = "최근 파일 없음", enabled = false, onClick = {})
+                        Item(text = stringResource(Res.string.menu_no_recent_files), enabled = false, onClick = {})
                     } else {
                         recentFiles.forEach { path ->
                             val fileName = File(path).name.ifBlank { path }
@@ -186,7 +200,7 @@ fun ExternalEditorWindow(
                         }
                         Separator()
                         Item(
-                            text = "최근 목록 비우기",
+                            text = stringResource(Res.string.menu_clear_recent),
                             onClick = {
                                 writerSettings.clearRecentFiles()
                                 refreshRecentFiles()
@@ -196,19 +210,19 @@ fun ExternalEditorWindow(
                 }
                 Separator()
                 Item(
-                    text = "저장",
+                    text = stringResource(Res.string.menu_save),
                     shortcut = KeyShortcut(Key.S, meta = isMac, ctrl = !isMac),
                     onClick = { saveTabOrPrompt(tabManager.activeTabId, window) },
                 )
                 Item(
-                    text = "다른 이름으로 저장...",
+                    text = stringResource(Res.string.menu_save_as),
                     shortcut = KeyShortcut(Key.S, shift = true, meta = isMac, ctrl = !isMac),
                     onClick = { saveAsTab(tabManager.activeTabId, window) },
                 )
             }
-            Menu("설정") {
+            Menu(stringResource(Res.string.menu_settings)) {
                 Item(
-                    text = "편집기 설정...",
+                    text = stringResource(Res.string.menu_settings_item),
                     shortcut = KeyShortcut(Key.Comma, meta = isMac, ctrl = !isMac),
                     onClick = { showSettingsDialog = true },
                 )

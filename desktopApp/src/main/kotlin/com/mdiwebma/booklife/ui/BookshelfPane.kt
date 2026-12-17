@@ -42,17 +42,68 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.mdiwebma.booklife.data.BookInfoData
 import com.mdiwebma.booklife.data.BookItemData
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.CommentRecord
 import com.mdiwebma.booklife.data.PostRecord
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private fun cleanBookHtml(raw: String): String = raw
+    .replace(Regex("<[^>]+>"), "")
+    .replace("&quot;", "\"")
+    .replace("&apos;", "'")
+    .replace("&amp;", "&")
+    .replace("&lt;", "<")
+    .replace("&gt;", ">")
+    .replace("&nbsp;", " ")
+    .trim()
+
+@Composable
+fun BookCoverThumbnail(
+    book: PostRecord,
+    imagesRootDir: File,
+    width: Dp,
+    height: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val coverModel = remember(book.id, book.info, imagesRootDir) {
+        val localFile = BookLifeConst.resolveBookCoverFile(imagesRootDir, book.id)
+        val remoteUrl = book.parsedBookInfo()?.bookItem?.image?.trim().orEmpty()
+        when {
+            localFile != null -> localFile
+            remoteUrl.isNotBlank() -> remoteUrl
+            else -> null
+        }
+    }
+    Box(
+        modifier = modifier
+            .size(width = width, height = height)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (coverModel != null) {
+            AsyncImage(
+                model = coverModel,
+                contentDescription = book.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text("📖", style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
 
 @Composable
 fun BookshelfListPane(
@@ -107,16 +158,13 @@ fun BookshelfListPane(
                         modifier = Modifier.clickable { state.selectBook(book) },
                     ) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(72.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("📖", style = MaterialTheme.typography.headlineSmall)
-                            }
+                            BookCoverThumbnail(
+                                book = book,
+                                imagesRootDir = state.repository.imagesRootDir,
+                                width = 96.dp,
+                                height = 132.dp,
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            )
                             Text(
                                 text = book.title.ifBlank { "(제목 없음)" },
                                 style = MaterialTheme.typography.labelMedium,
@@ -144,7 +192,7 @@ fun BookshelfListPane(
                     val selected = state.selectedBook?.id == book.id
                     val bookInfo = book.parsedBookInfo()
                     val author = bookInfo?.bookItem?.author.orEmpty()
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
@@ -152,40 +200,50 @@ fun BookshelfListPane(
                                 else MaterialTheme.colorScheme.surface,
                             )
                             .clickable { state.selectBook(book) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = book.title.ifBlank { "(제목 없음)" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (book.favorite) {
-                                Text("★", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = author.ifBlank { BookLifeConst.readStateLabel(book.readState()) },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (book.rating > 0) {
+                        BookCoverThumbnail(
+                            book = book,
+                            imagesRootDir = state.repository.imagesRootDir,
+                            width = 38.dp,
+                            height = 54.dp,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "★${book.rating}",
+                                    text = book.title.ifBlank { "(제목 없음)" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (book.favorite) {
+                                    Text("★", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = author.ifBlank { BookLifeConst.readStateLabel(book.readState()) },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                if (book.rating > 0) {
+                                    Text(
+                                        text = "★${book.rating}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -216,43 +274,102 @@ fun BookDetailPane(
 
     Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // Header
+        var showFullDescription by remember(book.id) { mutableStateOf(false) }
+        val descriptionText = remember(book.id, bookInfo.bookItem?.description) {
+            cleanBookHtml(bookInfo.bookItem?.description.orEmpty())
+        }
         Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = book.title.ifBlank { "(제목 없음)" },
-                            style = if (compactSplit) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        val meta = listOfNotNull(
-                            bookInfo.bookItem?.author?.takeIf { it.isNotBlank() },
-                            bookInfo.bookItem?.publisher?.takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    if (onCloseSplit != null) {
-                        TextButton(onClick = onCloseSplit) { Text("분할 닫기") }
-                    } else {
-                        TextButton(onClick = {
-                            state.updateSelectedBook(
-                                title = book.title,
-                                rating = book.rating,
-                                favorite = !book.favorite,
-                                readState = book.readState(),
-                                bookshelfTokens = book.bookshelfTokens(),
-                                bookInfo = bookInfo,
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    BookCoverThumbnail(
+                        book = book,
+                        imagesRootDir = state.repository.imagesRootDir,
+                        width = if (compactSplit) 56.dp else 82.dp,
+                        height = if (compactSplit) 80.dp else 116.dp,
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = book.title.ifBlank { "(제목 없음)" },
+                                style = if (compactSplit) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
                             )
-                        }) {
-                            Text(if (book.favorite) "★ 즐겨찾기" else "☆ 즐겨찾기")
+                            if (onCloseSplit != null) {
+                                TextButton(onClick = onCloseSplit) { Text("분할 닫기") }
+                            } else {
+                                val isTimingThisBook = state.readingTimer?.bookId == book.id
+                                TextButton(onClick = {
+                                    if (isTimingThisBook) {
+                                        state.showReadingFinishDialog = true
+                                    } else {
+                                        state.startReadingTimer(book)
+                                    }
+                                }) {
+                                    Text(if (isTimingThisBook) "⏹ 독서 완료" else "▶ 독서 시작")
+                                }
+                                TextButton(onClick = {
+                                    state.updateSelectedBook(
+                                        title = book.title,
+                                        rating = book.rating,
+                                        favorite = !book.favorite,
+                                        readState = book.readState(),
+                                        bookshelfTokens = book.bookshelfTokens(),
+                                        bookInfo = bookInfo,
+                                    )
+                                }) {
+                                    Text(if (book.favorite) "★ 즐겨찾기" else "☆ 즐겨찾기")
+                                }
+                                TextButton(onClick = {
+                                    state.repository.deletePost(book.id)
+                                    state.reloadBooks()
+                                }) {
+                                    Text("삭제", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
                         }
-                        TextButton(onClick = {
-                            state.repository.deletePost(book.id)
-                            state.reloadBooks()
-                        }) {
-                            Text("삭제", color = MaterialTheme.colorScheme.error)
+
+                        val metaLine1 = listOfNotNull(
+                            bookInfo.bookItem?.author?.takeIf { it.isNotBlank() }?.let { "저자: $it" },
+                            bookInfo.bookItem?.publisher?.takeIf { it.isNotBlank() }?.let { "출판사: $it" },
+                            bookInfo.bookItem?.pubdate?.takeIf { it.isNotBlank() }?.let { "출간: $it" },
+                        ).joinToString(" · ")
+                        if (metaLine1.isNotBlank()) {
+                            Text(metaLine1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+
+                        val metaLine2 = listOfNotNull(
+                            bookInfo.bookItem?.isbn?.takeIf { it.isNotBlank() }?.let { "ISBN: $it" },
+                            bookInfo.page.takeIf { it > 0 }?.let { "${it}쪽" },
+                            bookInfo.readMinutes.takeIf { it > 0 }?.let { "누적 독서 ${it}분" },
+                        ).joinToString(" · ")
+                        if (metaLine2.isNotBlank()) {
+                            Text(metaLine2, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+
+                        if (!compactSplit && descriptionText.isNotBlank()) {
+                            Text(
+                                text = descriptionText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                                maxLines = if (showFullDescription) Int.MAX_VALUE else 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .clickable { showFullDescription = !showFullDescription },
+                            )
+                        }
+                        if (!compactSplit && book.text.isNotBlank()) {
+                            Text(
+                                text = "메모: ${book.text}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

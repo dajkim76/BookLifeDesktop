@@ -153,6 +153,12 @@ fun main(args: Array<String>) = application {
                 }
                 Menu("보기") {
                     Item(
+                        text = "통합 검색 / 명령 팔레트",
+                        shortcut = KeyShortcut(Key.K, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.showCommandPalette = true },
+                    )
+                    Separator()
+                    Item(
                         text = "책장",
                         shortcut = KeyShortcut(Key.One, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.BOOKSHELF },
@@ -171,6 +177,11 @@ fun main(args: Array<String>) = application {
                         text = "글쓰기",
                         shortcut = KeyShortcut(Key.Four, meta = isMac, ctrl = !isMac),
                         onClick = { appState.activeSection = NavSection.WRITING },
+                    )
+                    Item(
+                        text = "전체 책노트",
+                        shortcut = KeyShortcut(Key.Five, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.activeSection = NavSection.BOOK_NOTES },
                     )
                     Separator()
                     Item(

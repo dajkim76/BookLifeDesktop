@@ -2,7 +2,18 @@ package com.mdiwebma.booklife.data
 
 import com.mdiwebma.gsync.SyncIdGenerator
 import com.mdiwebma.gsync.sql.GSyncRow
+import com.mdiwebma.gsync.sql.GSyncStore
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 /**
@@ -382,6 +393,340 @@ class BookLifeRepository(
 
     fun deleteComment(commentId: Long) {
         driver.exec("DELETE FROM comment WHERE id = ?", arrayOf(commentId))
+    }
+
+    // ==================== Diaries & Routines ====================
+
+    fun listDiaries(
+        searchQuery: String = "",
+        favoriteOnly: Boolean = false,
+    ): List<PostRecord> {
+        val trimmed = searchQuery.trim()
+        val list = if (trimmed.isNotEmpty()) {
+            val ftsQuery = toFtsPrefixQuery(trimmed)
+            if (ftsQuery != null) {
+                runCatching {
+                    driver.query(
+                        """
+                        SELECT $POST_COLUMNS FROM post
+                        WHERE id IN (
+                            SELECT rowid FROM post_fts WHERE post_fts MATCH ?
+                            UNION
+                            SELECT post_id FROM comment_fts WHERE comment_fts MATCH ?
+                        ) AND type = ?
+                        ORDER BY calendar_time DESC, id DESC
+                        """.trimIndent(),
+                        arrayOf(ftsQuery, ftsQuery, BookLifeConst.TYPE_DIARY),
+                        ::mapPost,
+                    )
+                }.getOrElse { fallbackLikeSearch(BookLifeConst.TYPE_DIARY, trimmed) }
+            } else {
+                fallbackLikeSearch(BookLifeConst.TYPE_DIARY, trimmed)
+            }
+        } else {
+            driver.query(
+                """
+                SELECT $POST_COLUMNS FROM post
+                WHERE type = ?
+                ORDER BY calendar_time DESC, id DESC
+                """.trimIndent(),
+                arrayOf(BookLifeConst.TYPE_DIARY),
+                ::mapPost,
+            )
+        }
+        return if (favoriteOnly) list.filter { it.favorite } else list
+    }
+
+    fun listDiariesInRange(fromMs: Long, toMs: Long): List<PostRecord> = driver.query(
+        """
+        SELECT $POST_COLUMNS FROM post
+        WHERE type = ? AND calendar_time BETWEEN ? AND ?
+        ORDER BY calendar_time DESC, id DESC
+        """.trimIndent(),
+        arrayOf(BookLifeConst.TYPE_DIARY, fromMs, toMs),
+        ::mapPost,
+    )
+
+    fun createDiary(
+        date: LocalDate = LocalDate.now(),
+        title: String = "",
+        text: String = "",
+    ): PostRecord {
+        val now = System.currentTimeMillis()
+        val syncId = SyncIdGenerator.newId(now)
+        val calTime = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + 12L * 3600_000L
+        val id = driver.insertAndReturnId(
+            """
+            INSERT INTO post
+            (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down)
+            VALUES (?, ?, ?, ?, ?, ?, NULL, '', '', 0, 0, ?, 1)
+            """.trimIndent(),
+            arrayOf(syncId, now, now, BookLifeConst.TYPE_DIARY, title, text, calTime),
+        )
+        return getPostById(id)!!
+    }
+
+    fun updateDiaryContent(postId: Long, title: String, text: String) {
+        driver.exec(
+            "UPDATE post SET title = ?, text = ?, updated_time = ?, is_mark_down = 1 WHERE id = ?",
+            arrayOf(title, text, System.currentTimeMillis(), postId),
+        )
+    }
+
+    fun updateDiaryInfo(postId: Long, diaryInfo: DiaryInfoData) {
+        val json = bookLifeJson.encodeToString(DiaryInfoData.serializer(), diaryInfo)
+        driver.exec(
+            "UPDATE post SET info = ?, updated_time = ? WHERE id = ?",
+            arrayOf(json, System.currentTimeMillis(), postId),
+        )
+    }
+
+    fun togglePostFavorite(postId: Long, favorite: Boolean) {
+        driver.exec(
+            "UPDATE post SET favorite = ?, updated_time = ? WHERE id = ?",
+            arrayOf(if (favorite) 1 else 0, System.currentTimeMillis(), postId),
+        )
+    }
+
+    fun createDiaryNote(post: PostRecord, text: String): CommentRecord {
+        val now = System.currentTimeMillis()
+        val syncId = SyncIdGenerator.newId(now)
+        val id = driver.insertAndReturnId(
+            """
+            INSERT INTO comment
+            (sync_id, post_id, post_sync_id, created_time, updated_time, type, text, info, favorite_time)
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0)
+            """.trimIndent(),
+            arrayOf(syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_DIARY_NOTE, text),
+        )
+        driver.exec("UPDATE post SET updated_time = ? WHERE id = ?", arrayOf(now, post.id))
+        return CommentRecord(id, syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_DIARY_NOTE, text, null, 0L)
+    }
+
+    fun listRoutines(): List<SettingRecord> = listSettingsByType(BookLifeConst.TYPE_ROUTINE)
+
+    fun createRoutine(name: String, tags: String = "", colorInt: Int = 0xFF4A90E2.toInt()): SettingRecord {
+        val now = System.currentTimeMillis()
+        val syncId = SyncIdGenerator.newId(now)
+        val id = driver.insertAndReturnId(
+            """
+            INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
+            VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, 0)
+            """.trimIndent(),
+            arrayOf(syncId, now, colorInt.toLong(), BookLifeConst.TYPE_ROUTINE, name.trim(), tags.trim()),
+        )
+        return SettingRecord(id, syncId, now, colorInt.toLong(), BookLifeConst.TYPE_ROUTINE, name.trim(), null, tags.trim(), null, 0L)
+    }
+
+    fun createRoutineNote(post: PostRecord, routine: SettingRecord, tag: String = "", noteText: String = ""): CommentRecord {
+        val now = System.currentTimeMillis()
+        val syncId = SyncIdGenerator.newId(now)
+        val infoJson = bookLifeJson.encodeToString(
+            RoutineNoteInfoData.serializer(),
+            RoutineNoteInfoData(
+                setting_id = routine.id,
+                name = routine.name,
+                tag = tag,
+                color = routine.updatedTime.toInt(),
+            ),
+        )
+        val text = noteText.ifBlank { if (tag.isNotBlank()) "${routine.name} · $tag" else routine.name }
+        val id = driver.insertAndReturnId(
+            """
+            INSERT INTO comment
+            (sync_id, post_id, post_sync_id, created_time, updated_time, type, text, info, favorite_time)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+            """.trimIndent(),
+            arrayOf(syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_ROUTINE_NOTE, text, infoJson),
+        )
+        driver.exec("UPDATE post SET updated_time = ? WHERE id = ?", arrayOf(now, post.id))
+        return CommentRecord(id, syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_ROUTINE_NOTE, text, infoJson, 0L)
+    }
+
+    // ==================== Calendar & Read Logs (byDevice CRDT) ====================
+
+    fun listDoneBooksInRange(fromMs: Long, toMs: Long): List<PostRecord> = driver.query(
+        """
+        SELECT $POST_COLUMNS FROM post
+        WHERE type = ? AND (' ' || app_tag || ' ') LIKE ? AND calendar_time BETWEEN ? AND ?
+        ORDER BY calendar_time DESC, id DESC
+        """.trimIndent(),
+        arrayOf(BookLifeConst.TYPE_BOOK, "% ${BookLifeConst.READ_STATE_DONE} %", fromMs, toMs),
+        ::mapPost,
+    )
+
+    fun getMonthlyReadLog(year: Int, month: Int): Map<Int, DayReadLogSummary> {
+        val rawInfo = driver.query(
+            "SELECT info FROM main_settings WHERE type = ? AND updated_time = ? AND favorite = ?",
+            arrayOf(BookLifeConst.TYPE_READ_LOG, year.toLong(), month.toLong()),
+        ) { it.getStringOrNull(0) }.firstOrNull() ?: return emptyMap()
+
+        val root = runCatching { bookLifeJson.parseToJsonElement(rawInfo).jsonObject }.getOrNull() ?: return emptyMap()
+        val result = LinkedHashMap<Int, DayReadLogSummary>()
+        for ((dayKey, dayEl) in root) {
+            val day = dayKey.toIntOrNull() ?: continue
+            val dayObj = runCatching { dayEl.jsonObject }.getOrNull() ?: continue
+            val totalMins = dayObj["readMinutes"]?.jsonPrimitive?.intOrNull ?: 0
+            val booksMap = LinkedHashMap<Long, Int>()
+            val booksObj = runCatching { dayObj["books"]?.jsonObject }.getOrNull()
+            if (booksObj != null) {
+                for ((bKey, bMinsEl) in booksObj) {
+                    val bId = bKey.toLongOrNull() ?: continue
+                    val mins = bMinsEl.jsonPrimitive.intOrNull ?: 0
+                    if (mins > 0) booksMap[bId] = mins
+                }
+            }
+            if (totalMins > 0 || booksMap.isNotEmpty()) {
+                result[day] = DayReadLogSummary(day, maxOf(totalMins, booksMap.values.sum()), booksMap)
+            }
+        }
+        return result
+    }
+
+    /**
+     * 독서 타이머/수동 독서 시간을 TYPE_READ_LOG에 기록한다.
+     * Android BookLine과 동일하게 `byDevice.<deviceId>.<bookId>` CRDT G-Counter로 누적한다.
+     */
+    fun addReadLog(bookId: Long, readMinutes: Int, timestampMs: Long = System.currentTimeMillis()) {
+        if (readMinutes <= 0) return
+        val localDate = Instant.ofEpochMilli(timestampMs).atZone(ZoneId.systemDefault()).toLocalDate()
+        val year = localDate.year.toLong()
+        val month = localDate.monthValue.toLong()
+        val day = localDate.dayOfMonth.toString()
+        val bookIdStr = bookId.toString()
+        val deviceId = GSyncStore(driver).getOrCreateDeviceId()
+
+        driver.inTransaction {
+            val existingId = driver.query(
+                "SELECT id FROM main_settings WHERE type = ? AND updated_time = ? AND favorite = ?",
+                arrayOf(BookLifeConst.TYPE_READ_LOG, year, month),
+            ) { it.getLong(0) }.firstOrNull()
+
+            if (existingId != null) {
+                driver.exec(
+                    """
+                    UPDATE main_settings
+                    SET info = json_set(
+                        COALESCE(info, '{}'),
+                        '$.' || ? || '.readMinutes',
+                        COALESCE(JSON_EXTRACT(info, '$.' || ? || '.readMinutes'), 0) + ?,
+                        '$.' || ? || '.books.' || ?,
+                        COALESCE(JSON_EXTRACT(info, '$.' || ? || '.books.' || ?), 0) + ?,
+                        '$.' || ? || '.byDevice.' || ? || '.' || ?,
+                        COALESCE(JSON_EXTRACT(info, '$.' || ? || '.byDevice.' || ? || '.' || ?), 0) + ?
+                    )
+                    WHERE id = ?
+                    """.trimIndent(),
+                    arrayOf(
+                        day, day, readMinutes,
+                        day, bookIdStr, day, bookIdStr, readMinutes,
+                        day, deviceId, bookIdStr, day, deviceId, bookIdStr, readMinutes,
+                        existingId,
+                    ),
+                )
+            } else {
+                val initialJson = buildJsonObject {
+                    putJsonObject(day) {
+                        put("readMinutes", readMinutes)
+                        putJsonObject("books") { put(bookIdStr, readMinutes) }
+                        putJsonObject("byDevice") {
+                            putJsonObject(deviceId) { put(bookIdStr, readMinutes) }
+                        }
+                    }
+                }.toString()
+                driver.exec(
+                    """
+                    INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
+                    VALUES (?, ?, ?, ?, '', NULL, '', ?, ?)
+                    """.trimIndent(),
+                    arrayOf(
+                        BookLifeConst.readLogSyncId(year, month),
+                        timestampMs,
+                        year,
+                        BookLifeConst.TYPE_READ_LOG,
+                        initialJson,
+                        month,
+                    ),
+                )
+            }
+
+            // 책의 누적 readMinutes(post.info $.readMinutes)도 함께 증가
+            val book = getPostById(bookId)
+            if (book != null && book.type == BookLifeConst.TYPE_BOOK) {
+                val info = book.parsedBookInfo() ?: BookInfoData()
+                val updatedInfo = bookLifeJson.encodeToString(
+                    BookInfoData.serializer(),
+                    info.copy(readMinutes = info.readMinutes + readMinutes),
+                )
+                driver.exec(
+                    "UPDATE post SET info = ?, updated_time = ? WHERE id = ?",
+                    arrayOf(updatedInfo, System.currentTimeMillis(), bookId),
+                )
+            }
+        }
+    }
+
+    // ==================== All Book Notes Feed ====================
+
+    fun listAllBookNotes(
+        searchQuery: String = "",
+        favoriteOnly: Boolean = false,
+        limit: Int = 300,
+    ): List<BookNoteWithBook> {
+        val trimmed = searchQuery.trim()
+        val where = mutableListOf("c.type = ?", "p.type = ?")
+        val args = mutableListOf<Any?>(BookLifeConst.TYPE_BOOK_NOTE, BookLifeConst.TYPE_BOOK)
+        if (favoriteOnly) {
+            where.add("c.favorite_time > 0")
+        }
+        if (trimmed.isNotEmpty()) {
+            where.add("(c.text LIKE ? OR p.title LIKE ?)")
+            args.add("%$trimmed%")
+            args.add("%$trimmed%")
+        }
+        args.add(limit)
+        return driver.query(
+            """
+            SELECT c.id, c.sync_id, c.post_id, c.post_sync_id, c.created_time, c.updated_time, c.type, c.text, c.info, c.favorite_time,
+                   p.id, p.sync_id, p.created_time, p.updated_time, p.type, p.title, p.text, p.info, p.tag, p.app_tag, p.rating, p.favorite, p.calendar_time, p.is_mark_down
+            FROM comment c
+            JOIN post p ON p.id = c.post_id
+            WHERE ${where.joinToString(" AND ")}
+            ORDER BY c.created_time DESC, c.id DESC
+            LIMIT ?
+            """.trimIndent(),
+            args.toTypedArray(),
+        ) { row ->
+            val comment = CommentRecord(
+                id = row.getLong(0),
+                syncId = row.getString(1),
+                postId = row.getLong(2),
+                postSyncId = row.getString(3),
+                createdTime = row.getLong(4),
+                updatedTime = row.getLong(5),
+                type = row.getInt(6),
+                text = row.getString(7),
+                info = row.getStringOrNull(8),
+                favoriteTime = row.getLong(9),
+            )
+            val book = PostRecord(
+                id = row.getLong(10),
+                syncId = row.getString(11),
+                createdTime = row.getLong(12),
+                updatedTime = row.getLong(13),
+                type = row.getInt(14),
+                title = row.getString(15),
+                text = row.getString(16),
+                info = row.getStringOrNull(17),
+                tag = row.getString(18),
+                appTag = row.getString(19),
+                rating = row.getInt(20),
+                favorite = row.getInt(21) != 0,
+                calendarTime = row.getLong(22),
+                isMarkDown = row.getInt(23) != 0,
+            )
+            BookNoteWithBook(comment, book)
+        }
     }
 
     // ==================== Media ====================

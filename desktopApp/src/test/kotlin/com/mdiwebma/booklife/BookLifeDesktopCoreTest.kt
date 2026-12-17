@@ -117,6 +117,66 @@ class BookLifeDesktopCoreTest {
         }
     }
 
+    @Test
+    fun `diaries, routines, book notes feed, and concurrent byDevice read logs work end-to-end`() = runTest {
+        val storage = InMemorySyncStorage()
+        val dirA = tempFolder.newFolder("phase2_A")
+        val dirB = tempFolder.newFolder("phase2_B")
+
+        BookLifeDatabase.open(dirA).use { dbA ->
+            BookLifeDatabase.open(dirB).use { dbB ->
+                val repoA = BookLifeRepository(dbA)
+                val repoB = BookLifeRepository(dbB)
+                val syncA = DesktopSyncManager(dbA, dirA)
+                val syncB = DesktopSyncManager(dbB, dirB)
+
+                val day = java.time.LocalDate.of(2026, 12, 17)
+                val dayTs = day.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() + 12L * 3600_000L
+
+                // 1. 같은 날 일기 2개(기기 A, B 각각 생성) + 루틴 기록
+                val diaryA = repoA.createDiary(date = day, title = "아침 일기", text = "산책하고 독서함")
+                val routine = repoA.createRoutine("운동", "러닝 스트레칭")
+                repoA.createRoutineNote(diaryA, routine, tag = "러닝")
+                repoB.createDiary(date = day, title = "저녁 일기", text = "맥에서 회고 작성")
+
+                // 2. 공통 책 생성 후 양쪽 동기화
+                val bookA = repoA.createBook(title = "팩트풀니스", author = "한스 로슬링")
+                val note1 = repoA.createBookNote(bookA, "통계로 세상을 보자", page = 55)
+                repoA.toggleCommentFavorite(note1.id, true)
+
+                syncA.createEngine(storage).sync()
+                syncB.createEngine(storage).sync()
+                syncA.createEngine(storage).sync()
+
+                // 중복 일기 둘 다 양쪽에 표시되는지 확인
+                assertEquals(2, repoA.listDiaries().size)
+                assertEquals(2, repoB.listDiaries().size)
+                assertEquals(1, repoB.listDiaries(searchQuery = "산책").size)
+
+                // 전체 책노트 피드 (즐겨찾기 필터 포함)
+                val favNotesOnB = repoB.listAllBookNotes(favoriteOnly = true)
+                assertEquals(1, favNotesOnB.size)
+                assertEquals("팩트풀니스", favNotesOnB.first().book.title)
+
+                // 3. 같은 날 같은 책 동시 독서 타이머 기록 (byDevice CRDT): A 20분 + B 30분 = 50분
+                val bookOnB = repoB.getPostBySyncId(bookA.syncId)!!
+                repoA.addReadLog(bookA.id, 20, dayTs)
+                repoB.addReadLog(bookOnB.id, 30, dayTs)
+
+                syncA.createEngine(storage).sync()
+                syncB.createEngine(storage).sync()
+                syncA.createEngine(storage).sync()
+
+                val monthLogA = repoA.getMonthlyReadLog(2026, 12)
+                val monthLogB = repoB.getMonthlyReadLog(2026, 12)
+                assertEquals(50, monthLogA[17]?.totalMinutes)
+                assertEquals(50, monthLogA[17]?.bookMinutes?.get(bookA.id))
+                assertEquals(50, monthLogB[17]?.totalMinutes)
+                assertEquals(50, monthLogB[17]?.bookMinutes?.get(bookOnB.id))
+            }
+        }
+    }
+
     private class InMemorySyncStorage : SyncStorageProvider {
         private val files = LinkedHashMap<String, ByteArray>()
 

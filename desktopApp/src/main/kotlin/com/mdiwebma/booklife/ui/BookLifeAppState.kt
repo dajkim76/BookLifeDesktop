@@ -6,16 +6,22 @@ import androidx.compose.runtime.setValue
 import com.mdiwebma.booklife.data.BookInfoData
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.BookLifeRepository
+import com.mdiwebma.booklife.data.BookNoteWithBook
 import com.mdiwebma.booklife.data.CommentRecord
+import com.mdiwebma.booklife.data.DayReadLogSummary
 import com.mdiwebma.booklife.data.PostRecord
+import com.mdiwebma.booklife.data.ReadingTimerState
 import com.mdiwebma.booklife.data.SettingRecord
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 
 enum class NavSection(val label: String, val icon: String, val phaseReady: Boolean) {
     BOOKSHELF("책장", "📚", true),
-    CALENDAR("캘린더", "📅", false),
-    DIARY("일기", "📓", false),
+    CALENDAR("캘린더", "📅", true),
+    DIARY("일기", "📓", true),
     WRITING("글쓰기", "✍️", true),
-    BOOK_NOTES("전체 책노트", "📝", false),
+    BOOK_NOTES("전체 책노트", "📝", true),
     REPORT("리포트", "📊", false),
     PLANNING("플래닝", "🎯", false),
     IMAGES("이미지", "🖼", false),
@@ -41,7 +47,12 @@ class BookLifeAppState(
     var splitViewBook by mutableStateOf<PostRecord?>(null)
     var showSettingsDialog by mutableStateOf(false)
     var showAddBookDialog by mutableStateOf(false)
+    var showCommandPalette by mutableStateOf(false)
     var themePreference by mutableStateOf(ThemePreference.SYSTEM)
+
+    // Reading timer state
+    var readingTimer by mutableStateOf<ReadingTimerState?>(null)
+    var showReadingFinishDialog by mutableStateOf(false)
 
     // Bookshelf state
     var bookshelves by mutableStateOf<List<SettingRecord>>(emptyList())
@@ -61,6 +72,27 @@ class BookLifeAppState(
     var writings by mutableStateOf<List<PostRecord>>(emptyList())
     var selectedWriting by mutableStateOf<PostRecord?>(null)
 
+    // Diary & Routine state
+    var diaries by mutableStateOf<List<PostRecord>>(emptyList())
+    var diarySearchQuery by mutableStateOf("")
+    var diaryFavoriteOnly by mutableStateOf(false)
+    var selectedDiary by mutableStateOf<PostRecord?>(null)
+    var selectedDiaryComments by mutableStateOf<List<CommentRecord>>(emptyList())
+    var routines by mutableStateOf<List<SettingRecord>>(emptyList())
+
+    // Calendar state
+    var calendarYearMonth by mutableStateOf(YearMonth.now())
+    var calendarSelectedDate by mutableStateOf(LocalDate.now())
+    var calendarMonthDiaries by mutableStateOf<List<PostRecord>>(emptyList())
+    var calendarMonthDoneBooks by mutableStateOf<List<PostRecord>>(emptyList())
+    var calendarMonthReadLogs by mutableStateOf<Map<Int, DayReadLogSummary>>(emptyMap())
+
+    // All Book Notes state
+    var allBookNotes by mutableStateOf<List<BookNoteWithBook>>(emptyList())
+    var bookNotesSearchQuery by mutableStateOf("")
+    var bookNotesFavoriteOnly by mutableStateOf(false)
+    var selectedBookNote by mutableStateOf<BookNoteWithBook?>(null)
+
     init {
         reloadAll()
     }
@@ -68,8 +100,12 @@ class BookLifeAppState(
     fun reloadAll() {
         bookshelves = repository.listBookshelves()
         folders = repository.listFolders()
+        routines = repository.listRoutines()
         reloadBooks()
         reloadWritings()
+        reloadDiaries()
+        reloadCalendarMonth()
+        reloadAllBookNotes()
         splitViewBook = splitViewBook?.let { repository.getPostById(it.id) }
     }
 
@@ -201,5 +237,141 @@ class BookLifeAppState(
                 selectedWriting = updated
             }
         }
+    }
+
+    // ==================== Diary & Routine ====================
+
+    fun reloadDiaries() {
+        diaries = repository.listDiaries(
+            searchQuery = diarySearchQuery,
+            favoriteOnly = diaryFavoriteOnly,
+        )
+        val currentId = selectedDiary?.id
+        val refreshed = if (currentId != null) {
+            diaries.firstOrNull { it.id == currentId } ?: repository.getPostById(currentId)
+        } else {
+            diaries.firstOrNull()
+        }
+        selectDiary(refreshed)
+    }
+
+    fun selectDiary(diary: PostRecord?) {
+        selectedDiary = diary
+        selectedDiaryComments = if (diary != null) repository.listCommentsForPost(diary.id) else emptyList()
+    }
+
+    fun createNewDiary(date: LocalDate = LocalDate.now()) {
+        val created = repository.createDiary(date = date)
+        activeSection = NavSection.DIARY
+        reloadDiaries()
+        selectDiary(created)
+        reloadCalendarMonth()
+    }
+
+    fun saveDiary(postId: Long, title: String, text: String) {
+        repository.updateDiaryContent(postId, title, text)
+        val updated = repository.getPostById(postId)
+        if (updated != null) {
+            diaries = diaries.map { if (it.id == postId) updated else it }
+            if (selectedDiary?.id == postId) selectedDiary = updated
+        }
+    }
+
+    // ==================== Calendar ====================
+
+    fun reloadCalendarMonth(ym: YearMonth = calendarYearMonth) {
+        calendarYearMonth = ym
+        val zone = ZoneId.systemDefault()
+        val fromMs = ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val toMs = ym.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        calendarMonthDiaries = repository.listDiariesInRange(fromMs, toMs)
+        calendarMonthDoneBooks = repository.listDoneBooksInRange(fromMs, toMs)
+        calendarMonthReadLogs = repository.getMonthlyReadLog(ym.year, ym.monthValue)
+    }
+
+    // ==================== All Book Notes ====================
+
+    fun reloadAllBookNotes() {
+        allBookNotes = repository.listAllBookNotes(
+            searchQuery = bookNotesSearchQuery,
+            favoriteOnly = bookNotesFavoriteOnly,
+        )
+        val currentId = selectedBookNote?.comment?.id
+        selectedBookNote = if (currentId != null) {
+            allBookNotes.firstOrNull { it.comment.id == currentId } ?: allBookNotes.firstOrNull()
+        } else {
+            allBookNotes.firstOrNull()
+        }
+    }
+
+    // ==================== Reading Timer ====================
+
+    fun startReadingTimer(book: PostRecord) {
+        val current = readingTimer
+        if (current != null) {
+            if (current.bookId == book.id) {
+                if (!current.isRunning) togglePauseResumeTimer()
+                return
+            }
+            // 다른 책이 이미 측정 중이면 종료 다이얼로그 표시
+            showReadingFinishDialog = true
+            return
+        }
+        val now = System.currentTimeMillis()
+        readingTimer = ReadingTimerState(
+            bookId = book.id,
+            bookTitle = book.title.ifBlank { "(제목 없음)" },
+            accumulatedMillis = 0L,
+            startTimestampMs = now,
+            resumeTimestampMs = now,
+        )
+    }
+
+    fun togglePauseResumeTimer() {
+        val current = readingTimer ?: return
+        val now = System.currentTimeMillis()
+        readingTimer = if (current.isRunning) {
+            current.copy(
+                accumulatedMillis = current.elapsedMillis(now),
+                resumeTimestampMs = 0L,
+            )
+        } else {
+            current.copy(resumeTimestampMs = now)
+        }
+    }
+
+    fun finishReadingTimer(minutes: Int, updatedUpToPage: Int?, quickNote: String) {
+        val timer = readingTimer ?: return
+        if (minutes > 0) {
+            repository.addReadLog(timer.bookId, minutes, timer.startTimestampMs)
+        }
+        val book = repository.getPostById(timer.bookId)
+        if (book != null) {
+            if (updatedUpToPage != null) {
+                val info = book.parsedBookInfo() ?: BookInfoData()
+                repository.updateBookMeta(
+                    postId = book.id,
+                    title = book.title,
+                    rating = book.rating,
+                    favorite = book.favorite,
+                    readState = book.readState(),
+                    bookshelfTokens = book.bookshelfTokens(),
+                    bookInfo = info.copy(upToPage = updatedUpToPage),
+                )
+            }
+            if (quickNote.isNotBlank()) {
+                repository.createBookNote(book, quickNote.trim(), updatedUpToPage ?: 0)
+            }
+        }
+        readingTimer = null
+        showReadingFinishDialog = false
+        reloadBooks()
+        reloadCalendarMonth()
+        reloadAllBookNotes()
+    }
+
+    fun discardReadingTimer() {
+        readingTimer = null
+        showReadingFinishDialog = false
     }
 }

@@ -96,6 +96,9 @@ fun BookLifeDesktopApp(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                         )
+                        TextButton(onClick = { state.showCommandPalette = true }) {
+                            Text("🔍 통합 검색 (Cmd+K)", style = MaterialTheme.typography.labelMedium)
+                        }
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { state.createNewWriting() }) {
                             Text("+ 새 글", style = MaterialTheme.typography.labelMedium)
@@ -164,11 +167,16 @@ fun BookLifeDesktopApp(
 
                     // 2. Middle List Pane (context-aware)
                     val showsMiddlePane = state.showListPane &&
-                        (state.activeSection == NavSection.BOOKSHELF || state.activeSection == NavSection.WRITING)
+                        (state.activeSection == NavSection.BOOKSHELF ||
+                            state.activeSection == NavSection.WRITING ||
+                            state.activeSection == NavSection.DIARY ||
+                            state.activeSection == NavSection.BOOK_NOTES)
                     if (showsMiddlePane) {
                         when (state.activeSection) {
                             NavSection.BOOKSHELF -> BookshelfListPane(state = state, modifier = Modifier.width(290.dp))
                             NavSection.WRITING -> WritingListPane(state = state, modifier = Modifier.width(280.dp))
+                            NavSection.DIARY -> DiaryListPane(state = state, modifier = Modifier.width(280.dp))
+                            NavSection.BOOK_NOTES -> BookNotesFeedPane(state = state, modifier = Modifier.width(310.dp))
                             else -> Unit
                         }
                         VerticalDivider()
@@ -230,6 +238,42 @@ fun BookLifeDesktopApp(
                                         )
                                     }
                                 }
+                                NavSection.DIARY -> {
+                                    val diary = state.selectedDiary
+                                    if (diary != null) {
+                                        DiaryDetailPane(
+                                            diary = diary,
+                                            comments = state.selectedDiaryComments,
+                                            state = state,
+                                        )
+                                    } else {
+                                        EmptyWorkspaceState(
+                                            title = "오늘의 일기를 작성해 보세요",
+                                            actionLabel = "+ 오늘 일기 쓰기",
+                                            onAction = { state.createNewDiary() },
+                                        )
+                                    }
+                                }
+                                NavSection.CALENDAR -> {
+                                    CalendarWorkspacePane(state = state)
+                                }
+                                NavSection.BOOK_NOTES -> {
+                                    val noteBook = state.selectedBookNote?.book ?: state.selectedBook
+                                    if (noteBook != null) {
+                                        BookDetailPane(
+                                            book = noteBook,
+                                            comments = state.repository.listCommentsForPost(noteBook.id),
+                                            backlinks = state.repository.listLinkedWritingsForBook(noteBook.syncId),
+                                            state = state,
+                                        )
+                                    } else {
+                                        EmptyWorkspaceState(
+                                            title = "독서 노트를 선택하면 해당 책의 상세와 전체 노트가 표시됩니다",
+                                            actionLabel = "책장으로 이동",
+                                            onAction = { state.activeSection = NavSection.BOOKSHELF },
+                                        )
+                                    }
+                                }
                                 else -> {
                                     PhasePlaceholderPane(section = state.activeSection)
                                 }
@@ -242,6 +286,13 @@ fun BookLifeDesktopApp(
                             WritingInspectorPane(
                                 post = state.selectedWriting!!,
                                 markdownText = liveWritingMarkdown,
+                                state = state,
+                                modifier = Modifier.width(250.dp),
+                            )
+                        } else if (state.showInspector && state.activeSection == NavSection.DIARY && state.selectedDiary != null) {
+                            VerticalDivider()
+                            DiaryRoutineInspectorPane(
+                                diary = state.selectedDiary!!,
                                 state = state,
                                 modifier = Modifier.width(250.dp),
                             )
@@ -266,6 +317,30 @@ fun BookLifeDesktopApp(
                     state.createNewBook(title, author, publisher, isbn, pages, readState)
                     state.showAddBookDialog = false
                 },
+            )
+        }
+
+        if (state.showCommandPalette) {
+            CommandPaletteDialog(
+                state = state,
+                onSyncNow = {
+                    if (syncState.isSignedIn) {
+                        scope.launch { syncManager.syncNow() }
+                    } else {
+                        state.showSettingsDialog = true
+                    }
+                },
+                onOpenExternalEditor = onOpenExternalEditor,
+                onDismiss = { state.showCommandPalette = false },
+            )
+        }
+
+        val activeTimer = state.readingTimer
+        if (state.showReadingFinishDialog && activeTimer != null) {
+            ReadingFinishConfirmDialog(
+                timer = activeTimer,
+                state = state,
+                onDismiss = { state.showReadingFinishDialog = false },
             )
         }
 
@@ -420,6 +495,15 @@ private fun NavigationSidebar(
                     onClick = { state.activeSection = section },
                 )
             }
+        }
+
+        state.readingTimer?.let { timer ->
+            HorizontalDivider()
+            SidebarReadingTimerWidget(
+                timer = timer,
+                onTogglePause = { state.togglePauseResumeTimer() },
+                onRequestFinish = { state.showReadingFinishDialog = true },
+            )
         }
 
         HorizontalDivider()

@@ -64,6 +64,19 @@ object BookLifeConst {
         return File(File(imagesRootDir, postDirOf(type, id)), cleaned)
     }
 
+    /**
+     * 책 표지 로컬 파일(`images/b<id>/book_cover`)을 우선 탐색한다.
+     */
+    fun resolveBookCoverFile(imagesRootDir: File, bookId: Long): File? {
+        val dir = File(imagesRootDir, postDirOf(TYPE_BOOK, bookId))
+        if (!dir.exists() || !dir.isDirectory) return null
+        val exact = File(dir, "book_cover")
+        if (exact.exists() && exact.isFile) return exact
+        return dir.listFiles()?.firstOrNull {
+            it.isFile && (it.name == "book_cover" || it.name.startsWith("book_cover."))
+        }
+    }
+
     fun readStateLabel(state: String): String = when (state) {
         READ_STATE_READING -> "읽는 중"
         READ_STATE_DONE -> "완독"
@@ -83,9 +96,9 @@ data class BookItemData(
     val title: String = "",
     val author: String = "",
     val publisher: String = "",
-    val pubDate: String = "",
+    val pubdate: String = "",
     val isbn: String = "",
-    val cover: String = "",
+    val image: String = "",
     val description: String = "",
     val link: String = "",
 )
@@ -105,6 +118,63 @@ data class BookNoteInfoData(
     val color: Int = 0,
     val imageName: String? = null,
 )
+
+@Serializable
+data class DiaryItemData(
+    val name: String = "",
+    val value: String = "",
+    val size: Int = 5,
+)
+
+@Serializable
+data class DiaryCheckItemData(
+    val name: String = "",
+    val done: Boolean = false,
+)
+
+@Serializable
+data class DiaryInfoData(
+    val itemList: List<DiaryItemData>? = null,
+    val checkList: List<DiaryCheckItemData>? = null,
+)
+
+@Serializable
+data class RoutineNoteInfoData(
+    val setting_id: Long = 0L,
+    val name: String = "",
+    val tag: String = "",
+    val color: Int = 0,
+    val filename: String? = "",
+)
+
+data class BookNoteWithBook(
+    val comment: CommentRecord,
+    val book: PostRecord,
+)
+
+data class DayReadLogSummary(
+    val day: Int,
+    val totalMinutes: Int,
+    val bookMinutes: Map<Long, Int>,
+)
+
+data class ReadingTimerState(
+    val bookId: Long,
+    val bookTitle: String,
+    val accumulatedMillis: Long = 0L,
+    val startTimestampMs: Long = System.currentTimeMillis(),
+    val resumeTimestampMs: Long = System.currentTimeMillis(),
+) {
+    val isRunning: Boolean get() = resumeTimestampMs > 0L
+
+    fun elapsedMillis(nowMs: Long = System.currentTimeMillis()): Long {
+        val current = if (resumeTimestampMs > 0L) (nowMs - resumeTimestampMs).coerceAtLeast(0L) else 0L
+        return accumulatedMillis + current
+    }
+
+    fun elapsedMinutes(nowMs: Long = System.currentTimeMillis()): Int =
+        (elapsedMillis(nowMs) / 60_000L).toInt()
+}
 
 data class PostRecord(
     val id: Long,
@@ -128,6 +198,12 @@ data class PostRecord(
         if (type != BookLifeConst.TYPE_BOOK) return null
         val raw = info?.takeIf { it.isNotBlank() } ?: return null
         return runCatching { bookLifeJson.decodeFromString<BookInfoData>(raw) }.getOrNull()
+    }
+
+    fun parsedDiaryInfo(): DiaryInfoData? {
+        if (type != BookLifeConst.TYPE_DIARY) return null
+        val raw = info?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { bookLifeJson.decodeFromString<DiaryInfoData>(raw) }.getOrNull()
     }
 
     fun readState(): String {
@@ -160,6 +236,12 @@ data class CommentRecord(
         if (type != BookLifeConst.TYPE_BOOK_NOTE) return null
         val raw = info?.takeIf { it.isNotBlank() } ?: return null
         return runCatching { bookLifeJson.decodeFromString<BookNoteInfoData>(raw) }.getOrNull()
+    }
+
+    fun parsedRoutineNoteInfo(): RoutineNoteInfoData? {
+        if (type != BookLifeConst.TYPE_ROUTINE_NOTE) return null
+        val raw = info?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { bookLifeJson.decodeFromString<RoutineNoteInfoData>(raw) }.getOrNull()
     }
 }
 

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -46,6 +47,7 @@ import com.denser.hyphen.ui.link.HyphenLinkConfig
 import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
 import com.mdiwebma.writer.editor.createBookLineHyphenState
+import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.toMarkdownClean
 import kotlinx.coroutines.delay
 import java.io.File
@@ -150,6 +152,8 @@ fun WritingEditorPane(
     val hyphenState = remember(post.id) {
         createBookLineHyphenState().apply { setMarkdown(post.text) }
     }
+    var isRawMode by remember(post.id) { mutableStateOf(false) }
+    val rawTextFieldState = rememberTextFieldState(initialText = post.text)
     var dirtyCounter by remember(post.id) { mutableStateOf(0) }
     var showBookLinkPicker by remember(post.id) { mutableStateOf(false) }
 
@@ -237,26 +241,34 @@ fun WritingEditorPane(
         HorizontalDivider()
 
         val scrollState = rememberScrollState()
-        Box(
+        BookLineMarkdownEditor(
+            state = hyphenState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-        ) {
-            BookLineMarkdownEditor(
-                state = hyphenState,
-                modifier = Modifier.fillMaxWidth(),
-                showToolbar = true,
-                imageConfig = imageConfig,
-                linkConfig = linkConfig,
-                editorScrollState = scrollState,
-                onMarkdownChange = {
-                    dirtyCounter++
-                    onMarkdownSnapshotChanged(hyphenState.toMarkdownClean())
-                },
-            )
-        }
+                .padding(horizontal = 16.dp),
+            showToolbar = true,
+            isRawMode = isRawMode,
+            rawTextFieldState = rawTextFieldState,
+            onToggleRawMode = {
+                isRawMode = toggleHyphenRawMode(
+                    state = hyphenState,
+                    currentIsRawMode = isRawMode,
+                    rawTextFieldState = rawTextFieldState,
+                    onMarkdownChange = {
+                        dirtyCounter++
+                        onMarkdownSnapshotChanged(hyphenState.toMarkdownClean())
+                    },
+                )
+            },
+            imageConfig = imageConfig,
+            linkConfig = linkConfig,
+            editorScrollState = scrollState,
+            onMarkdownChange = {
+                dirtyCounter++
+                onMarkdownSnapshotChanged(hyphenState.toMarkdownClean())
+            },
+        )
     }
 
     if (showBookLinkPicker) {

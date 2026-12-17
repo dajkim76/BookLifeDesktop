@@ -42,6 +42,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -853,4 +854,28 @@ private fun resolveRawLineBoundary(text: String, cursor: Int, toEnd: Boolean): I
     } else {
         if (safeCursor == 0) 0 else text.lastIndexOf('\n', safeCursor - 1) + 1
     }
+}
+
+@Composable
+fun bookLineViewerStyleConfig(
+    isDark: Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+): HyphenStyleConfig = remember(isDark) {
+    HyphenStyleConfig(
+        linkStyle = SpanStyle(
+            color = if (isDark) Color(0xFF90CAF9) else Color(0xFF1967D2),
+            textDecoration = TextDecoration.Underline,
+        ),
+        highlightStyle = SpanStyle(
+            background = if (isDark) Color(0xFFFBC02D).copy(alpha = 0.5f) else Color(0xFFFFEB3B).copy(alpha = 0.4f),
+        ),
+        checkboxCheckedStyle = SpanStyle(
+            textDecoration = TextDecoration.LineThrough,
+            color = Color.Gray,
+        ),
+        customColorStyleResolver = { colorCode ->
+            TextColorStyleHelper.getSpanStyle(colorCode)
+        },
+        blockquoteSpanStyle = SpanStyle(color = Color.Gray),
+        blockquoteStyle = BlockquoteStyle(startMargin = 9.dp, startPadding = 5.dp),
+    )
 }

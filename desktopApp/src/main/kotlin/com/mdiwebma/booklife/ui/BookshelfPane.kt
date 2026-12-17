@@ -69,6 +69,7 @@ import com.mdiwebma.booklife.data.BookLifeExportUtils
 import com.mdiwebma.booklife.data.CommentRecord
 import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
+import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
 import com.mdiwebma.writer.editor.createBookLineHyphenState
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.toMarkdownClean
@@ -624,26 +625,34 @@ fun BookDetailPane(
             val bookMemoState = remember(book.id) {
                 createBookLineHyphenState().apply { setMarkdown(normalizeLegacyMarkdownImagePaths(book.text)) }
             }
+            var lastSavedMemoTitle by remember(book.id) { mutableStateOf(book.title) }
+            var lastSavedMemoMarkdown by remember(book.id) { mutableStateOf(bookMemoState.toMarkdownClean()) }
             var memoIsRaw by remember(book.id) { mutableStateOf(false) }
             val memoRawState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(book.text))
             var memoDirtyCounter by remember(book.id) { mutableStateOf(0) }
 
             LaunchedEffect(book.id, memoTitleDraft, memoDirtyCounter) {
-                if (memoDirtyCounter == 0 && memoTitleDraft == book.title) return@LaunchedEffect
+                val currentMd = bookMemoState.toMarkdownClean()
+                if (currentMd == lastSavedMemoMarkdown && memoTitleDraft == lastSavedMemoTitle) return@LaunchedEffect
                 delay(500)
                 val md = bookMemoState.toMarkdownClean()
-                state.repository.updateBookTitleAndText(book.id, memoTitleDraft, md)
-                val refreshed = state.repository.getPostById(book.id)
-                if (refreshed != null) {
-                    state.books = state.books.map { if (it.id == book.id) refreshed else it }
-                    if (state.selectedBook?.id == book.id) state.selectedBook = refreshed
+                if (md != lastSavedMemoMarkdown || memoTitleDraft != lastSavedMemoTitle) {
+                    state.repository.updateBookTitleAndText(book.id, memoTitleDraft, md)
+                    lastSavedMemoTitle = memoTitleDraft
+                    lastSavedMemoMarkdown = md
+                    val refreshed = state.repository.getPostById(book.id)
+                    if (refreshed != null) {
+                        state.books = state.books.map { if (it.id == book.id) refreshed else it }
+                        if (state.selectedBook?.id == book.id) state.selectedBook = refreshed
+                    }
                 }
             }
             DisposableEffect(book.id) {
+                val bookIdAtMount = book.id
                 onDispose {
                     val md = bookMemoState.toMarkdownClean()
-                    if (memoTitleDraft != book.title || (memoDirtyCounter > 0 && md != book.text)) {
-                        state.repository.updateBookTitleAndText(book.id, memoTitleDraft, md)
+                    if (memoTitleDraft != lastSavedMemoTitle || md != lastSavedMemoMarkdown) {
+                        state.repository.updateBookTitleAndText(bookIdAtMount, memoTitleDraft, md)
                     }
                 }
             }
@@ -881,6 +890,7 @@ fun BookDetailPane(
                                             fontSize = 14.sp,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         ),
+                                        styleConfig = bookLineViewerStyleConfig(),
                                         imageConfig = bookImageConfig,
                                         linkConfig = bookLinkConfig,
                                         onLinkClick = { url ->

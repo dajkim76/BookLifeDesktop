@@ -21,9 +21,31 @@ class TextColorStyle(
 
 object TextColorStyleHelper {
     private val predefinedStyles = listOf(
+        // Special / Grayscale
+        TextColorStyle('t', 0x00000000, ""),
+        TextColorStyle('0', 0xFF000000, ""),
+        TextColorStyle('d', 0xFF444444, ""),
+        TextColorStyle('n', 0xFF888888, ""),
+        TextColorStyle('l', 0xFFCCCCCC, ""),
+
+        // Colors
         TextColorStyle('r', 0xFFFF0000, "Red Text"),
+        TextColorStyle('g', 0xFF00FF00, ""),
+        TextColorStyle('b', 0xFF2D328D, "blue"),
+        TextColorStyle('y', 0xFFFFFF00, ""),
+        TextColorStyle('c', 0xFF00FFFF, ""),
         TextColorStyle('a', 0xFFFFC107, "Amber Text"),
+        TextColorStyle('p', 0xFF800080, ""),
         TextColorStyle('o', 0xFFFF4D00, "Orange Text"),
+
+        // Combined / Preset styles
+        TextColorStyle('u', 0xFF000000, "", isUnderline = true),
+        TextColorStyle('1', 0xFF000000, "Highlight", bgColor = 0xFFFFFF00),
+        TextColorStyle('2', 0xFFFFFFFF, "text: white, bg: black", bgColor = 0xFF000000),
+        TextColorStyle('x', 0xFFFFFFFF, "white text, red bg, bold style", bgColor = 0xFFFF0000, isBold = true),
+        TextColorStyle('X', 0xFF888888, "normal gray text, strike style", isStrike = true),
+
+        // Custom Writing Styles (overrides m/w from basic colors, matching BookLine PREDEFINED)
         TextColorStyle('m', 0xFF757575, "Muted"),
         TextColorStyle('e', 0xFFD32F2F, "Error", bgColor = 0xFFFFEBEE, isBold = true),
         TextColorStyle('s', 0xFF2E7D32, "Success", bgColor = 0xFFE8F5E9, isBold = true),
@@ -32,7 +54,7 @@ object TextColorStyleHelper {
         TextColorStyle('h', 0xFFFFFFFF, "Badge", bgColor = 0xFF616161, isBold = true),
     )
 
-    fun getMenuStyles(): List<TextColorStyle> = predefinedStyles
+    fun getMenuStyles(): List<TextColorStyle> = predefinedStyles.filter { it.menuText.isNotEmpty() }
 
     fun getStyle(colorCode: Char): TextColorStyle? {
         return predefinedStyles.find { it.colorCode == colorCode }

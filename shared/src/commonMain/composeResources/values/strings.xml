@@ -215,7 +215,7 @@
     <string name="bl_theme_dark">Dark</string>
 
     <!-- Bookshelf & Book Detail -->
-    <string name="bl_search_books_hint">Search books &amp; notes (FTS)</string>
+    <string name="bl_search_books_hint">Search books &amp; notes</string>
     <string name="bl_view_list">List</string>
     <string name="bl_view_grid">Grid</string>
     <string name="bl_no_books">No books to display.</string>
@@ -263,7 +263,7 @@
     <string name="bl_delete_book_note_msg">Delete the selected book note?</string>
 
     <!-- Writing -->
-    <string name="bl_search_writings_hint">Search writings (FTS)</string>
+    <string name="bl_search_writings_hint">Search writings</string>
     <string name="bl_new_writing_short">+ New</string>
     <string name="bl_no_writings">No writings yet.</string>
     <string name="bl_writing_title_hint">Enter title</string>
@@ -293,7 +293,7 @@
     <string name="bl_no_attachments">No attachments.</string>
 
     <!-- Diary & Routine -->
-    <string name="bl_search_diaries_hint">Search diaries (FTS)</string>
+    <string name="bl_search_diaries_hint">Search diaries</string>
     <string name="bl_today_short">+ Today</string>
     <string name="bl_no_diaries">No diary entries yet.</string>
     <string name="bl_write_today_diary">+ Write Today\'s Diary</string>

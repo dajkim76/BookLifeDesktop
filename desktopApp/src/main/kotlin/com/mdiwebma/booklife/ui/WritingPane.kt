@@ -58,6 +58,7 @@ import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.CommentRecord
 import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
+import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
 import com.mdiwebma.writer.editor.createBookLineHyphenState
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.toMarkdownClean
@@ -203,6 +204,8 @@ fun WritingEditorPane(
     val hyphenState = remember(post.id) {
         createBookLineHyphenState().apply { setMarkdown(normalizeLegacyMarkdownImagePaths(post.text)) }
     }
+    var lastSavedTitle by remember(post.id) { mutableStateOf(post.title) }
+    var lastSavedMarkdown by remember(post.id) { mutableStateOf(hyphenState.toMarkdownClean()) }
     var isRawMode by remember(post.id) { mutableStateOf(false) }
     val rawTextFieldState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(post.text))
     var dirtyCounter by remember(post.id) { mutableStateOf(0) }
@@ -231,19 +234,25 @@ fun WritingEditorPane(
 
     // 500ms 디바운스 자동 저장
     LaunchedEffect(post.id, titleDraft, dirtyCounter) {
-        if (dirtyCounter == 0 && titleDraft == post.title) return@LaunchedEffect
+        val currentMd = hyphenState.toMarkdownClean()
+        if (currentMd == lastSavedMarkdown && titleDraft == lastSavedTitle) return@LaunchedEffect
         delay(500)
         val md = hyphenState.toMarkdownClean()
-        onMarkdownSnapshotChanged(md)
-        state.saveWriting(post.id, titleDraft, md)
+        if (md != lastSavedMarkdown || titleDraft != lastSavedTitle) {
+            onMarkdownSnapshotChanged(md)
+            state.saveWriting(post.id, titleDraft, md)
+            lastSavedTitle = titleDraft
+            lastSavedMarkdown = md
+        }
     }
 
     // 다른 글 전환 시 즉시 플러시
     DisposableEffect(post.id) {
+        val postIdAtMount = post.id
         onDispose {
             val md = hyphenState.toMarkdownClean()
-            if (md != post.text || titleDraft != post.title) {
-                state.saveWriting(post.id, titleDraft, md)
+            if (md != lastSavedMarkdown || titleDraft != lastSavedTitle) {
+                state.saveWriting(postIdAtMount, titleDraft, md)
             }
         }
     }
@@ -504,6 +513,7 @@ fun WritingEditorPane(
                                         markdown = renderedMd,
                                         modifier = Modifier.fillMaxWidth(),
                                         textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
+                                        styleConfig = bookLineViewerStyleConfig(),
                                         imageConfig = imageConfig,
                                         linkConfig = linkConfig,
                                         onLinkClick = { url ->

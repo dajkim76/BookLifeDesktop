@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.denser.hyphen.ui.HyphenViewer
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.link.HyphenLinkConfig
+import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
 import java.io.File
 import java.time.DayOfWeek
 import java.time.Instant
@@ -483,6 +484,7 @@ fun CalendarWorkspacePane(
                                                 fontSize = 13.sp,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             ),
+                                            styleConfig = bookLineViewerStyleConfig(),
                                             imageConfig = HyphenImageConfig(baseDir = diaryImagesDir),
                                             linkConfig = HyphenLinkConfig(
                                                 onFollowLink = { url ->

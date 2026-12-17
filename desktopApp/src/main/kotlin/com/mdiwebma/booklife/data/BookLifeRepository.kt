@@ -118,26 +118,12 @@ class BookLifeRepository(
         filterToken: String?,
         favoriteOnly: Boolean,
     ): List<PostRecord> {
-        val ftsQuery = toFtsPrefixQuery(query)
-        val candidates = if (ftsQuery != null) {
-            runCatching {
-                driver.query(
-                    """
-                    SELECT $POST_COLUMNS FROM post
-                    WHERE id IN (
-                        SELECT rowid FROM post_fts WHERE post_fts MATCH ?
-                        UNION
-                        SELECT post_id FROM comment_fts WHERE comment_fts MATCH ?
-                    ) AND type = ?
-                    ORDER BY updated_time DESC, id DESC
-                    """.trimIndent(),
-                    arrayOf(ftsQuery, ftsQuery, BookLifeConst.TYPE_BOOK),
-                    ::mapPost,
-                )
-            }.getOrElse { fallbackLikeSearch(BookLifeConst.TYPE_BOOK, query) }
-        } else {
-            fallbackLikeSearch(BookLifeConst.TYPE_BOOK, query)
-        }
+        val candidates = searchPostsByLike(
+            type = BookLifeConst.TYPE_BOOK,
+            query = query,
+            includeComments = true,
+            orderBy = "updated_time DESC, id DESC",
+        )
         return candidates.filter { post ->
             (!favoriteOnly || post.favorite) &&
                 (filterToken.isNullOrBlank() || filterToken in post.appTag.split(' '))
@@ -214,6 +200,12 @@ class BookLifeRepository(
     }
 
     fun updateBookTitleAndText(postId: Long, title: String, text: String) {
+        updatePostTitleAndTextIfChanged(postId, title, text)
+    }
+
+    private fun updatePostTitleAndTextIfChanged(postId: Long, title: String, text: String) {
+        val existing = getPostById(postId) ?: return
+        if (existing.title == title && existing.text == text) return
         driver.exec(
             "UPDATE post SET title = ?, text = ?, updated_time = ?, is_mark_down = 1 WHERE id = ?",
             arrayOf(title, text, System.currentTimeMillis(), postId),
@@ -228,23 +220,12 @@ class BookLifeRepository(
     ): List<PostRecord> {
         val trimmedQuery = searchQuery.trim()
         if (trimmedQuery.isNotEmpty()) {
-            val ftsQuery = toFtsPrefixQuery(trimmedQuery)
-            val candidates = if (ftsQuery != null) {
-                runCatching {
-                    driver.query(
-                        """
-                        SELECT $POST_COLUMNS FROM post
-                        WHERE id IN (SELECT rowid FROM post_fts WHERE post_fts MATCH ?)
-                          AND type = ?
-                        ORDER BY updated_time DESC, id DESC
-                        """.trimIndent(),
-                        arrayOf(ftsQuery, BookLifeConst.TYPE_WRITING),
-                        ::mapPost,
-                    )
-                }.getOrElse { fallbackLikeSearch(BookLifeConst.TYPE_WRITING, trimmedQuery) }
-            } else {
-                fallbackLikeSearch(BookLifeConst.TYPE_WRITING, trimmedQuery)
-            }
+            val candidates = searchPostsByLike(
+                type = BookLifeConst.TYPE_WRITING,
+                query = trimmedQuery,
+                includeComments = true,
+                orderBy = "updated_time DESC, id DESC",
+            )
             return candidates.filter { post ->
                 folderToken.isNullOrBlank() || folderToken in post.appTag.split(' ')
             }
@@ -283,10 +264,7 @@ class BookLifeRepository(
     }
 
     fun updateWritingContent(postId: Long, title: String, text: String) {
-        driver.exec(
-            "UPDATE post SET title = ?, text = ?, updated_time = ?, is_mark_down = 1 WHERE id = ?",
-            arrayOf(title, text, System.currentTimeMillis(), postId),
-        )
+        updatePostTitleAndTextIfChanged(postId, title, text)
     }
 
     fun moveWritingToFolder(postId: Long, folderToken: String?) {
@@ -410,26 +388,12 @@ class BookLifeRepository(
     ): List<PostRecord> {
         val trimmed = searchQuery.trim()
         val list = if (trimmed.isNotEmpty()) {
-            val ftsQuery = toFtsPrefixQuery(trimmed)
-            if (ftsQuery != null) {
-                runCatching {
-                    driver.query(
-                        """
-                        SELECT $POST_COLUMNS FROM post
-                        WHERE id IN (
-                            SELECT rowid FROM post_fts WHERE post_fts MATCH ?
-                            UNION
-                            SELECT post_id FROM comment_fts WHERE comment_fts MATCH ?
-                        ) AND type = ?
-                        ORDER BY calendar_time DESC, id DESC
-                        """.trimIndent(),
-                        arrayOf(ftsQuery, ftsQuery, BookLifeConst.TYPE_DIARY),
-                        ::mapPost,
-                    )
-                }.getOrElse { fallbackLikeSearch(BookLifeConst.TYPE_DIARY, trimmed) }
-            } else {
-                fallbackLikeSearch(BookLifeConst.TYPE_DIARY, trimmed)
-            }
+            searchPostsByLike(
+                type = BookLifeConst.TYPE_DIARY,
+                query = trimmed,
+                includeComments = true,
+                orderBy = "calendar_time DESC, id DESC",
+            )
         } else {
             driver.query(
                 """
@@ -474,10 +438,7 @@ class BookLifeRepository(
     }
 
     fun updateDiaryContent(postId: Long, title: String, text: String) {
-        driver.exec(
-            "UPDATE post SET title = ?, text = ?, updated_time = ?, is_mark_down = 1 WHERE id = ?",
-            arrayOf(title, text, System.currentTimeMillis(), postId),
-        )
+        updatePostTitleAndTextIfChanged(postId, title, text)
     }
 
     fun updateDiaryInfo(postId: Long, diaryInfo: DiaryInfoData) {
@@ -1110,25 +1071,48 @@ class BookLifeRepository(
 
     // ==================== Internal Helpers ====================
 
-    private fun fallbackLikeSearch(type: Int, query: String): List<PostRecord> {
-        val pattern = "%$query%"
+    private fun searchPostsByLike(
+        type: Int,
+        query: String,
+        includeComments: Boolean,
+        orderBy: String,
+    ): List<PostRecord> {
+        val escaped = query
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        val pattern = "%$escaped%"
+        if (includeComments) {
+            return driver.query(
+                """
+                SELECT $POST_COLUMNS FROM post
+                WHERE type = ? AND (
+                    title LIKE ? ESCAPE '\' OR
+                    text LIKE ? ESCAPE '\' OR
+                    tag LIKE ? ESCAPE '\' OR
+                    info LIKE ? ESCAPE '\' OR
+                    id IN (SELECT post_id FROM comment WHERE text LIKE ? ESCAPE '\')
+                )
+                ORDER BY $orderBy
+                """.trimIndent(),
+                arrayOf(type, pattern, pattern, pattern, pattern, pattern),
+                ::mapPost,
+            )
+        }
         return driver.query(
             """
             SELECT $POST_COLUMNS FROM post
-            WHERE type = ? AND (title LIKE ? OR text LIKE ? OR tag LIKE ? OR info LIKE ?)
-            ORDER BY updated_time DESC, id DESC
+            WHERE type = ? AND (
+                title LIKE ? ESCAPE '\' OR
+                text LIKE ? ESCAPE '\' OR
+                tag LIKE ? ESCAPE '\' OR
+                info LIKE ? ESCAPE '\'
+            )
+            ORDER BY $orderBy
             """.trimIndent(),
             arrayOf(type, pattern, pattern, pattern, pattern),
             ::mapPost,
         )
-    }
-
-    private fun toFtsPrefixQuery(raw: String): String? {
-        val tokens = raw.trim().split(Regex("\\s+"))
-            .map { it.replace("\"", "").replace("*", "").trim() }
-            .filter { it.isNotEmpty() }
-        if (tokens.isEmpty()) return null
-        return tokens.joinToString(" ") { "\"$it\"*" }
     }
 
     private fun mapPost(row: GSyncRow) = PostRecord(

@@ -274,6 +274,25 @@ class BookLifeDesktopCoreTest {
         }
     }
 
+    @Test
+    fun `substring LIKE search matches books writings diaries and notes`() {
+        val dataDir = tempFolder.newFolder("like_search")
+        BookLifeDatabase.open(dataDir).use { db ->
+            val repo = BookLifeRepository(db)
+            val book = repo.createBook(title = "코스모스 특별판", author = "칼 세이건")
+            repo.createBookNote(book, "창백한 푸른 점에 대한 독후감")
+            val writing = repo.createWriting(title = "안드로이드 아키텍처", text = "클린 코드 정리")
+            val diary = repo.createDiary(title = "주말 산책", text = "북한산 등반 완료")
+
+            assertEquals(1, repo.listBooks(searchQuery = "모스").size)
+            assertEquals(1, repo.listBooks(searchQuery = "푸른 점").size)
+            assertEquals(1, repo.listWritings(searchQuery = "아키텍").size)
+            assertEquals(1, repo.listWritings(searchQuery = "코드").size)
+            assertEquals(1, repo.listDiaries(searchQuery = "산책").size)
+            assertEquals(1, repo.listDiaries(searchQuery = "한산").size)
+        }
+    }
+
     private class InMemorySyncStorage : SyncStorageProvider {
         private val files = LinkedHashMap<String, ByteArray>()
 

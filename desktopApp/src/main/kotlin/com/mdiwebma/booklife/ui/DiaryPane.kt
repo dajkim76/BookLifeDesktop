@@ -63,6 +63,7 @@ import com.mdiwebma.booklife.data.DiaryCheckItemData
 import com.mdiwebma.booklife.data.DiaryInfoData
 import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
+import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
 import com.mdiwebma.writer.editor.createBookLineHyphenState
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.toMarkdownClean
@@ -276,6 +277,8 @@ fun DiaryDetailPane(
     val hyphenState = remember(diary.id) {
         createBookLineHyphenState().apply { setMarkdown(normalizeLegacyMarkdownImagePaths(diary.text)) }
     }
+    var lastSavedTitle by remember(diary.id) { mutableStateOf(diary.title) }
+    var lastSavedMarkdown by remember(diary.id) { mutableStateOf(hyphenState.toMarkdownClean()) }
     var isRawMode by remember(diary.id) { mutableStateOf(false) }
     val rawTextFieldState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(diary.text))
     var dirtyCounter by remember(diary.id) { mutableStateOf(0) }
@@ -309,16 +312,23 @@ fun DiaryDetailPane(
     }
 
     LaunchedEffect(diary.id, titleDraft, dirtyCounter) {
-        if (dirtyCounter == 0 && titleDraft == diary.title) return@LaunchedEffect
+        val currentMd = hyphenState.toMarkdownClean()
+        if (currentMd == lastSavedMarkdown && titleDraft == lastSavedTitle) return@LaunchedEffect
         delay(500)
-        state.saveDiary(diary.id, titleDraft, hyphenState.toMarkdownClean())
+        val mdToSave = hyphenState.toMarkdownClean()
+        if (mdToSave != lastSavedMarkdown || titleDraft != lastSavedTitle) {
+            state.saveDiary(diary.id, titleDraft, mdToSave)
+            lastSavedTitle = titleDraft
+            lastSavedMarkdown = mdToSave
+        }
     }
 
     DisposableEffect(diary.id) {
+        val diaryIdAtMount = diary.id
         onDispose {
             val md = hyphenState.toMarkdownClean()
-            if (md != diary.text || titleDraft != diary.title) {
-                state.saveDiary(diary.id, titleDraft, md)
+            if (md != lastSavedMarkdown || titleDraft != lastSavedTitle) {
+                state.saveDiary(diaryIdAtMount, titleDraft, md)
             }
         }
     }
@@ -571,6 +581,7 @@ fun DiaryDetailPane(
                                         markdown = renderedMd,
                                         modifier = Modifier.fillMaxWidth(),
                                         textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
+                                        styleConfig = bookLineViewerStyleConfig(),
                                         imageConfig = imageConfig,
                                         linkConfig = linkConfig,
                                         onLinkClick = { url ->

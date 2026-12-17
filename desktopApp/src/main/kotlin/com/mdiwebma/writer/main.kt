@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -16,6 +17,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -26,6 +28,9 @@ import com.mdiwebma.booklife.ui.BookLifeAppState
 import com.mdiwebma.booklife.ui.BookLifeDesktopApp
 import com.mdiwebma.booklife.ui.NavSection
 import com.mdiwebma.writer.settings.WindowBounds
+import com.russhwolf.settings.Settings
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
@@ -39,9 +44,23 @@ fun main(args: Array<String>) = application {
     }
 
     // BookLife Desktop DB & Sync (외부 편집기 로직과 완전 분리)
+    val prefs = remember { Settings() }
     val bookLifeDb = remember { BookLifeDatabase.open() }
     val repository = remember { BookLifeRepository(bookLifeDb) }
-    val appState = remember { BookLifeAppState(repository) }
+    val appState = remember {
+        BookLifeAppState(repository).apply {
+            val savedSectionName = prefs.getStringOrNull("booklife_last_section")
+            NavSection.entries.firstOrNull { it.name == savedSectionName }?.let {
+                activeSection = it
+            }
+        }
+    }
+
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.activeSection }.collectLatest { section ->
+            prefs.putString("booklife_last_section", section.name)
+        }
+    }
     val syncManager = remember {
         DesktopSyncManager(
             db = bookLifeDb,
@@ -107,12 +126,49 @@ fun main(args: Array<String>) = application {
     }
 
     if (showBookLifeMainWindow) {
+        val initialMainBounds = remember { loadMainWindowBounds(prefs) }
+        val initialMainPlacement = remember { loadMainWindowPlacement(prefs) }
+        val startupBounds = remember(initialMainBounds, initialMainPlacement) {
+            if (initialMainPlacement != WindowPlacement.Floating) {
+                resolveMaximizedScreenBounds(initialMainBounds) ?: initialMainBounds
+            } else {
+                initialMainBounds
+            }
+        }
+        val initialMainPos = remember(startupBounds) { resolveInitialWindowPosition(startupBounds) }
         val mainWindowState = rememberWindowState(
-            position = WindowPosition.Aligned(Alignment.Center),
-            size = DpSize(1320.dp, 860.dp),
+            placement = initialMainPlacement,
+            position = initialMainPos,
+            size = DpSize(startupBounds.width.dp, startupBounds.height.dp),
         )
+
+        fun persistMainWindowBounds() {
+            if (mainWindowState.isMinimized) return
+            prefs.putString("booklife_win_placement", mainWindowState.placement.name)
+            if (mainWindowState.placement != WindowPlacement.Floating) return
+            val pos = mainWindowState.position
+            if (!pos.isSpecified) return
+            saveMainWindowBounds(
+                prefs = prefs,
+                x = pos.x.value,
+                y = pos.y.value,
+                width = mainWindowState.size.width.value,
+                height = mainWindowState.size.height.value,
+            )
+        }
+
+        LaunchedEffect(mainWindowState) {
+            snapshotFlow {
+                Triple(mainWindowState.position, mainWindowState.size, mainWindowState.placement to mainWindowState.isMinimized)
+            }.collectLatest {
+                delay(300)
+                persistMainWindowBounds()
+            }
+        }
+
         Window(
             onCloseRequest = {
+                persistMainWindowBounds()
                 showBookLifeMainWindow = false
                 checkExitIfNoWindows()
             },
@@ -270,4 +326,49 @@ internal fun resolveInitialWindowPosition(bounds: WindowBounds): WindowPosition 
     } else {
         WindowPosition.Aligned(Alignment.Center)
     }
+}
+
+private fun loadMainWindowPlacement(prefs: Settings): WindowPlacement {
+    val saved = prefs.getStringOrNull("booklife_win_placement") ?: return WindowPlacement.Floating
+    return WindowPlacement.entries.firstOrNull { it.name == saved } ?: WindowPlacement.Floating
+}
+
+private fun resolveMaximizedScreenBounds(lastFloating: WindowBounds): WindowBounds? {
+    return runCatching {
+        val ge = GraphicsEnvironment.getLocalGraphicsEnvironment()
+        val fx = lastFloating.x?.toInt()
+        val fy = lastFloating.y?.toInt()
+        val targetDevice = if (fx != null && fy != null) {
+            val rect = Rectangle(fx, fy, lastFloating.width.toInt(), lastFloating.height.toInt())
+            ge.screenDevices.firstOrNull { !it.defaultConfiguration.bounds.intersection(rect).isEmpty }
+        } else {
+            null
+        } ?: ge.defaultScreenDevice
+        val gc = targetDevice.defaultConfiguration
+        val screenBounds = gc.bounds
+        val insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc)
+        WindowBounds(
+            x = (screenBounds.x + insets.left).toFloat(),
+            y = (screenBounds.y + insets.top).toFloat(),
+            width = (screenBounds.width - insets.left - insets.right).coerceAtLeast(640).toFloat(),
+            height = (screenBounds.height - insets.top - insets.bottom).coerceAtLeast(480).toFloat(),
+        )
+    }.getOrNull()
+}
+
+private fun loadMainWindowBounds(prefs: Settings): WindowBounds {
+    val x = if (prefs.hasKey("booklife_win_x")) prefs.getFloat("booklife_win_x", 0f) else null
+    val y = if (prefs.hasKey("booklife_win_y")) prefs.getFloat("booklife_win_y", 0f) else null
+    val width = prefs.getFloat("booklife_win_w", 1320f).takeIf { it >= 640f } ?: 1320f
+    val height = prefs.getFloat("booklife_win_h", 860f).takeIf { it >= 480f } ?: 860f
+    return WindowBounds(x = x, y = y, width = width, height = height)
+}
+
+private fun saveMainWindowBounds(prefs: Settings, x: Float, y: Float, width: Float, height: Float) {
+    if (!x.isFinite() || !y.isFinite() || !width.isFinite() || !height.isFinite()) return
+    if (width < 640f || height < 480f) return
+    prefs.putFloat("booklife_win_x", x)
+    prefs.putFloat("booklife_win_y", y)
+    prefs.putFloat("booklife_win_w", width)
+    prefs.putFloat("booklife_win_h", height)
 }

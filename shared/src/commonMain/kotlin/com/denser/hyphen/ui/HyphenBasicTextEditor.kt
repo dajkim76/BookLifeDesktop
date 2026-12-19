@@ -65,6 +65,7 @@ import com.denser.hyphen.ui.internal.InlineContentHost
 import com.denser.hyphen.ui.internal.applyMarkdownStyles
 import com.denser.hyphen.ui.internal.drawBlockquotes
 import com.denser.hyphen.ui.internal.drawEditorHighlights
+import com.denser.hyphen.ui.internal.OrphanNavigationKeyEffect
 import com.denser.hyphen.ui.internal.handleHardwareKeyEvent
 import com.denser.hyphen.ui.internal.interceptLineEndTap
 import com.denser.hyphen.ui.internal.processMarkdownInput
@@ -434,6 +435,8 @@ fun HyphenBasicTextEditor(
             val lineHeightDp = with(density) { lineHeightPx.toDp().value }.coerceAtLeast(1f)
             refSp / lineHeightDp
         }
+
+        OrphanNavigationKeyEffect(enabled = state.isFocused && enabled && !readOnly)
 
         BasicTextField(
             state = state.textFieldState,

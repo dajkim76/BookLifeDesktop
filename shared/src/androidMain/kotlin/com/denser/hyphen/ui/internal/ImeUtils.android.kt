@@ -1,5 +1,6 @@
 package com.denser.hyphen.ui.internal
 
-internal actual fun commitActiveImeComposition(onCommitted: () -> Unit) {
-    onCommitted()
-}
+import androidx.compose.runtime.Composable
+
+@Composable
+internal actual fun OrphanNavigationKeyEffect(enabled: Boolean) = Unit

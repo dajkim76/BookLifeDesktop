@@ -60,7 +60,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import com.denser.hyphen.ui.internal.commitActiveImeComposition
+import com.denser.hyphen.ui.internal.OrphanNavigationKeyEffect
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -603,39 +603,7 @@ fun BookLineMarkdownEditor(
                 ) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         if (actualIsRawMode) {
-                            var rawHomeEndHandledOnKeyDown by remember { mutableStateOf(false) }
-                            val moveRawToBoundary: (Boolean, Boolean) -> Unit = { toEnd, extendSelection ->
-                                commitActiveImeComposition {
-                                    val textStr = actualRawState.text.toString()
-                                    val cursor = actualRawState.selection.end.coerceIn(0, textStr.length)
-                                    val layout = rawTextLayoutResult
-                                    val target = if (layout != null && layout.lineCount > 0) {
-                                        val line = layout.getLineForOffset(cursor.coerceIn(0, layout.layoutInput.text.length))
-                                        if (line in 0 until layout.lineCount) {
-                                            val lineStart = layout.getLineStart(line)
-                                            val lineEnd = layout.getLineEnd(line)
-                                            if (toEnd) {
-                                                if (lineEnd > lineStart && lineEnd <= textStr.length && textStr[lineEnd - 1] == '\n') {
-                                                    lineEnd - 1
-                                                } else {
-                                                    lineEnd
-                                                }
-                                            } else {
-                                                lineStart
-                                            }
-                                        } else {
-                                            resolveRawLineBoundary(textStr, cursor, toEnd)
-                                        }
-                                    } else {
-                                        resolveRawLineBoundary(textStr, cursor, toEnd)
-                                    }
-                                    actualRawState.edit {
-                                        val clamped = target.coerceIn(0, length)
-                                        val anchor = if (extendSelection) selection.start.coerceIn(0, length) else clamped
-                                        selection = TextRange(anchor, clamped)
-                                    }
-                                }
-                            }
+                            OrphanNavigationKeyEffect(enabled = state.isFocused && enabled)
                             BasicTextField(
                                 state = actualRawState,
                                 scrollState = effectiveScrollState,
@@ -651,22 +619,42 @@ fun BookLineMarkdownEditor(
                                         }
                                     }
                                     .onPreviewKeyEvent { event ->
-                                        val isHomeOrEnd = !event.isCtrlPressed &&
+                                        if (event.type == KeyEventType.KeyDown &&
+                                            !event.isCtrlPressed &&
                                             !event.isMetaPressed &&
                                             !event.isAltPressed &&
                                             (event.key == Key.MoveHome || event.key == Key.MoveEnd)
-                                        if (isHomeOrEnd && event.type == KeyEventType.KeyDown) {
-                                            rawHomeEndHandledOnKeyDown = true
-                                            moveRawToBoundary(event.key == Key.MoveEnd, event.isShiftPressed)
-                                            true
-                                        } else if (isHomeOrEnd && event.type == KeyEventType.KeyUp) {
-                                            if (rawHomeEndHandledOnKeyDown) {
-                                                rawHomeEndHandledOnKeyDown = false
-                                                false
+                                        ) {
+                                            val toEnd = event.key == Key.MoveEnd
+                                            val textStr = actualRawState.text.toString()
+                                            val cursor = actualRawState.selection.end.coerceIn(0, textStr.length)
+                                            val layout = rawTextLayoutResult
+                                            val target = if (layout != null && layout.lineCount > 0) {
+                                                val line = layout.getLineForOffset(cursor.coerceIn(0, layout.layoutInput.text.length))
+                                                if (line in 0 until layout.lineCount) {
+                                                    val lineStart = layout.getLineStart(line)
+                                                    val lineEnd = layout.getLineEnd(line)
+                                                    if (toEnd) {
+                                                        if (lineEnd > lineStart && lineEnd <= textStr.length && textStr[lineEnd - 1] == '\n') {
+                                                            lineEnd - 1
+                                                        } else {
+                                                            lineEnd
+                                                        }
+                                                    } else {
+                                                        lineStart
+                                                    }
+                                                } else {
+                                                    resolveRawLineBoundary(textStr, cursor, toEnd)
+                                                }
                                             } else {
-                                                moveRawToBoundary(event.key == Key.MoveEnd, event.isShiftPressed)
-                                                true
+                                                resolveRawLineBoundary(textStr, cursor, toEnd)
                                             }
+                                            actualRawState.edit {
+                                                val clamped = target.coerceIn(0, length)
+                                                val anchor = if (event.isShiftPressed) selection.start.coerceIn(0, length) else clamped
+                                                selection = TextRange(anchor, clamped)
+                                            }
+                                            true
                                         } else {
                                             false
                                         }

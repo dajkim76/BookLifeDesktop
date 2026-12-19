@@ -60,34 +60,12 @@ internal fun handleHardwareKeyEvent(
     styleConfig: HyphenStyleConfig = HyphenStyleConfig(),
     textLayoutResult: () -> TextLayoutResult? = { null },
 ): Boolean {
+    val isKeyDown = event.type == KeyEventType.KeyDown
+    if (!isKeyDown) return false
+
     val isPrimaryModifier = event.isCtrlPressed || event.isMetaPressed
     val isShift = event.isShiftPressed
     val isAlt = event.isAltPressed
-
-    if (event.type == KeyEventType.KeyUp &&
-        (event.key == Key.MoveHome || event.key == Key.MoveEnd) &&
-        !isPrimaryModifier && !isAlt
-    ) {
-        if (state.homeEndHandledOnKeyDown) {
-            state.homeEndHandledOnKeyDown = false
-            return false
-        }
-        // macOS Korean IME consumes KeyDown when committing composition, delivering only KeyUp.
-        val toEnd = event.key == Key.MoveEnd
-        commitActiveImeComposition {
-            moveCursorToLineBoundary(
-                state = state,
-                styleConfig = styleConfig,
-                layout = textLayoutResult(),
-                toEnd = toEnd,
-                extendSelection = isShift,
-            )
-        }
-        return true
-    }
-
-    val isKeyDown = event.type == KeyEventType.KeyDown
-    if (!isKeyDown) return false
 
     return when {
         isPrimaryModifier && !isShift && !isAlt && event.key == Key.Enter -> {
@@ -135,31 +113,23 @@ internal fun handleHardwareKeyEvent(
         }
 
         (event.key == Key.MoveHome && !isPrimaryModifier && !isAlt) -> {
-            state.homeEndHandledOnKeyDown = true
-            commitActiveImeComposition {
-                moveCursorToLineBoundary(
-                    state = state,
-                    styleConfig = styleConfig,
-                    layout = textLayoutResult(),
-                    toEnd = false,
-                    extendSelection = isShift,
-                )
-            }
-            true
+            moveCursorToLineBoundary(
+                state = state,
+                styleConfig = styleConfig,
+                layout = textLayoutResult(),
+                toEnd = false,
+                extendSelection = isShift,
+            )
         }
 
         (event.key == Key.MoveEnd && !isPrimaryModifier && !isAlt) -> {
-            state.homeEndHandledOnKeyDown = true
-            commitActiveImeComposition {
-                moveCursorToLineBoundary(
-                    state = state,
-                    styleConfig = styleConfig,
-                    layout = textLayoutResult(),
-                    toEnd = true,
-                    extendSelection = isShift,
-                )
-            }
-            true
+            moveCursorToLineBoundary(
+                state = state,
+                styleConfig = styleConfig,
+                layout = textLayoutResult(),
+                toEnd = true,
+                extendSelection = isShift,
+            )
         }
 
         (event.key == Key.DirectionRight && event.isMetaPressed && !event.isCtrlPressed && !isAlt) -> {

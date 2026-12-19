@@ -226,7 +226,10 @@ fun BookLifeDesktopApp(
                             },
                         ) {
                             val label = when {
-                                syncState.isSyncing -> stringResource(Res.string.bl_syncing)
+                                syncState.isSyncing -> {
+                                    val base = stringResource(Res.string.bl_syncing)
+                                    if (syncState.totalFiles > 0) "$base (${syncState.completedFiles}/${syncState.totalFiles})" else base
+                                }
                                 syncState.isSignedIn -> stringResource(Res.string.bl_sync_now)
                                 else -> stringResource(Res.string.bl_sign_in)
                             }
@@ -241,13 +244,19 @@ fun BookLifeDesktopApp(
                     Row(modifier = Modifier.fillMaxSize()) {
                         // 1. Left Navigation Sidebar
                         if (state.showSidebar) {
+                            val lastSummary = syncState.lastSummary
+                            val sidebarSyncSummary = when {
+                                syncState.isSyncing -> {
+                                    val base = stringResource(Res.string.bl_syncing)
+                                    if (syncState.totalFiles > 0) "$base (${syncState.completedFiles}/${syncState.totalFiles})" else base
+                                }
+                                lastSummary != null -> lastSummary.labelRes()
+                                syncState.isSignedIn -> syncState.accountEmail.ifBlank { stringResource(Res.string.bl_sync_connected) }
+                                else -> stringResource(Res.string.bl_sync_disconnected)
+                            }
                             NavigationSidebar(
                                 state = state,
-                                syncSummary = syncState.lastSummary?.labelRes() ?: if (syncState.isSignedIn) {
-                                    syncState.accountEmail.ifBlank { stringResource(Res.string.bl_sync_connected) }
-                                } else {
-                                    stringResource(Res.string.bl_sync_disconnected)
-                                },
+                                syncSummary = sidebarSyncSummary,
                                 overlayContent = {
                                     val overlayLayer = state.activeSidebarLayer
                                     if (overlayLayer != null) {

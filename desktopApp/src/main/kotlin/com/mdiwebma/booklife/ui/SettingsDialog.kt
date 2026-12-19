@@ -117,7 +117,13 @@ fun BookLifeSettingsDialog(
                             enabled = !syncState.isSyncing,
                             onClick = { scope.launch { syncManager.syncNow() } },
                         ) {
-                            Text(if (syncState.isSyncing) stringResource(Res.string.bl_sync_in_progress) else stringResource(Res.string.bl_sync_now_btn))
+                            val syncLabel = if (syncState.isSyncing) {
+                                val base = stringResource(Res.string.bl_sync_in_progress)
+                                if (syncState.totalFiles > 0) "$base (${syncState.completedFiles}/${syncState.totalFiles})" else base
+                            } else {
+                                stringResource(Res.string.bl_sync_now_btn)
+                            }
+                            Text(syncLabel)
                         }
                         OutlinedButton(
                             enabled = !syncState.isSyncing,

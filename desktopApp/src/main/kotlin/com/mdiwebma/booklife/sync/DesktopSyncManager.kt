@@ -37,6 +37,8 @@ data class DesktopSyncUiState(
     val isSignedIn: Boolean = false,
     val accountEmail: String = "",
     val isSyncing: Boolean = false,
+    val completedFiles: Int = 0,
+    val totalFiles: Int = 0,
     val lastSyncTimeMs: Long = 0L,
     val lastSummary: SyncSummary? = null,
     val lastError: SyncError? = null,
@@ -146,7 +148,12 @@ class DesktopSyncManager(
             _uiState.value = _uiState.value.copy(lastError = SyncError.NotSignedIn)
             return@withContext Result.failure(err)
         }
-        _uiState.value = _uiState.value.copy(isSyncing = true, lastError = null)
+        _uiState.value = _uiState.value.copy(
+            isSyncing = true,
+            completedFiles = 0,
+            totalFiles = 0,
+            lastError = null,
+        )
         runCatching {
             val accountEmail = auth.currentAccountEmail()
             val store = GSyncStore(db.driver)
@@ -154,12 +161,25 @@ class DesktopSyncManager(
             store.verifySyncedAccountOrThrow(accountEmail)
             val storage = GoogleDriveStorageProvider(tokenProvider = auth, client = httpClient)
             val engine = createEngine(storage = storage)
-            val res = engine.sync()
+            val onProgress: (Int, Int) -> Unit = { completed, total ->
+                _uiState.value = _uiState.value.copy(
+                    completedFiles = completed,
+                    totalFiles = total,
+                )
+            }
+            val res = engine.sync(
+                onMediaDownloadProgress = onProgress,
+                onMediaUploadProgress = onProgress,
+                onRemoteOpsDownloadProgress = onProgress,
+                onMediaScanProgress = onProgress,
+            )
             store.setSyncedAccountEmail(accountEmail)
             res
         }.onSuccess { res ->
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
+                completedFiles = 0,
+                totalFiles = 0,
                 lastSyncTimeMs = System.currentTimeMillis(),
                 lastSummary = SyncSummary.Synced(
                     pushed = res.pushedRecordsCount,
@@ -176,12 +196,16 @@ class DesktopSyncManager(
                     isSignedIn = false,
                     accountEmail = "",
                     isSyncing = false,
+                    completedFiles = 0,
+                    totalFiles = 0,
                     lastError = SyncError.AccountMismatch(err.expectedEmail, err.actualEmail),
                 )
             } else {
                 val detail = err.message?.takeIf { it.isNotBlank() }
                 _uiState.value = _uiState.value.copy(
                     isSyncing = false,
+                    completedFiles = 0,
+                    totalFiles = 0,
                     lastError = if (detail != null) SyncError.Message(detail) else SyncError.SyncFailed,
                 )
             }

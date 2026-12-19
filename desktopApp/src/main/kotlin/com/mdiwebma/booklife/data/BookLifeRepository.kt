@@ -36,7 +36,7 @@ class BookLifeRepository(
         SELECT id, sync_id, created_time, updated_time, type, name, `key`, value, info, favorite
         FROM main_settings
         WHERE type = ?
-        ORDER BY updated_time ASC, id ASC
+        ORDER BY favorite DESC, updated_time ASC, id ASC
         """.trimIndent(),
         arrayOf(type),
         ::mapSetting,
@@ -77,20 +77,76 @@ class BookLifeRepository(
         )
     }
 
+    fun toggleSettingFavorite(id: Long, favorite: Boolean) {
+        driver.exec(
+            "UPDATE main_settings SET favorite = ?, updated_time = ? WHERE id = ?",
+            arrayOf(if (favorite) 1L else 0L, System.currentTimeMillis(), id),
+        )
+    }
+
     fun deleteSetting(id: Long) {
         driver.exec("DELETE FROM main_settings WHERE id = ?", arrayOf(id))
+    }
+
+    data class BookCountsSummary(
+        val totalCount: Int = 0,
+        val favoriteCount: Int = 0,
+        val readStateCounts: Map<String, Int> = emptyMap(),
+        val bookshelfCounts: Map<String, Int> = emptyMap(),
+        val categoryCounts: Map<String, Int> = emptyMap(),
+    )
+
+    fun getBookCountsSummary(): BookCountsSummary {
+        val rows = driver.query(
+            "SELECT app_tag, info, favorite FROM post WHERE type = ?",
+            arrayOf(BookLifeConst.TYPE_BOOK),
+        ) { cursor ->
+            Triple(
+                cursor.getString(0),
+                cursor.getStringOrNull(1),
+                cursor.getLong(2) != 0L,
+            )
+        }
+        var favoriteCount = 0
+        val readStateCounts = mutableMapOf<String, Int>()
+        val bookshelfCounts = mutableMapOf<String, Int>()
+        val categoryCounts = mutableMapOf<String, Int>()
+
+        for ((appTag, infoRaw, isFav) in rows) {
+            if (isFav) favoriteCount++
+            val tokens = appTag.split(' ').filter { it.isNotBlank() }
+            val readState = BookLifeConst.ALL_READ_STATES.firstOrNull { it in tokens } ?: BookLifeConst.READ_STATE_READY
+            readStateCounts[readState] = (readStateCounts[readState] ?: 0) + 1
+            tokens.filter { it.startsWith(BookLifeConst.BOOKSHELF_PREFIX) }.distinct().forEach { token ->
+                bookshelfCounts[token] = (bookshelfCounts[token] ?: 0) + 1
+            }
+            val category = infoRaw?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { bookLifeJson.decodeFromString<BookInfoData>(raw).category }.getOrNull()
+            }?.takeIf { it.isNotBlank() }
+            if (category != null) {
+                categoryCounts[category] = (categoryCounts[category] ?: 0) + 1
+            }
+        }
+        return BookCountsSummary(
+            totalCount = rows.size,
+            favoriteCount = favoriteCount,
+            readStateCounts = readStateCounts,
+            bookshelfCounts = bookshelfCounts,
+            categoryCounts = categoryCounts,
+        )
     }
 
     // ==================== Books ====================
 
     fun listBooks(
         filterToken: String? = null,
+        categoryToken: String? = null,
         favoriteOnly: Boolean = false,
         searchQuery: String = "",
     ): List<PostRecord> {
         val trimmedQuery = searchQuery.trim()
         if (trimmedQuery.isNotEmpty()) {
-            return searchBooks(trimmedQuery, filterToken, favoriteOnly)
+            return searchBooks(trimmedQuery, filterToken, categoryToken, favoriteOnly)
         }
         val where = mutableListOf("type = ?")
         val args = mutableListOf<Any?>(BookLifeConst.TYPE_BOOK)
@@ -100,6 +156,10 @@ class BookLifeRepository(
         if (!filterToken.isNullOrBlank()) {
             where.add("(' ' || app_tag || ' ') LIKE ?")
             args.add("% $filterToken %")
+        }
+        if (!categoryToken.isNullOrBlank()) {
+            where.add("info IS NOT NULL AND json_valid(info) AND json_extract(info, '$.category') = ?")
+            args.add(categoryToken)
         }
         return driver.query(
             """
@@ -116,6 +176,7 @@ class BookLifeRepository(
     private fun searchBooks(
         query: String,
         filterToken: String?,
+        categoryToken: String?,
         favoriteOnly: Boolean,
     ): List<PostRecord> {
         val candidates = searchPostsByLike(
@@ -126,8 +187,46 @@ class BookLifeRepository(
         )
         return candidates.filter { post ->
             (!favoriteOnly || post.favorite) &&
-                (filterToken.isNullOrBlank() || filterToken in post.appTag.split(' '))
+                (filterToken.isNullOrBlank() || filterToken in post.appTag.split(' ')) &&
+                (categoryToken.isNullOrBlank() || post.parsedBookInfo()?.category == categoryToken)
         }
+    }
+
+    fun createBookFromItem(
+        bookItem: BookItemData,
+        totalPages: Int = 0,
+        readState: String = BookLifeConst.READ_STATE_READING,
+        bookshelfToken: String? = null,
+    ): PostRecord {
+        val now = System.currentTimeMillis()
+        val syncId = SyncIdGenerator.newId(now)
+        val cleanTitle = bookItem.title.trim()
+        val info = bookLifeJson.encodeToString(
+            BookInfoData.serializer(),
+            BookInfoData(
+                bookItem = bookItem.copy(title = cleanTitle),
+                page = totalPages.coerceAtLeast(0),
+            ),
+        )
+        val tokens = buildList {
+            add(readState)
+            if (!bookshelfToken.isNullOrBlank()) add(bookshelfToken)
+            val cleanIsbn = bookItem.isbn.replace("-", "").trim()
+            if (cleanIsbn.isNotBlank()) {
+                cleanIsbn.split(' ').filter { it.isNotBlank() }.forEach { add(it) }
+            }
+        }
+        val appTag = tokens.distinct().joinToString(" ")
+        val calendarTime = if (readState == BookLifeConst.READ_STATE_DONE) now else 0L
+        val id = driver.insertAndReturnId(
+            """
+            INSERT INTO post
+            (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down)
+            VALUES (?, ?, ?, ?, ?, '', ?, '', ?, 0, 0, ?, 1)
+            """.trimIndent(),
+            arrayOf(syncId, now, now, BookLifeConst.TYPE_BOOK, cleanTitle, info, appTag, calendarTime),
+        )
+        return getPostById(id)!!
     }
 
     fun createBook(
@@ -195,7 +294,7 @@ class BookLifeRepository(
             SET title = ?, rating = ?, favorite = ?, app_tag = ?, info = ?, calendar_time = ?, updated_time = ?
             WHERE id = ?
             """.trimIndent(),
-            arrayOf(title.trim(), rating.coerceIn(0, 5), if (favorite) 1 else 0, newAppTag, infoJson, calendarTime, now, postId),
+            arrayOf(title.trim(), rating.coerceIn(0, 10), if (favorite) 1 else 0, newAppTag, infoJson, calendarTime, now, postId),
         )
     }
 
@@ -825,6 +924,13 @@ class BookLifeRepository(
             ?.filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".gsync.tmp") }
             ?.sortedByDescending { it.lastModified() }
             .orEmpty()
+    }
+
+    fun latestPostImage(postType: Int, postId: Long): File? {
+        val imageExts = setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "heic", "heif")
+        return listPostImages(postType, postId).firstOrNull { file ->
+            file.extension.lowercase() in imageExts
+        }
     }
 
     fun listAllPostImages(filterType: Int? = null): List<GalleryImageItem> {

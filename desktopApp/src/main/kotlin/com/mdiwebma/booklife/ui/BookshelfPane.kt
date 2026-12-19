@@ -1,6 +1,7 @@
 package com.mdiwebma.booklife.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,17 +20,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,14 +52,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,7 +84,10 @@ import com.mdiwebma.booklife.data.BookInfoData
 import com.mdiwebma.booklife.data.BookItemData
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.BookLifeExportUtils
+import com.mdiwebma.booklife.data.BookSearchApi
+import com.mdiwebma.booklife.data.BookSearchProvider
 import com.mdiwebma.booklife.data.CommentRecord
+import com.mdiwebma.booklife.data.OpenLibraryQueryTooShortException
 import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
 import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
@@ -74,16 +95,22 @@ import com.mdiwebma.writer.editor.createBookLineHyphenState
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.toMarkdownClean
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_add
 import writer.shared.generated.resources.bl_add_book
 import writer.shared.generated.resources.bl_add_book_title
+import writer.shared.generated.resources.bl_add_selected_books
 import writer.shared.generated.resources.bl_apply
 import writer.shared.generated.resources.bl_author
 import writer.shared.generated.resources.bl_author_label
+import writer.shared.generated.resources.bl_back_to_search
 import writer.shared.generated.resources.bl_biblio_pages_section
+import writer.shared.generated.resources.bl_book_api_search_hint
 import writer.shared.generated.resources.bl_book_note_hint
+import writer.shared.generated.resources.bl_book_search_error
+import writer.shared.generated.resources.bl_book_search_guide
 import writer.shared.generated.resources.bl_book_title
 import writer.shared.generated.resources.bl_book_title_required
 import writer.shared.generated.resources.bl_bookshelf_label
@@ -93,6 +120,7 @@ import writer.shared.generated.resources.bl_card
 import writer.shared.generated.resources.bl_category_label
 import writer.shared.generated.resources.bl_category_section
 import writer.shared.generated.resources.bl_close
+import writer.shared.generated.resources.bl_custom_add_book
 import writer.shared.generated.resources.bl_delete
 import writer.shared.generated.resources.bl_delete_book_msg
 import writer.shared.generated.resources.bl_delete_book_note_msg
@@ -114,6 +142,8 @@ import writer.shared.generated.resources.bl_memo_title_hint
 import writer.shared.generated.resources.bl_no_book_notes
 import writer.shared.generated.resources.bl_no_books
 import writer.shared.generated.resources.bl_no_bookshelves
+import writer.shared.generated.resources.bl_no_search_results
+import writer.shared.generated.resources.bl_open_library_query_too_short
 import writer.shared.generated.resources.bl_page_short
 import writer.shared.generated.resources.bl_pages_unit
 import writer.shared.generated.resources.bl_pubdate
@@ -123,8 +153,9 @@ import writer.shared.generated.resources.bl_publisher_label
 import writer.shared.generated.resources.bl_read_pages
 import writer.shared.generated.resources.bl_save
 import writer.shared.generated.resources.bl_save_note
+import writer.shared.generated.resources.bl_search_action
 import writer.shared.generated.resources.bl_search_books_hint
-import writer.shared.generated.resources.bl_split_off
+import writer.shared.generated.resources.bl_searching
 import writer.shared.generated.resources.bl_start_reading
 import writer.shared.generated.resources.bl_tab_book_memo
 import writer.shared.generated.resources.bl_tab_book_notes
@@ -141,6 +172,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private val LEGACY_MD_IMAGE_REGEX = Regex("!\\[([^\\]]*)\\]\\((?:\\./)?[bdw]\\d+/([^)]+)\\)")
 
@@ -156,6 +190,97 @@ private fun cleanBookHtml(raw: String): String = raw
     .replace("&gt;", ">")
     .replace("&nbsp;", " ")
     .trim()
+
+internal fun formatBookRating(rating: Int): String {
+    val clamped = rating.coerceIn(0, 10)
+    return String.format(Locale.US, "%.1f", clamped / 2.0)
+}
+
+@Composable
+private fun HalfStarRatingBar(
+    rating: Int,
+    onRatingChange: (Int) -> Unit,
+    starSize: Dp = 22.dp,
+) {
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    val clamped = rating.coerceIn(0, 10)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        (1..5).forEach { starIndex ->
+            val halfVal = starIndex * 2 - 1
+            val fullVal = starIndex * 2
+            val fillFraction = when {
+                clamped >= fullVal -> 1f
+                clamped == halfVal -> 0.5f
+                else -> 0f
+            }
+            Box(modifier = Modifier.size(starSize)) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val path = buildStarPath(size.width, size.height)
+                    // Outline for empty / right half
+                    drawPath(
+                        path = path,
+                        color = inactiveColor,
+                        style = Stroke(width = size.minDimension * 0.08f),
+                    )
+                    if (fillFraction > 0f) {
+                        clipRect(right = size.width * fillFraction) {
+                            drawPath(path = path, color = activeColor)
+                        }
+                    }
+                }
+                Row(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable {
+                                onRatingChange(if (clamped == halfVal) 0 else halfVal)
+                            },
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable {
+                                onRatingChange(if (clamped == fullVal) 0 else fullVal)
+                            },
+                    )
+                }
+            }
+        }
+        if (clamped > 0) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = formatBookRating(clamped),
+                style = MaterialTheme.typography.labelMedium,
+                color = activeColor,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+private fun buildStarPath(width: Float, height: Float): Path {
+    val cx = width / 2f
+    val cy = height / 2f
+    val outerRadius = minOf(width, height) * 0.46f
+    val innerRadius = outerRadius * 0.42f
+    val path = Path()
+    for (i in 0 until 10) {
+        val angle = (-90.0 + i * 36.0) * PI / 180.0
+        val r = if (i % 2 == 0) outerRadius else innerRadius
+        val x = cx + (r * cos(angle)).toFloat()
+        val y = cy + (r * sin(angle)).toFloat()
+        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    return path
+}
 
 @Composable
 fun BookCoverThumbnail(
@@ -212,9 +337,25 @@ fun BookshelfListPane(
                     state.reloadBooks()
                 },
                 placeholder = { Text(stringResource(Res.string.bl_search_books_hint), style = MaterialTheme.typography.bodySmall) },
+                trailingIcon = {
+                    SearchClearTrailingIcon(
+                        query = state.bookSearchQuery,
+                        onClear = {
+                            state.bookSearchQuery = ""
+                            state.reloadBooks()
+                        },
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 textStyle = MaterialTheme.typography.bodySmall,
+            )
+            PostSortIconButton(
+                currentOrder = state.bookSortOrder,
+                onSelectOrder = {
+                    state.bookSortOrder = it
+                    state.reloadBooks()
+                },
             )
             TextButton(onClick = { state.bookGridMode = !state.bookGridMode }) {
                 Text(stringResource(if (state.bookGridMode) Res.string.bl_view_list else Res.string.bl_view_grid), style = MaterialTheme.typography.labelSmall)
@@ -232,7 +373,14 @@ fun BookshelfListPane(
                 }
             }
         } else if (state.bookGridMode) {
+            val gridState = remember(
+                state.bookSortOrder,
+                state.selectedBookshelfFilter,
+                state.selectedCategoryFilter,
+                state.bookshelfFavoriteOnly,
+            ) { LazyGridState(0, 0) }
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = 110.dp),
                 modifier = Modifier.fillMaxSize().padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -276,7 +424,13 @@ fun BookshelfListPane(
                 }
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            val listState = remember(
+                state.bookSortOrder,
+                state.selectedBookshelfFilter,
+                state.selectedCategoryFilter,
+                state.bookshelfFavoriteOnly,
+            ) { LazyListState(0, 0) }
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(state.books, key = { it.id }) { book ->
                     val selected = state.selectedBook?.id == book.id
                     val bookInfo = book.parsedBookInfo()
@@ -328,7 +482,7 @@ fun BookshelfListPane(
                                 )
                                 if (book.rating > 0) {
                                     Text(
-                                        text = "★${book.rating}",
+                                        text = "★${formatBookRating(book.rating)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -350,14 +504,12 @@ fun BookDetailPane(
     comments: List<CommentRecord>,
     backlinks: List<PostRecord>,
     state: BookLifeAppState,
-    compactSplit: Boolean = false,
-    onCloseSplit: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val bookInfo = remember(book.id, book.info) { book.parsedBookInfo() ?: BookInfoData() }
     var notePageDraft by remember(book.id) { mutableStateOf("") }
     var progressDraft by remember(book.id, bookInfo.upToPage) { mutableStateOf(bookInfo.upToPage.toString()) }
-    var textCardQuote by remember(book.id) { mutableStateOf<String?>(null) }
+    var textCardComment by remember(book.id) { mutableStateOf<CommentRecord?>(null) }
     var showEditBookMetaDialog by remember(book.id) { mutableStateOf(false) }
     var showDeleteBookConfirm by remember(book.id) { mutableStateOf(false) }
     var pendingDeleteComment by remember(book.id) { mutableStateOf<CommentRecord?>(null) }
@@ -383,65 +535,61 @@ fun BookDetailPane(
                     BookCoverThumbnail(
                         book = book,
                         imagesRootDir = state.repository.imagesRootDir,
-                        width = if (compactSplit) 56.dp else 82.dp,
-                        height = if (compactSplit) 80.dp else 116.dp,
+                        width = 82.dp,
+                        height = 116.dp,
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val displayBookTitle = bookInfo.bookItem?.title?.takeIf { it.isNotBlank() } ?: book.title.ifBlank { stringResource(Res.string.bl_untitled) }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = displayBookTitle,
-                                style = if (compactSplit) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (onCloseSplit != null) {
-                                TextButton(onClick = onCloseSplit) { Text(stringResource(Res.string.bl_split_off)) }
-                            } else {
-                                val isTimingThisBook = state.readingTimer?.bookId == book.id
-                                TextButton(onClick = {
-                                    if (isTimingThisBook) {
-                                        state.showReadingFinishDialog = true
-                                    } else {
-                                        state.startReadingTimer(book)
-                                    }
-                                }) {
-                                    Text(stringResource(if (isTimingThisBook) Res.string.bl_finish_reading else Res.string.bl_start_reading))
+                            val isTimingThisBook = state.readingTimer?.bookId == book.id
+                            TextButton(onClick = {
+                                if (isTimingThisBook) {
+                                    state.showReadingFinishDialog = true
+                                } else {
+                                    state.startReadingTimer(book)
                                 }
-                                TextButton(onClick = {
-                                    state.updateSelectedBook(
-                                        title = book.title,
-                                        rating = book.rating,
-                                        favorite = !book.favorite,
-                                        readState = book.readState(),
-                                        bookshelfTokens = book.bookshelfTokens(),
-                                        bookInfo = bookInfo,
-                                    )
-                                }) {
-                                    Text(if (book.favorite) stringResource(Res.string.bl_favorite_star) else "☆ ${stringResource(Res.string.bl_favorite)}")
+                            }) {
+                                Text(stringResource(if (isTimingThisBook) Res.string.bl_finish_reading else Res.string.bl_start_reading))
+                            }
+                            TextButton(onClick = {
+                                state.updateSelectedBook(
+                                    title = book.title,
+                                    rating = book.rating,
+                                    favorite = !book.favorite,
+                                    readState = book.readState(),
+                                    bookshelfTokens = book.bookshelfTokens(),
+                                    bookInfo = bookInfo,
+                                )
+                            }) {
+                                Text(if (book.favorite) stringResource(Res.string.bl_favorite_star) else "☆ ${stringResource(Res.string.bl_favorite)}")
+                            }
+                            TextButton(onClick = { showEditBookMetaDialog = true }) {
+                                Text(stringResource(Res.string.bl_edit_info))
+                            }
+                            val exportTitle = stringResource(Res.string.bl_export_notes_dialog_title)
+                            TextButton(onClick = {
+                                val fd = FileDialog(null as Frame?, exportTitle, FileDialog.SAVE)
+                                val safeTitle = book.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
+                                fd.file = "$safeTitle.html"
+                                fd.isVisible = true
+                                val dir = fd.directory
+                                val fileName = fd.file
+                                if (dir != null && fileName != null) {
+                                    val out = File(dir, if (fileName.endsWith(".html", true)) fileName else "$fileName.html")
+                                    BookLifeExportUtils.exportBookNotesHtml(book, comments, out)
+                                    runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(out.toURI()) }
                                 }
-                                TextButton(onClick = { showEditBookMetaDialog = true }) {
-                                    Text(stringResource(Res.string.bl_edit_info))
-                                }
-                                val exportTitle = stringResource(Res.string.bl_export_notes_dialog_title)
-                                TextButton(onClick = {
-                                    val fd = FileDialog(null as Frame?, exportTitle, FileDialog.SAVE)
-                                    val safeTitle = book.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
-                                    fd.file = "$safeTitle.html"
-                                    fd.isVisible = true
-                                    val dir = fd.directory
-                                    val fileName = fd.file
-                                    if (dir != null && fileName != null) {
-                                        val out = File(dir, if (fileName.endsWith(".html", true)) fileName else "$fileName.html")
-                                        BookLifeExportUtils.exportBookNotesHtml(book, comments, out)
-                                        runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(out.toURI()) }
-                                    }
-                                }) {
-                                    Text(stringResource(Res.string.bl_export))
-                                }
-                                TextButton(onClick = { showDeleteBookConfirm = true }) {
-                                    Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
-                                }
+                            }) {
+                                Text(stringResource(Res.string.bl_export))
+                            }
+                            TextButton(onClick = { showDeleteBookConfirm = true }) {
+                                Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
                             }
                         }
 
@@ -472,7 +620,7 @@ fun BookDetailPane(
                             )
                         }
 
-                        if (!compactSplit && descriptionText.isNotBlank()) {
+                        if (descriptionText.isNotBlank()) {
                             Text(
                                 text = descriptionText,
                                 style = MaterialTheme.typography.bodySmall,
@@ -488,81 +636,72 @@ fun BookDetailPane(
                 }
 
                 // Read State + Star Rating
-                if (!compactSplit) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        val currentReadState = book.readState()
-                        BookLifeConst.ALL_READ_STATES.forEach { rs ->
-                            FilterChip(
-                                selected = currentReadState == rs,
-                                onClick = {
-                                    state.updateSelectedBook(
-                                        title = book.title,
-                                        rating = book.rating,
-                                        favorite = book.favorite,
-                                        readState = rs,
-                                        bookshelfTokens = book.bookshelfTokens(),
-                                        bookInfo = bookInfo,
-                                    )
-                                },
-                                label = { Text(readStateLabelRes(rs), style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        (1..5).forEach { star ->
-                            Text(
-                                text = if (star <= book.rating) "★" else "☆",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clickable {
-                                        val nextRating = if (book.rating == star) 0 else star
-                                        state.updateSelectedBook(
-                                            title = book.title,
-                                            rating = nextRating,
-                                            favorite = book.favorite,
-                                            readState = book.readState(),
-                                            bookshelfTokens = book.bookshelfTokens(),
-                                            bookInfo = bookInfo,
-                                        )
-                                    }
-                                    .padding(horizontal = 2.dp),
-                            )
-                        }
-                    }
-
-                    // Progress Bar
-                    if (bookInfo.page > 0) {
-                        val ratio = (bookInfo.upToPage.toFloat() / bookInfo.page.toFloat()).coerceIn(0f, 1f)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LinearProgressIndicator(
-                                progress = { ratio },
-                                modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)),
-                            )
-                            OutlinedTextField(
-                                value = progressDraft,
-                                onValueChange = { v -> progressDraft = v.filter { it.isDigit() } },
-                                label = { Text(stringResource(Res.string.bl_page_short)) },
-                                singleLine = true,
-                                modifier = Modifier.width(80.dp),
-                                textStyle = MaterialTheme.typography.labelSmall,
-                            )
-                            Text("/ ${bookInfo.page}p (${(ratio * 100).toInt()}%)", style = MaterialTheme.typography.labelSmall)
-                            TextButton(onClick = {
-                                val nextPage = progressDraft.toIntOrNull()?.coerceIn(0, bookInfo.page) ?: bookInfo.upToPage
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val currentReadState = book.readState()
+                    BookLifeConst.ALL_READ_STATES.forEach { rs ->
+                        FilterChip(
+                            selected = currentReadState == rs,
+                            onClick = {
                                 state.updateSelectedBook(
                                     title = book.title,
                                     rating = book.rating,
                                     favorite = book.favorite,
-                                    readState = book.readState(),
+                                    readState = rs,
                                     bookshelfTokens = book.bookshelfTokens(),
-                                    bookInfo = bookInfo.copy(upToPage = nextPage),
+                                    bookInfo = bookInfo,
                                 )
-                            }) {
-                                Text(stringResource(Res.string.bl_apply), style = MaterialTheme.typography.labelSmall)
-                            }
+                            },
+                            label = { Text(readStateLabelRes(rs), style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    HalfStarRatingBar(
+                        rating = book.rating,
+                        onRatingChange = { nextRating ->
+                            state.updateSelectedBook(
+                                title = book.title,
+                                rating = nextRating,
+                                favorite = book.favorite,
+                                readState = book.readState(),
+                                bookshelfTokens = book.bookshelfTokens(),
+                                bookInfo = bookInfo,
+                            )
+                        },
+                    )
+                }
+
+                // Progress Bar
+                if (bookInfo.page > 0) {
+                    val ratio = (bookInfo.upToPage.toFloat() / bookInfo.page.toFloat()).coerceIn(0f, 1f)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        )
+                        OutlinedTextField(
+                            value = progressDraft,
+                            onValueChange = { v -> progressDraft = v.filter { it.isDigit() } },
+                            label = { Text(stringResource(Res.string.bl_page_short)) },
+                            singleLine = true,
+                            modifier = Modifier.width(80.dp),
+                            textStyle = MaterialTheme.typography.labelSmall,
+                        )
+                        Text("/ ${bookInfo.page}p (${(ratio * 100).toInt()}%)", style = MaterialTheme.typography.labelSmall)
+                        TextButton(onClick = {
+                            val nextPage = progressDraft.toIntOrNull()?.coerceIn(0, bookInfo.page) ?: bookInfo.upToPage
+                            state.updateSelectedBook(
+                                title = book.title,
+                                rating = book.rating,
+                                favorite = book.favorite,
+                                readState = book.readState(),
+                                bookshelfTokens = book.bookshelfTokens(),
+                                bookInfo = bookInfo.copy(upToPage = nextPage),
+                            )
+                        }) {
+                            Text(stringResource(Res.string.bl_apply), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -591,7 +730,7 @@ fun BookDetailPane(
             HyphenLinkConfig(
                 onFollowLink = { url ->
                     if (url.startsWith("book:")) {
-                        state.openBookInSplitViewBySyncId(url.removePrefix("book:").trim())
+                        state.openBookBySyncId(url.removePrefix("book:").trim())
                     }
                 },
             )
@@ -769,12 +908,7 @@ fun BookDetailPane(
                                     state.repository.copyImageToPostDir(book.type, book.id, it)
                                 }
                                 if (mdToSave.isNotBlank() || savedFilename != null) {
-                                    if (compactSplit) {
-                                        state.repository.createBookNote(book, mdToSave, notePageDraft.toIntOrNull() ?: 0, savedFilename)
-                                        state.reloadBooks()
-                                    } else {
-                                        state.addBookNote(mdToSave, notePageDraft.toIntOrNull() ?: 0, savedFilename)
-                                    }
+                                    state.addBookNote(mdToSave, notePageDraft.toIntOrNull() ?: 0, savedFilename)
                                     notePageDraft = ""
                                     composerResetKey++
                                 }
@@ -844,7 +978,7 @@ fun BookDetailPane(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
-                                            .clickable { textCardQuote = comment.text }
+                                            .clickable { textCardComment = comment }
                                             .padding(horizontal = 6.dp),
                                     )
                                     Text(
@@ -867,21 +1001,7 @@ fun BookDetailPane(
                                     )
                                 }
 
-                                // BookNoteInfo.filename 이미지 표시
-                                if (attachedFile != null) {
-                                    AsyncImage(
-                                        model = attachedFile,
-                                        contentDescription = attachedFile.name,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 260.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { lightboxImageFile = attachedFile },
-                                    )
-                                }
-
-                                // 본문 마크다운 + 인라인 이미지 렌더링
+                                // 본문 마크다운 + 인라인 이미지 렌더링 (텍스트 먼저 표시)
                                 if (renderedMarkdown.isNotBlank()) {
                                     HyphenViewer(
                                         markdown = renderedMarkdown,
@@ -895,7 +1015,7 @@ fun BookDetailPane(
                                         linkConfig = bookLinkConfig,
                                         onLinkClick = { url ->
                                             if (url.startsWith("book:")) {
-                                                state.openBookInSplitViewBySyncId(url.removePrefix("book:").trim())
+                                                state.openBookBySyncId(url.removePrefix("book:").trim())
                                             }
                                         },
                                         onImageClick = { url ->
@@ -907,6 +1027,19 @@ fun BookDetailPane(
                                             )
                                             if (resolved.exists()) lightboxImageFile = resolved
                                         },
+                                    )
+                                }
+
+                                // BookNoteInfo.filename 싱글 이미지 표시 (텍스트 다음, 가로 최대)
+                                if (attachedFile != null) {
+                                    AsyncImage(
+                                        model = attachedFile,
+                                        contentDescription = attachedFile.name,
+                                        contentScale = ContentScale.FillWidth,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { lightboxImageFile = attachedFile },
                                     )
                                 }
                             }
@@ -980,51 +1113,14 @@ fun BookDetailPane(
             }
             val editScroll = rememberScrollState()
 
-            AlertDialog(
-                onDismissRequest = { editingNote = null },
-                title = { Text(stringResource(Res.string.bl_edit_book_note_title)) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            OutlinedTextField(
-                                value = editPage,
-                                onValueChange = { editPage = it.filter(Char::isDigit) },
-                                label = { Text(stringResource(Res.string.bl_page_short)) },
-                                singleLine = true,
-                                modifier = Modifier.width(100.dp),
-                            )
-                            NoteAttachmentControls(
-                                attachedFile = currentAttachedFile,
-                                onAttachPicked = { editNewImageFile = it },
-                                onClearAttachment = {
-                                    editNewImageFile = null
-                                    editFilename = null
-                                },
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth().height(260.dp),
-                        ) {
-                            BookLineMarkdownEditor(
-                                state = editState,
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                showToolbar = true,
-                                imageConfig = bookImageConfig,
-                                linkConfig = bookLinkConfig,
-                                editorScrollState = editScroll,
-                                textSizePreset = state.editorTextSizePreset,
-                                lineHeight = state.editorLineHeight,
-                                fontFamily = state.editorComposeFontFamily,
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
+            ResizableBookLifeDialogWindow(
+                title = stringResource(Res.string.bl_edit_book_note_title),
+                prefKeyPrefix = "booklife_note_edit",
+                defaultWidth = 680.dp,
+                defaultHeight = 540.dp,
+                onCloseRequest = { editingNote = null },
+                actions = {
+                    TextButton(onClick = { editingNote = null }) { Text(stringResource(Res.string.bl_cancel)) }
                     Button(
                         onClick = {
                             val finalFilename = editNewImageFile?.let {
@@ -1041,19 +1137,66 @@ fun BookDetailPane(
                         },
                     ) { Text(stringResource(Res.string.bl_save)) }
                 },
-                dismissButton = { TextButton(onClick = { editingNote = null }) { Text(stringResource(Res.string.bl_cancel)) } },
-            )
+            ) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = editPage,
+                            onValueChange = { editPage = it.filter(Char::isDigit) },
+                            label = { Text(stringResource(Res.string.bl_page_short)) },
+                            singleLine = true,
+                            modifier = Modifier.width(100.dp),
+                        )
+                        NoteAttachmentControls(
+                            attachedFile = currentAttachedFile,
+                            onAttachPicked = { editNewImageFile = it },
+                            onClearAttachment = {
+                                editNewImageFile = null
+                                editFilename = null
+                            },
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) {
+                        BookLineMarkdownEditor(
+                            state = editState,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                            showToolbar = true,
+                            imageConfig = bookImageConfig,
+                            linkConfig = bookLinkConfig,
+                            editorScrollState = editScroll,
+                            textSizePreset = state.editorTextSizePreset,
+                            lineHeight = state.editorLineHeight,
+                            fontFamily = state.editorComposeFontFamily,
+                        )
+                    }
+                }
+            }
         }
 
-        textCardQuote?.let { quote ->
+        textCardComment?.let { noteComment ->
             val footer = listOfNotNull(
                 book.title.takeIf { it.isNotBlank() },
                 bookInfo.bookItem?.author?.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
+            val attachedImg = remember(noteComment.id, bookImagesDir) {
+                noteComment.parsedBookNoteInfo()?.filename?.takeIf { it.isNotBlank() }?.let { fn ->
+                    BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, book.type, book.id, fn)
+                        .takeIf { it.exists() && it.isFile }
+                }
+            }
             TextStyleCardDialog(
-                initialQuote = quote,
+                initialQuote = noteComment.text,
                 initialFooter = footer,
-                onDismiss = { textCardQuote = null },
+                attachedImageFile = attachedImg,
+                imagesBaseDir = bookImagesDir,
+                onDismiss = { textCardComment = null },
             )
         }
 
@@ -1127,75 +1270,14 @@ private fun EditBookMetaDialog(
     var selectedCategory by remember { mutableStateOf(bookInfo.category) }
     var selectedShelves by remember { mutableStateOf(book.bookshelfTokens().toSet()) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.bl_edit_book_meta_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 540.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // Bookshelf multi-selector (상단 배치로 즉시 접근)
-                Text(stringResource(Res.string.bl_bookshelves_multi), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                if (allBookshelves.isEmpty()) {
-                    Text(stringResource(Res.string.bl_no_bookshelves), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        allBookshelves.forEach { shelf ->
-                            val isSelected = shelf.value in selectedShelves
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedShelves = if (isSelected) selectedShelves - shelf.value else selectedShelves + shelf.value
-                                },
-                                label = { Text(shelf.name, style = MaterialTheme.typography.labelSmall) },
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider()
-
-                // Category selector
-                Text(stringResource(Res.string.bl_category_section), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilterChip(
-                        selected = selectedCategory.isBlank(),
-                        onClick = { selectedCategory = "" },
-                        label = { Text(stringResource(Res.string.bl_uncategorized), style = MaterialTheme.typography.labelSmall) },
-                    )
-                    allCategories.forEach { cat ->
-                        FilterChip(
-                            selected = selectedCategory == cat.value,
-                            onClick = { selectedCategory = cat.value },
-                            label = { Text(cat.name, style = MaterialTheme.typography.labelSmall) },
-                        )
-                    }
-                }
-
-                HorizontalDivider()
-
-                // 서지/페이지 정보
-                Text(stringResource(Res.string.bl_biblio_pages_section), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                OutlinedTextField(value = bookTitle, onValueChange = { bookTitle = it }, label = { Text(stringResource(Res.string.bl_book_title)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text(stringResource(Res.string.bl_author)) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = publisher, onValueChange = { publisher = it }, label = { Text(stringResource(Res.string.bl_publisher)) }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = totalPages, onValueChange = { totalPages = it.filter(Char::isDigit) }, label = { Text(stringResource(Res.string.bl_total_pages)) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = upToPage, onValueChange = { upToPage = it.filter(Char::isDigit) }, label = { Text(stringResource(Res.string.bl_read_pages)) }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = pubdate, onValueChange = { pubdate = it }, label = { Text(stringResource(Res.string.bl_pubdate)) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = isbn, onValueChange = { isbn = it }, label = { Text(stringResource(Res.string.bl_isbn)) }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-            }
-        },
-        confirmButton = {
+    ResizableBookLifeDialogWindow(
+        title = stringResource(Res.string.bl_edit_book_meta_title),
+        prefKeyPrefix = "booklife_book_meta_edit",
+        defaultWidth = 620.dp,
+        defaultHeight = 640.dp,
+        onCloseRequest = onDismiss,
+        actions = {
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_cancel)) }
             Button(
                 onClick = {
                     val newPages = totalPages.toIntOrNull() ?: 0
@@ -1216,33 +1298,201 @@ private fun EditBookMetaDialog(
                 },
             ) { Text(stringResource(Res.string.bl_save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_cancel)) } },
-    )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Bookshelf multi-selector (상단 배치로 즉시 접근)
+            Text(stringResource(Res.string.bl_bookshelves_multi), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            if (allBookshelves.isEmpty()) {
+                Text(stringResource(Res.string.bl_no_bookshelves), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    allBookshelves.forEach { shelf ->
+                        val isSelected = shelf.value in selectedShelves
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                selectedShelves = if (isSelected) selectedShelves - shelf.value else selectedShelves + shelf.value
+                            },
+                            label = { Text(shelf.name, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // Category selector
+            Text(stringResource(Res.string.bl_category_section), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(
+                    selected = selectedCategory.isBlank(),
+                    onClick = { selectedCategory = "" },
+                    label = { Text(stringResource(Res.string.bl_uncategorized), style = MaterialTheme.typography.labelSmall) },
+                )
+                allCategories.forEach { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat.value,
+                        onClick = { selectedCategory = cat.value },
+                        label = { Text(cat.name, style = MaterialTheme.typography.labelSmall) },
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            // 서지/페이지 정보
+            Text(stringResource(Res.string.bl_biblio_pages_section), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(value = bookTitle, onValueChange = { bookTitle = it }, label = { Text(stringResource(Res.string.bl_book_title)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text(stringResource(Res.string.bl_author)) }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = publisher, onValueChange = { publisher = it }, label = { Text(stringResource(Res.string.bl_publisher)) }, singleLine = true, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = totalPages, onValueChange = { totalPages = it.filter(Char::isDigit) }, label = { Text(stringResource(Res.string.bl_total_pages)) }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = upToPage, onValueChange = { upToPage = it.filter(Char::isDigit) }, label = { Text(stringResource(Res.string.bl_read_pages)) }, singleLine = true, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = pubdate, onValueChange = { pubdate = it }, label = { Text(stringResource(Res.string.bl_pubdate)) }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(value = isbn, onValueChange = { isbn = it }, label = { Text(stringResource(Res.string.bl_isbn)) }, singleLine = true, modifier = Modifier.weight(1f))
+            }
+        }
+    }
 }
 
 @Composable
 fun AddBookDialog(
     onDismiss: () -> Unit,
-    onConfirm: (title: String, author: String, publisher: String, isbn: String, totalPages: Int, readState: String) -> Unit,
+    onConfirmCustom: (title: String, author: String, publisher: String, isbn: String, totalPages: Int, readState: String) -> Unit,
+    onConfirmBookItems: (items: List<BookItemData>, readState: String) -> Unit,
 ) {
+    var isCustomMode by remember { mutableStateOf(false) }
+    var readState by remember { mutableStateOf(BookLifeConst.READ_STATE_READING) }
+
+    // API search state
+    var provider by remember { mutableStateOf(BookSearchProvider.KAKAO) }
+    var query by remember { mutableStateOf("") }
+    var isSearching by remember { mutableStateOf(false) }
+    var hasSearched by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    var isOpenLibraryTooShort by remember { mutableStateOf(false) }
+    var searchResults by remember { mutableStateOf<List<BookItemData>>(emptyList()) }
+    var selectedIndices by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    val scope = rememberCoroutineScope()
+
+    // Custom add state
     var title by remember { mutableStateOf("") }
     var author by remember { mutableStateOf("") }
     var publisher by remember { mutableStateOf("") }
     var isbn by remember { mutableStateOf("") }
     var pages by remember { mutableStateOf("") }
-    var readState by remember { mutableStateOf(BookLifeConst.READ_STATE_READING) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.bl_add_book_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(stringResource(Res.string.bl_book_title_required)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = author, onValueChange = { author = it }, label = { Text(stringResource(Res.string.bl_author)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = publisher, onValueChange = { publisher = it }, label = { Text(stringResource(Res.string.bl_publisher)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    fun executeSearch() {
+        val q = query.trim()
+        if (q.isEmpty() || isSearching) return
+        scope.launch {
+            isSearching = true
+            searchError = null
+            isOpenLibraryTooShort = false
+            selectedIndices = emptySet()
+            val result = BookSearchApi.search(provider, q)
+            isSearching = false
+            hasSearched = true
+            result.onSuccess { list ->
+                searchResults = list
+            }.onFailure { err ->
+                searchResults = emptyList()
+                if (err is OpenLibraryQueryTooShortException) {
+                    isOpenLibraryTooShort = true
+                } else {
+                    searchError = err.message ?: err.javaClass.simpleName
+                }
+            }
+        }
+    }
+
+    ResizableBookLifeDialogWindow(
+        title = stringResource(Res.string.bl_add_book_title),
+        prefKeyPrefix = "booklife_add_book",
+        defaultWidth = 700.dp,
+        defaultHeight = 620.dp,
+        minWidth = 520.dp,
+        minHeight = 460.dp,
+        onCloseRequest = onDismiss,
+        actions = {
+            if (isCustomMode) {
+                TextButton(onClick = { isCustomMode = false }) {
+                    Text(stringResource(Res.string.bl_back_to_search))
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_cancel)) }
+                Button(
+                    enabled = title.isNotBlank(),
+                    onClick = { onConfirmCustom(title, author, publisher, isbn, pages.toIntOrNull() ?: 0, readState) },
+                ) { Text(stringResource(Res.string.bl_add)) }
+            } else {
+                OutlinedButton(onClick = { isCustomMode = true }) {
+                    Text(stringResource(Res.string.bl_custom_add_book))
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_cancel)) }
+                Button(
+                    enabled = selectedIndices.isNotEmpty(),
+                    onClick = {
+                        val chosen = selectedIndices.sorted().mapNotNull { searchResults.getOrNull(it) }
+                        if (chosen.isNotEmpty()) {
+                            onConfirmBookItems(chosen, readState)
+                        }
+                    },
+                ) { Text(stringResource(Res.string.bl_add_selected_books, selectedIndices.size)) }
+            }
+        },
+    ) {
+        if (isCustomMode) {
+            Column(
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(stringResource(Res.string.bl_book_title_required)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = author,
+                    onValueChange = { author = it },
+                    label = { Text(stringResource(Res.string.bl_author)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = publisher,
+                    onValueChange = { publisher = it },
+                    label = { Text(stringResource(Res.string.bl_publisher)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = pages, onValueChange = { pages = it.filter(Char::isDigit) }, label = { Text(stringResource(Res.string.bl_total_pages)) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = isbn, onValueChange = { isbn = it }, label = { Text(stringResource(Res.string.bl_isbn)) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = pages,
+                        onValueChange = { pages = it.filter(Char::isDigit) },
+                        label = { Text(stringResource(Res.string.bl_total_pages)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = isbn,
+                        onValueChange = { isbn = it },
+                        label = { Text(stringResource(Res.string.bl_isbn)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BookLifeConst.ALL_READ_STATES.forEach { rs ->
@@ -1254,13 +1504,210 @@ fun AddBookDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = title.isNotBlank(),
-                onClick = { onConfirm(title, author, publisher, isbn, pages.toIntOrNull() ?: 0, readState) },
-            ) { Text(stringResource(Res.string.bl_add)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_cancel)) } },
-    )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // Provider chips
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BookSearchProvider.entries.forEach { p ->
+                        FilterChip(
+                            selected = provider == p,
+                            onClick = {
+                                provider = p
+                                if (query.isNotBlank()) executeSearch()
+                            },
+                            label = { Text(p.label, style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+
+                // Search bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text(stringResource(Res.string.bl_book_api_search_hint), style = MaterialTheme.typography.bodySmall) },
+                        trailingIcon = {
+                            SearchClearTrailingIcon(query = query, onClear = { query = "" })
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { executeSearch() }),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+                                    executeSearch()
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                    )
+                    Button(
+                        enabled = query.isNotBlank() && !isSearching,
+                        onClick = { executeSearch() },
+                    ) { Text(stringResource(Res.string.bl_search_action)) }
+                }
+
+                // Read state selector for books to add
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BookLifeConst.ALL_READ_STATES.forEach { rs ->
+                        FilterChip(
+                            selected = readState == rs,
+                            onClick = { readState = rs },
+                            label = { Text(readStateLabelRes(rs), style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                }
+
+                HorizontalDivider()
+
+                // Search results area
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        isSearching -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                                Text(
+                                    stringResource(Res.string.bl_searching),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        isOpenLibraryTooShort -> {
+                            Text(
+                                text = stringResource(Res.string.bl_open_library_query_too_short),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                            )
+                        }
+                        searchError != null -> {
+                            Text(
+                                text = stringResource(Res.string.bl_book_search_error, searchError.orEmpty()),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                            )
+                        }
+                        !hasSearched -> {
+                            Text(
+                                text = stringResource(Res.string.bl_book_search_guide),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        }
+                        searchResults.isEmpty() -> {
+                            Text(
+                                text = stringResource(Res.string.bl_no_search_results),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        }
+                        else -> {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(searchResults.indices.toList(), key = { idx -> "${provider.name}_$idx" }) { idx ->
+                                    val item = searchResults[idx]
+                                    val isSelected = idx in selectedIndices
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                                                else Color.Transparent,
+                                            )
+                                            .clickable {
+                                                selectedIndices = if (isSelected) selectedIndices - idx else selectedIndices + idx
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Checkbox(
+                                            checked = isSelected,
+                                            onCheckedChange = { checked ->
+                                                selectedIndices = if (checked) selectedIndices + idx else selectedIndices - idx
+                                            },
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(width = 42.dp, height = 60.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (item.image.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = item.image,
+                                                    contentDescription = item.title,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            } else {
+                                                Text("📖", style = MaterialTheme.typography.bodyMedium)
+                                            }
+                                        }
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = item.title.ifBlank { stringResource(Res.string.bl_untitled) },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            val meta = listOfNotNull(
+                                                item.author.takeIf { it.isNotBlank() },
+                                                item.publisher.takeIf { it.isNotBlank() },
+                                                item.pubdate.takeIf { it.isNotBlank() },
+                                            ).joinToString(" · ")
+                                            if (meta.isNotBlank()) {
+                                                Text(
+                                                    text = meta,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            if (item.isbn.isNotBlank()) {
+                                                Text(
+                                                    text = "ISBN: ${item.isbn}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

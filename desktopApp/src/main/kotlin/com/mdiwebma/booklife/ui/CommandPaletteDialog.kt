@@ -38,7 +38,6 @@ import writer.shared.generated.resources.bl_cmd_focus
 import writer.shared.generated.resources.bl_cmd_new_book
 import writer.shared.generated.resources.bl_cmd_new_writing
 import writer.shared.generated.resources.bl_cmd_settings
-import writer.shared.generated.resources.bl_cmd_split
 import writer.shared.generated.resources.bl_cmd_sync_now
 import writer.shared.generated.resources.bl_cmd_today_diary
 import writer.shared.generated.resources.bl_empty_content
@@ -81,7 +80,6 @@ fun CommandPaletteDialog(
     val cmdSyncNow = stringResource(Res.string.bl_cmd_sync_now)
     val cmdExtEditor = stringResource(Res.string.bl_cmd_external_editor)
     val cmdFocus = stringResource(Res.string.bl_cmd_focus)
-    val cmdSplit = stringResource(Res.string.bl_cmd_split)
     val cmdSettings = stringResource(Res.string.bl_cmd_settings)
     val bookBadge = stringResource(Res.string.bl_layer_books)
     val writingBadge = "✍️ ${stringResource(Res.string.bl_nav_writing)}"
@@ -98,11 +96,10 @@ fun CommandPaletteDialog(
         val commands = listOf(
             PaletteEntry("cmd_new_writing", cmdBadge, cmdNewWriting, "Cmd+N") { state.createNewWriting() },
             PaletteEntry("cmd_new_book", cmdBadge, cmdNewBook, "Cmd+Shift+B") { state.showAddBookDialog = true },
-            PaletteEntry("cmd_new_diary", cmdBadge, cmdTodayDiary, diarySubtitle) { state.createNewDiary(LocalDate.now()) },
+            PaletteEntry("cmd_new_diary", cmdBadge, cmdTodayDiary, diarySubtitle) { state.openOrCreateDiary(LocalDate.now()) },
             PaletteEntry("cmd_sync", cmdBadge, cmdSyncNow, "Cmd+R") { onSyncNow() },
             PaletteEntry("cmd_ext", cmdBadge, cmdExtEditor, "Cmd+Shift+E") { onOpenExternalEditor() },
             PaletteEntry("cmd_focus", cmdBadge, cmdFocus, "Cmd+\\") { state.toggleFocusMode() },
-            PaletteEntry("cmd_split", cmdBadge, cmdSplit, "Cmd+Shift+\\") { state.toggleSplitView() },
             PaletteEntry("cmd_settings", cmdBadge, cmdSettings, "Cmd+,") { state.showSettingsDialog = true },
         )
         list += if (q.isEmpty()) commands else commands.filter { it.title.contains(q, ignoreCase = true) }
@@ -175,6 +172,12 @@ fun CommandPaletteDialog(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = { Text(stringResource(Res.string.bl_palette_hint)) },
+                trailingIcon = {
+                    SearchClearTrailingIcon(
+                        query = query,
+                        onClear = { query = "" },
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             )

@@ -30,6 +30,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 import java.util.concurrent.Executors
 
 @Serializable
@@ -73,12 +74,20 @@ class DesktopGoogleDriveAuth(
         }
     }
 
+    private fun tr(ko: String, en: String): String =
+        if (Locale.getDefault().language == "ko") ko else en
+
     /**
      * 시스템 브라우저를 열어 Google 로그인/권한 동의를 수행하고 토큰을 저장한다.
      */
     suspend fun signInInteractive(timeoutMs: Long = 180_000L): OAuthTokenState = withContext(Dispatchers.IO) {
         if (!isConfigured()) {
-            throw IOException("Google OAuth Client ID/Secret이 설정되지 않았습니다. local.properties를 확인해 주세요.")
+            throw IOException(
+                tr(
+                    "Google OAuth Client ID/Secret이 설정되지 않았습니다. local.properties를 확인해 주세요.",
+                    "Google OAuth Client ID/Secret is not configured. Please check local.properties.",
+                ),
+            )
         }
 
         val codeVerifier = randomUrlSafe(64)
@@ -100,20 +109,40 @@ class DesktopGoogleDriveAuth(
 
             val (statusCode, html) = when {
                 error != null -> {
-                    codeDeferred.completeExceptionally(IOException("Google 로그인 실패: $error"))
-                    400 to "<html><body><h3>로그인에 실패했습니다 ($error)</h3><p>이 창을 닫아 주세요.</p></body></html>"
+                    codeDeferred.completeExceptionally(
+                        IOException(tr("Google 로그인 실패: $error", "Google sign-in failed: $error")),
+                    )
+                    400 to "<html><body><h3>${
+                        tr("로그인에 실패했습니다 ($error)", "Sign-in failed ($error)")
+                    }</h3><p>${
+                        tr("이 창을 닫아 주세요.", "Please close this window.")
+                    }</p></body></html>"
                 }
                 returnedState != state -> {
-                    codeDeferred.completeExceptionally(IOException("OAuth state 불일치"))
-                    400 to "<html><body><h3>보안 검증에 실패했습니다.</h3><p>다시 시도해 주세요.</p></body></html>"
+                    codeDeferred.completeExceptionally(
+                        IOException(tr("OAuth state 불일치", "OAuth state mismatch")),
+                    )
+                    400 to "<html><body><h3>${
+                        tr("보안 검증에 실패했습니다.", "Security verification failed.")
+                    }</h3><p>${
+                        tr("다시 시도해 주세요.", "Please try again.")
+                    }</p></body></html>"
                 }
                 code.isNullOrBlank() -> {
-                    codeDeferred.completeExceptionally(IOException("인증 코드가 비어 있습니다."))
-                    400 to "<html><body><h3>인증 코드를 받지 못했습니다.</h3></body></html>"
+                    codeDeferred.completeExceptionally(
+                        IOException(tr("인증 코드가 비어 있습니다.", "Authorization code is empty.")),
+                    )
+                    400 to "<html><body><h3>${
+                        tr("인증 코드를 받지 못했습니다.", "Did not receive authorization code.")
+                    }</h3></body></html>"
                 }
                 else -> {
                     codeDeferred.complete(code)
-                    200 to "<html><body style='font-family:sans-serif;text-align:center;padding:48px'><h2>BookLife Desktop 로그인 완료</h2><p>이 브라우저 창을 닫고 앱으로 돌아가 주세요.</p></body></html>"
+                    200 to "<html><body style='font-family:sans-serif;text-align:center;padding:48px'><h2>${
+                        tr("BookLife Desktop 로그인 완료", "BookLife Desktop Sign-in Complete")
+                    }</h2><p>${
+                        tr("이 브라우저 창을 닫고 앱으로 돌아가 주세요.", "Please close this browser window and return to the app.")
+                    }</p></body></html>"
                 }
             }
             val bytes = html.toByteArray(StandardCharsets.UTF_8)
@@ -141,7 +170,7 @@ class DesktopGoogleDriveAuth(
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
                 Desktop.getDesktop().browse(URI(authUrl))
             } else {
-                throw IOException("시스템 브라우저를 열 수 없습니다: $authUrl")
+                throw IOException(tr("시스템 브라우저를 열 수 없습니다: $authUrl", "Unable to open system browser: $authUrl"))
             }
 
             val authCode = withTimeout(timeoutMs) { codeDeferred.await() }
@@ -160,13 +189,17 @@ class DesktopGoogleDriveAuth(
     }
 
     override suspend fun getAccessToken(forceRefresh: Boolean): String = withContext(Dispatchers.IO) {
-        val current = cachedToken ?: throw IOException("Google Drive에 로그인되어 있지 않습니다.")
+        val current = cachedToken ?: throw IOException(
+            tr("Google Drive에 로그인되어 있지 않습니다.", "Not signed in to Google Drive."),
+        )
         val now = System.currentTimeMillis()
         if (!forceRefresh && current.accessToken.isNotBlank() && current.expiresAtMs - now > 60_000L) {
             return@withContext current.accessToken
         }
         if (current.refreshToken.isBlank()) {
-            throw IOException("세션이 만료되었습니다. 설정에서 다시 로그인해 주세요.")
+            throw IOException(
+                tr("세션이 만료되었습니다. 설정에서 다시 로그인해 주세요.", "Session expired. Please sign in again in Settings."),
+            )
         }
         val refreshed = refreshAccessToken(current)
         synchronized(tokenLock) {
@@ -188,7 +221,11 @@ class DesktopGoogleDriveAuth(
         val req = Request.Builder().url("https://oauth2.googleapis.com/token").post(body).build()
         httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body.string()
-            if (!resp.isSuccessful) throw IOException("OAuth 토큰 교환 실패 (${resp.code}): $raw")
+            if (!resp.isSuccessful) {
+                throw IOException(
+                    tr("OAuth 토큰 교환 실패 (${resp.code}): $raw", "OAuth token exchange failed (${resp.code}): $raw"),
+                )
+            }
             val obj = json.parseToJsonElement(raw).jsonObject
             val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -211,7 +248,11 @@ class DesktopGoogleDriveAuth(
         val req = Request.Builder().url("https://oauth2.googleapis.com/token").post(body).build()
         httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body.string()
-            if (!resp.isSuccessful) throw IOException("OAuth 토큰 갱신 실패 (${resp.code}): $raw")
+            if (!resp.isSuccessful) {
+                throw IOException(
+                    tr("OAuth 토큰 갱신 실패 (${resp.code}): $raw", "OAuth token refresh failed (${resp.code}): $raw"),
+                )
+            }
             val obj = json.parseToJsonElement(raw).jsonObject
             val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull ?: existing.refreshToken

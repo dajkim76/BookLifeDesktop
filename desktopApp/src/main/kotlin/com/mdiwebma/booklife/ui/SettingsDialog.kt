@@ -109,8 +109,8 @@ fun BookLifeSettingsDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (syncState.lastSummary.isNotBlank()) {
-                        Text(syncState.lastSummary, style = MaterialTheme.typography.bodySmall)
+                    syncState.lastSummary?.let { summary ->
+                        Text(summary.labelRes(), style = MaterialTheme.typography.bodySmall)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -140,7 +140,7 @@ fun BookLifeSettingsDialog(
                     }
                 }
                 syncState.lastError?.let { err ->
-                    Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(err.labelRes(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
 
                 HorizontalDivider()

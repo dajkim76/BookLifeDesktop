@@ -2,6 +2,8 @@ package com.mdiwebma.booklife.ui
 
 import androidx.compose.runtime.Composable
 import com.mdiwebma.booklife.data.BookLifeConst
+import com.mdiwebma.booklife.sync.SyncError
+import com.mdiwebma.booklife.sync.SyncSummary
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_language_en
@@ -10,7 +12,6 @@ import writer.shared.generated.resources.bl_language_system
 import writer.shared.generated.resources.bl_nav_book_notes
 import writer.shared.generated.resources.bl_nav_bookshelf
 import writer.shared.generated.resources.bl_nav_calendar
-import writer.shared.generated.resources.bl_nav_category
 import writer.shared.generated.resources.bl_nav_diary
 import writer.shared.generated.resources.bl_nav_images
 import writer.shared.generated.resources.bl_nav_planning
@@ -21,6 +22,12 @@ import writer.shared.generated.resources.bl_read_state_none
 import writer.shared.generated.resources.bl_read_state_reading
 import writer.shared.generated.resources.bl_read_state_ready
 import writer.shared.generated.resources.bl_read_state_stop
+import writer.shared.generated.resources.bl_sync_error_generic
+import writer.shared.generated.resources.bl_sync_error_not_signed_in
+import writer.shared.generated.resources.bl_sync_error_sign_in_failed
+import writer.shared.generated.resources.bl_sync_signed_in
+import writer.shared.generated.resources.bl_sync_signed_out
+import writer.shared.generated.resources.bl_sync_summary_fmt
 import writer.shared.generated.resources.bl_theme_dark
 import writer.shared.generated.resources.bl_theme_light
 import writer.shared.generated.resources.bl_theme_system
@@ -44,7 +51,6 @@ fun NavSection.labelRes(): String = when (this) {
     NavSection.REPORT -> stringResource(Res.string.bl_nav_report)
     NavSection.PLANNING -> stringResource(Res.string.bl_nav_planning)
     NavSection.IMAGES -> stringResource(Res.string.bl_nav_images)
-    NavSection.CATEGORY -> stringResource(Res.string.bl_nav_category)
 }
 
 @Composable
@@ -59,4 +65,19 @@ fun LanguagePreference.labelRes(): String = when (this) {
     LanguagePreference.SYSTEM -> stringResource(Res.string.bl_language_system)
     LanguagePreference.EN -> stringResource(Res.string.bl_language_en)
     LanguagePreference.KO -> stringResource(Res.string.bl_language_ko)
+}
+
+@Composable
+fun SyncSummary.labelRes(): String = when (this) {
+    SyncSummary.SignedIn -> stringResource(Res.string.bl_sync_signed_in)
+    SyncSummary.SignedOut -> stringResource(Res.string.bl_sync_signed_out)
+    is SyncSummary.Synced -> stringResource(Res.string.bl_sync_summary_fmt, pushed, pulled, conflicts)
+}
+
+@Composable
+fun SyncError.labelRes(): String = when (this) {
+    SyncError.NotSignedIn -> stringResource(Res.string.bl_sync_error_not_signed_in)
+    SyncError.SignInFailed -> stringResource(Res.string.bl_sync_error_sign_in_failed)
+    SyncError.SyncFailed -> stringResource(Res.string.bl_sync_error_generic)
+    is SyncError.Message -> detail
 }

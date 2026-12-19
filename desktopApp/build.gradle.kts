@@ -1,4 +1,5 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.security.MessageDigest
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Properties
@@ -22,14 +23,29 @@ val googleOAuthClientId = (localProps.getProperty("google.oauth.clientId")
 val googleOAuthClientSecret = (localProps.getProperty("google.oauth.clientSecret")
     ?: System.getenv("BOOKLIFE_GOOGLE_OAUTH_CLIENT_SECRET")
     ?: "").trim()
+val proxyHmacSecret: String = run {
+    val fromWriter = localProps.getProperty("PROXY_HMAC_SECRET")?.trim().orEmpty()
+    if (fromWriter.isNotEmpty()) return@run fromWriter
+    val fromEnv = System.getenv("PROXY_HMAC_SECRET")?.trim().orEmpty()
+    if (fromEnv.isNotEmpty()) return@run fromEnv
+    val bookLinePropsFile = rootProject.file("../BookLine/local.properties")
+    if (bookLinePropsFile.exists()) {
+        val blProps = Properties().apply { bookLinePropsFile.inputStream().use { load(it) } }
+        blProps.getProperty("PROXY_HMAC_SECRET")?.trim().orEmpty()
+    } else {
+        ""
+    }
+}
 
 val generatedConfigDir = layout.buildDirectory.dir("generated/source/booklifeConfig/main/kotlin")
 val generateBookLifeConfig by tasks.registering {
     val outDir = generatedConfigDir
     val clientId = googleOAuthClientId
     val clientSecret = googleOAuthClientSecret
+    val hmacSecret = proxyHmacSecret
     inputs.property("clientId", clientId)
     inputs.property("clientSecret", clientSecret)
+    inputs.property("hmacSecret", hmacSecret)
     outputs.dir(outDir)
     doLast {
         val dir = outDir.get().asFile.resolve("com/mdiwebma/booklife/config")
@@ -42,6 +58,44 @@ val generateBookLifeConfig by tasks.registering {
             internal object BookLifeOAuthConfig {
                 const val GOOGLE_CLIENT_ID: String = "${esc(clientId)}"
                 const val GOOGLE_CLIENT_SECRET: String = "${esc(clientSecret)}"
+            }
+            """.trimIndent() + "\n"
+        )
+
+        val secretBytes = hmacSecret.toByteArray(Charsets.UTF_8)
+        val maskBytes = MessageDigest.getInstance("SHA-256")
+            .digest(("bookline-mask:$hmacSecret").toByteArray(Charsets.UTF_8))
+            .copyOfRange(0, 16)
+        val masked = ByteArray(secretBytes.size) { i ->
+            (secretBytes[i].toInt() xor maskBytes[i % maskBytes.size].toInt()).toByte()
+        }
+        val splitIdx = masked.size / 2
+        val partA = if (masked.isNotEmpty()) masked.copyOfRange(0, splitIdx) else ByteArray(0)
+        val partB = if (masked.isNotEmpty()) masked.copyOfRange(splitIdx, masked.size) else ByteArray(0)
+        fun formatBytes(arr: ByteArray): String = arr.joinToString(", ") { b ->
+            val v = b.toInt() and 0xFF
+            if (v <= 0x7F) "0x%02x".format(v) else "0x%02x.toByte()".format(v)
+        }
+        dir.resolve("BookLifeProxyAuthMaterial.kt").writeText(
+            """
+            package com.mdiwebma.booklife.config
+
+            internal object BookLifeProxyAuthMaterial {
+                private val partA = byteArrayOf(${formatBytes(partA)})
+                private val partB = byteArrayOf(${formatBytes(partB)})
+                private val mask = byteArrayOf(${formatBytes(maskBytes)})
+
+                fun copyKeyBytes(): ByteArray {
+                    val total = partA.size + partB.size
+                    if (total == 0) return ByteArray(0)
+                    val out = ByteArray(total)
+                    partA.copyInto(out, 0)
+                    partB.copyInto(out, partA.size)
+                    for (i in out.indices) {
+                        out[i] = (out[i].toInt() xor mask[i % mask.size].toInt()).toByte()
+                    }
+                    return out
+                }
             }
             """.trimIndent() + "\n"
         )

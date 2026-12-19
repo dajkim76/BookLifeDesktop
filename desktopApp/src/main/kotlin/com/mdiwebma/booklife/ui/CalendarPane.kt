@@ -489,7 +489,7 @@ fun CalendarWorkspacePane(
                                             linkConfig = HyphenLinkConfig(
                                                 onFollowLink = { url ->
                                                     if (url.startsWith("book:")) {
-                                                        state.openBookInSplitViewBySyncId(url.removePrefix("book:").trim())
+                                                        state.openBookBySyncId(url.removePrefix("book:").trim())
                                                     }
                                                 },
                                             ),

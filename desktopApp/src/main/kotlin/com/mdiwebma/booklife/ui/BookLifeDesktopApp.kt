@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -40,6 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +52,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import coil3.compose.setSingletonImageLoaderFactory
 import com.mdiwebma.booklife.data.BookLifeConst
+import com.mdiwebma.booklife.data.SettingRecord
 import com.mdiwebma.writer.image.createWriterImageLoader
 import com.mdiwebma.writer.registerDefaultMarkdownHandler
 import com.mdiwebma.writer.settings.WriterSettingsDialog
@@ -55,39 +61,57 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_add_book
+import writer.shared.generated.resources.bl_add_category_title
+import writer.shared.generated.resources.bl_all_books
+import writer.shared.generated.resources.bl_all_writings
 import writer.shared.generated.resources.bl_app_title
+import writer.shared.generated.resources.bl_bookshelf_tab
 import writer.shared.generated.resources.bl_cancel
+import writer.shared.generated.resources.bl_category_tab
 import writer.shared.generated.resources.bl_create
 import writer.shared.generated.resources.bl_create_bookshelf_title
 import writer.shared.generated.resources.bl_create_folder_title
+import writer.shared.generated.resources.bl_delete
+import writer.shared.generated.resources.bl_delete_bookshelf_msg
+import writer.shared.generated.resources.bl_delete_bookshelf_title
+import writer.shared.generated.resources.bl_delete_category_msg
+import writer.shared.generated.resources.bl_delete_category_title
+import writer.shared.generated.resources.bl_delete_folder_msg
+import writer.shared.generated.resources.bl_delete_folder_title
 import writer.shared.generated.resources.bl_empty_bookshelf_msg
 import writer.shared.generated.resources.bl_empty_diary_msg
 import writer.shared.generated.resources.bl_empty_notes_msg
 import writer.shared.generated.resources.bl_empty_writing_msg
 import writer.shared.generated.resources.bl_enter_name_hint
 import writer.shared.generated.resources.bl_external_editor
+import writer.shared.generated.resources.bl_favorite
 import writer.shared.generated.resources.bl_favorite_star
 import writer.shared.generated.resources.bl_focus_off
 import writer.shared.generated.resources.bl_focus_on
 import writer.shared.generated.resources.bl_go_to_bookshelf
-import writer.shared.generated.resources.bl_inspector_off
-import writer.shared.generated.resources.bl_inspector_on
 import writer.shared.generated.resources.bl_nav_bookshelf
 import writer.shared.generated.resources.bl_nav_calendar
 import writer.shared.generated.resources.bl_nav_diary
 import writer.shared.generated.resources.bl_nav_writing
 import writer.shared.generated.resources.bl_new_bookshelf
+import writer.shared.generated.resources.bl_new_category
 import writer.shared.generated.resources.bl_new_folder
 import writer.shared.generated.resources.bl_new_writing
+import writer.shared.generated.resources.bl_rename
+import writer.shared.generated.resources.bl_rename_title
+import writer.shared.generated.resources.bl_save
 import writer.shared.generated.resources.bl_search_cmd_k
 import writer.shared.generated.resources.bl_settings
 import writer.shared.generated.resources.bl_sign_in
-import writer.shared.generated.resources.bl_split_off
-import writer.shared.generated.resources.bl_split_on
+import writer.shared.generated.resources.bl_sort_name
+import writer.shared.generated.resources.bl_sort_newest
+import writer.shared.generated.resources.bl_sort_oldest
+import writer.shared.generated.resources.bl_sort_updated
 import writer.shared.generated.resources.bl_sync_connected
 import writer.shared.generated.resources.bl_sync_disconnected
 import writer.shared.generated.resources.bl_sync_now
 import writer.shared.generated.resources.bl_syncing
+import writer.shared.generated.resources.bl_unfavorite
 import writer.shared.generated.resources.bl_write_today_diary
 
 @Composable
@@ -120,7 +144,9 @@ fun BookLifeDesktopApp(
     val syncState by syncManager.uiState.collectAsState()
     val scope = rememberCoroutineScope()
     var liveWritingMarkdown by remember { mutableStateOf("") }
-    var newCollectionDialogType by remember { mutableStateOf<Int?>(null) } // TYPE_BOOKSHELF or TYPE_FOLDER
+    var newCollectionDialogType by remember { mutableStateOf<Int?>(null) } // TYPE_BOOKSHELF, TYPE_FOLDER, TYPE_CATEGORY
+    var renamingSetting by remember { mutableStateOf<SettingRecord?>(null) }
+    var pendingDeleteSetting by remember { mutableStateOf<SettingRecord?>(null) }
 
     setSingletonImageLoaderFactory { context ->
         createWriterImageLoader(context)
@@ -145,7 +171,10 @@ fun BookLifeDesktopApp(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        TextButton(onClick = { state.showSidebar = !state.showSidebar }) {
+                        TextButton(onClick = {
+                            state.showSidebar = !state.showSidebar
+                            if (!state.showSidebar) state.activeSidebarLayer = null
+                        }) {
                             Text(if (state.showSidebar) "◧" else "☰", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
@@ -162,18 +191,6 @@ fun BookLifeDesktopApp(
                         }
                         TextButton(onClick = { state.showAddBookDialog = true }) {
                             Text(stringResource(Res.string.bl_add_book), style = MaterialTheme.typography.labelMedium)
-                        }
-                        TextButton(onClick = { state.toggleSplitView() }) {
-                            Text(
-                                text = stringResource(if (state.splitViewBook != null) Res.string.bl_split_off else Res.string.bl_split_on),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                        TextButton(onClick = { state.showInspector = !state.showInspector }) {
-                            Text(
-                                text = stringResource(if (state.showInspector) Res.string.bl_inspector_off else Res.string.bl_inspector_on),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
                         }
                         TextButton(onClick = { state.toggleFocusMode() }) {
                             Text(
@@ -205,156 +222,158 @@ fun BookLifeDesktopApp(
                 }
                 HorizontalDivider()
 
-                // ==================== 3-Pane Body ====================
-                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    // 1. Left Navigation Sidebar
-                    if (state.showSidebar) {
-                        NavigationSidebar(
-                            state = state,
-                            syncSummary = syncState.lastSummary.ifBlank {
-                                if (syncState.isSignedIn) syncState.accountEmail.ifBlank { stringResource(Res.string.bl_sync_connected) }
-                                else stringResource(Res.string.bl_sync_disconnected)
-                            },
-                            onAddBookshelf = { newCollectionDialogType = BookLifeConst.TYPE_BOOKSHELF },
-                            onAddFolder = { newCollectionDialogType = BookLifeConst.TYPE_FOLDER },
-                            modifier = Modifier.width(220.dp),
-                        )
-                        VerticalDivider()
-                    }
-
-                    // 2. Middle List Pane (context-aware)
-                    val showsMiddlePane = state.showListPane &&
-                        (state.activeSection == NavSection.BOOKSHELF ||
-                            state.activeSection == NavSection.WRITING ||
-                            state.activeSection == NavSection.DIARY ||
-                            state.activeSection == NavSection.BOOK_NOTES)
-                    if (showsMiddlePane) {
-                        when (state.activeSection) {
-                            NavSection.BOOKSHELF -> BookshelfListPane(state = state, modifier = Modifier.width(290.dp))
-                            NavSection.WRITING -> WritingListPane(state = state, modifier = Modifier.width(280.dp))
-                            NavSection.DIARY -> DiaryListPane(state = state, modifier = Modifier.width(280.dp))
-                            NavSection.BOOK_NOTES -> BookNotesFeedPane(state = state, modifier = Modifier.width(310.dp))
-                            else -> Unit
-                        }
-                        VerticalDivider()
-                    }
-
-                    // 3. Main Workspace (+ Optional Split View)
-                    Row(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        // Left split pane (book detail when writing in split mode)
-                        val splitBook = state.splitViewBook
-                        if (splitBook != null && state.activeSection == NavSection.WRITING) {
-                            val splitComments = remember(splitBook.id, state.selectedBookComments) {
-                                state.repository.listCommentsForPost(splitBook.id)
-                            }
-                            BookDetailPane(
-                                book = splitBook,
-                                comments = splitComments,
-                                backlinks = emptyList(),
+                // ==================== 3-Pane Body + Sidebar Overlay Layer ====================
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        // 1. Left Navigation Sidebar
+                        if (state.showSidebar) {
+                            NavigationSidebar(
                                 state = state,
-                                compactSplit = true,
-                                onCloseSplit = { state.splitViewBook = null },
-                                modifier = Modifier.weight(0.45f).fillMaxHeight(),
+                                syncSummary = syncState.lastSummary?.labelRes() ?: if (syncState.isSignedIn) {
+                                    syncState.accountEmail.ifBlank { stringResource(Res.string.bl_sync_connected) }
+                                } else {
+                                    stringResource(Res.string.bl_sync_disconnected)
+                                },
+                                modifier = Modifier.width(256.dp),
                             )
                             VerticalDivider()
                         }
 
-                        // Primary main pane
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        // 2. Middle List Pane (context-aware)
+                        val showsMiddlePane = state.showListPane &&
+                            (state.activeSection == NavSection.BOOKSHELF ||
+                                state.activeSection == NavSection.WRITING ||
+                                state.activeSection == NavSection.DIARY ||
+                                state.activeSection == NavSection.BOOK_NOTES)
+                        if (showsMiddlePane) {
                             when (state.activeSection) {
-                                NavSection.BOOKSHELF -> {
-                                    val book = state.selectedBook
-                                    if (book != null) {
-                                        BookDetailPane(
-                                            book = book,
-                                            comments = state.selectedBookComments,
-                                            backlinks = state.selectedBookBacklinks,
-                                            state = state,
-                                        )
-                                    } else {
-                                        EmptyWorkspaceState(
-                                            title = stringResource(Res.string.bl_empty_bookshelf_msg),
-                                            actionLabel = stringResource(Res.string.bl_add_book),
-                                            onAction = { state.showAddBookDialog = true },
-                                        )
-                                    }
-                                }
-                                NavSection.WRITING -> {
-                                    val writing = state.selectedWriting
-                                    if (writing != null) {
-                                        WritingEditorPane(
-                                            post = writing,
-                                            state = state,
-                                            onMarkdownSnapshotChanged = { liveWritingMarkdown = it },
-                                        )
-                                    } else {
-                                        EmptyWorkspaceState(
-                                            title = stringResource(Res.string.bl_empty_writing_msg),
-                                            actionLabel = stringResource(Res.string.bl_new_writing),
-                                            onAction = { state.createNewWriting() },
-                                        )
-                                    }
-                                }
-                                NavSection.DIARY -> {
-                                    val diary = state.selectedDiary
-                                    if (diary != null) {
-                                        DiaryDetailPane(
-                                            diary = diary,
-                                            comments = state.selectedDiaryComments,
-                                            state = state,
-                                        )
-                                    } else {
-                                        EmptyWorkspaceState(
-                                            title = stringResource(Res.string.bl_empty_diary_msg),
-                                            actionLabel = stringResource(Res.string.bl_write_today_diary),
-                                            onAction = { state.createNewDiary() },
-                                        )
-                                    }
-                                }
-                                NavSection.CALENDAR -> {
-                                    CalendarWorkspacePane(state = state)
-                                }
-                                NavSection.BOOK_NOTES -> {
-                                    val noteBook = state.selectedBookNote?.book ?: state.selectedBook
-                                    if (noteBook != null) {
-                                        BookDetailPane(
-                                            book = noteBook,
-                                            comments = state.repository.listCommentsForPost(noteBook.id),
-                                            backlinks = state.repository.listLinkedWritingsForBook(noteBook.syncId),
-                                            state = state,
-                                        )
-                                    } else {
-                                        EmptyWorkspaceState(
-                                            title = stringResource(Res.string.bl_empty_notes_msg),
-                                            actionLabel = stringResource(Res.string.bl_go_to_bookshelf),
-                                            onAction = { state.activeSection = NavSection.BOOKSHELF },
-                                        )
-                                    }
-                                }
-                                NavSection.REPORT -> ReportDashboardPane(state = state)
-                                NavSection.PLANNING -> PlanningBoardPane(state = state)
-                                NavSection.IMAGES -> ImageGalleryPane(state = state)
-                                NavSection.CATEGORY -> CategoryManagerPane(state = state)
+                                NavSection.BOOKSHELF -> BookshelfListPane(state = state, modifier = Modifier.width(435.dp))
+                                NavSection.WRITING -> WritingListPane(state = state, modifier = Modifier.width(420.dp))
+                                NavSection.DIARY -> DiaryListPane(state = state, modifier = Modifier.width(420.dp))
+                                NavSection.BOOK_NOTES -> BookNotesFeedPane(state = state, modifier = Modifier.width(620.dp))
+                                else -> Unit
                             }
+                            VerticalDivider()
                         }
 
-                        // 4. Optional Right Inspector
-                        if (state.showInspector && state.activeSection == NavSection.WRITING && state.selectedWriting != null) {
-                            VerticalDivider()
-                            WritingInspectorPane(
-                                post = state.selectedWriting!!,
-                                markdownText = liveWritingMarkdown,
-                                state = state,
-                                modifier = Modifier.width(250.dp),
-                            )
-                        } else if (state.showInspector && state.activeSection == NavSection.DIARY && state.selectedDiary != null) {
-                            VerticalDivider()
-                            DiaryRoutineInspectorPane(
-                                diary = state.selectedDiary!!,
-                                state = state,
-                                modifier = Modifier.width(250.dp),
-                            )
+                        // 3. Main Workspace (+ Optional Right Inspector)
+                        Row(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            // Primary main pane
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                when (state.activeSection) {
+                                    NavSection.BOOKSHELF -> {
+                                        val book = state.selectedBook
+                                        if (book != null) {
+                                            BookDetailPane(
+                                                book = book,
+                                                comments = state.selectedBookComments,
+                                                backlinks = state.selectedBookBacklinks,
+                                                state = state,
+                                            )
+                                        } else {
+                                            EmptyWorkspaceState(
+                                                title = stringResource(Res.string.bl_empty_bookshelf_msg),
+                                                actionLabel = stringResource(Res.string.bl_add_book),
+                                                onAction = { state.showAddBookDialog = true },
+                                            )
+                                        }
+                                    }
+                                    NavSection.WRITING -> {
+                                        val writing = state.selectedWriting
+                                        if (writing != null) {
+                                            WritingEditorPane(
+                                                post = writing,
+                                                state = state,
+                                                onMarkdownSnapshotChanged = { liveWritingMarkdown = it },
+                                            )
+                                        } else {
+                                            EmptyWorkspaceState(
+                                                title = stringResource(Res.string.bl_empty_writing_msg),
+                                                actionLabel = stringResource(Res.string.bl_new_writing),
+                                                onAction = { state.createNewWriting() },
+                                            )
+                                        }
+                                    }
+                                    NavSection.DIARY -> {
+                                        val diary = state.selectedDiary
+                                        if (diary != null) {
+                                            DiaryDetailPane(
+                                                diary = diary,
+                                                comments = state.selectedDiaryComments,
+                                                state = state,
+                                            )
+                                        } else {
+                                            EmptyWorkspaceState(
+                                                title = stringResource(Res.string.bl_empty_diary_msg),
+                                                actionLabel = stringResource(Res.string.bl_write_today_diary),
+                                                onAction = { state.openOrCreateDiary() },
+                                            )
+                                        }
+                                    }
+                                    NavSection.CALENDAR -> {
+                                        CalendarWorkspacePane(state = state)
+                                    }
+                                    NavSection.BOOK_NOTES -> {
+                                        val noteBook = state.selectedBookNote?.book ?: state.selectedBook
+                                        if (noteBook != null) {
+                                            BookDetailPane(
+                                                book = noteBook,
+                                                comments = state.repository.listCommentsForPost(noteBook.id),
+                                                backlinks = state.repository.listLinkedWritingsForBook(noteBook.syncId),
+                                                state = state,
+                                            )
+                                        } else {
+                                            EmptyWorkspaceState(
+                                                title = stringResource(Res.string.bl_empty_notes_msg),
+                                                actionLabel = stringResource(Res.string.bl_go_to_bookshelf),
+                                                onAction = { state.activeSection = NavSection.BOOKSHELF },
+                                            )
+                                        }
+                                    }
+                                    NavSection.REPORT -> ReportDashboardPane(state = state)
+                                    NavSection.PLANNING -> PlanningBoardPane(state = state)
+                                    NavSection.IMAGES -> ImageGalleryPane(state = state)
+                                }
+                            }
+
+                            // 4. Optional Right Inspector
+                            if (state.showInspector && state.activeSection == NavSection.WRITING && state.selectedWriting != null) {
+                                VerticalDivider()
+                                WritingInspectorPane(
+                                    post = state.selectedWriting!!,
+                                    markdownText = liveWritingMarkdown,
+                                    state = state,
+                                    modifier = Modifier.width(250.dp),
+                                )
+                            } else if (state.showInspector && state.activeSection == NavSection.DIARY && state.selectedDiary != null) {
+                                VerticalDivider()
+                                DiaryRoutineInspectorPane(
+                                    diary = state.selectedDiary!!,
+                                    state = state,
+                                    modifier = Modifier.width(250.dp),
+                                )
+                            }
                         }
+                    }
+
+                    // Sidebar Overlay Layer (contained strictly within sidebar width: 42dp icon strip + 214dp = 256dp)
+                    val overlayLayer = if (state.showSidebar) state.activeSidebarLayer else null
+                    if (overlayLayer != null) {
+                        SidebarOverlayPanel(
+                            layer = overlayLayer,
+                            state = state,
+                            isDark = isDark,
+                            onAddBookshelf = { newCollectionDialogType = BookLifeConst.TYPE_BOOKSHELF },
+                            onAddCategory = { newCollectionDialogType = BookLifeConst.TYPE_CATEGORY },
+                            onAddFolder = { newCollectionDialogType = BookLifeConst.TYPE_FOLDER },
+                            onRenameSetting = { renamingSetting = it },
+                            onDeleteSetting = { pendingDeleteSetting = it },
+                            onDismiss = { state.activeSidebarLayer = null },
+                            modifier = Modifier
+                                .padding(start = 42.dp)
+                                .width(214.dp)
+                                .fillMaxHeight(),
+                        )
                     }
                 }
             }
@@ -384,8 +403,14 @@ fun BookLifeDesktopApp(
         if (state.showAddBookDialog) {
             AddBookDialog(
                 onDismiss = { state.showAddBookDialog = false },
-                onConfirm = { title, author, publisher, isbn, pages, readState ->
+                onConfirmCustom = { title, author, publisher, isbn, pages, readState ->
                     state.createNewBook(title, author, publisher, isbn, pages, readState)
+                    state.showAddBookDialog = false
+                },
+                onConfirmBookItems = { items, readState ->
+                    items.forEach { item ->
+                        state.createNewBookFromItem(item, readState)
+                    }
                     state.showAddBookDialog = false
                 },
             )
@@ -418,7 +443,11 @@ fun BookLifeDesktopApp(
         newCollectionDialogType?.let { type ->
             var nameDraft by remember(type) { mutableStateOf("") }
             val titleText = stringResource(
-                if (type == BookLifeConst.TYPE_BOOKSHELF) Res.string.bl_create_bookshelf_title else Res.string.bl_create_folder_title,
+                when (type) {
+                    BookLifeConst.TYPE_BOOKSHELF -> Res.string.bl_create_bookshelf_title
+                    BookLifeConst.TYPE_CATEGORY -> Res.string.bl_add_category_title
+                    else -> Res.string.bl_create_folder_title
+                },
             )
             AlertDialog(
                 onDismissRequest = { newCollectionDialogType = null },
@@ -436,10 +465,10 @@ fun BookLifeDesktopApp(
                     Button(
                         enabled = nameDraft.isNotBlank(),
                         onClick = {
-                            if (type == BookLifeConst.TYPE_BOOKSHELF) {
-                                state.repository.createBookshelf(nameDraft)
-                            } else {
-                                state.repository.createFolder(nameDraft)
+                            when (type) {
+                                BookLifeConst.TYPE_BOOKSHELF -> state.repository.createBookshelf(nameDraft)
+                                BookLifeConst.TYPE_CATEGORY -> state.repository.createCategory(nameDraft)
+                                else -> state.repository.createFolder(nameDraft)
                             }
                             state.reloadAll()
                             newCollectionDialogType = null
@@ -447,6 +476,58 @@ fun BookLifeDesktopApp(
                     ) { Text(stringResource(Res.string.bl_create)) }
                 },
                 dismissButton = { TextButton(onClick = { newCollectionDialogType = null }) { Text(stringResource(Res.string.bl_cancel)) } },
+            )
+        }
+
+        renamingSetting?.let { target ->
+            var renameDraft by remember(target.id) { mutableStateOf(target.name) }
+            AlertDialog(
+                onDismissRequest = { renamingSetting = null },
+                title = { Text(stringResource(Res.string.bl_rename_title)) },
+                text = {
+                    OutlinedTextField(
+                        value = renameDraft,
+                        onValueChange = { renameDraft = it },
+                        placeholder = { Text(stringResource(Res.string.bl_enter_name_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = renameDraft.isNotBlank(),
+                        onClick = {
+                            state.repository.renameSetting(target.id, renameDraft)
+                            state.reloadAll()
+                            renamingSetting = null
+                        },
+                    ) { Text(stringResource(Res.string.bl_save)) }
+                },
+                dismissButton = { TextButton(onClick = { renamingSetting = null }) { Text(stringResource(Res.string.bl_cancel)) } },
+            )
+        }
+
+        pendingDeleteSetting?.let { target ->
+            val (delTitle, delMsg) = when (target.type) {
+                BookLifeConst.TYPE_BOOKSHELF -> stringResource(Res.string.bl_delete_bookshelf_title) to
+                    stringResource(Res.string.bl_delete_bookshelf_msg, target.name)
+                BookLifeConst.TYPE_CATEGORY -> stringResource(Res.string.bl_delete_category_title) to
+                    stringResource(Res.string.bl_delete_category_msg, target.name)
+                else -> stringResource(Res.string.bl_delete_folder_title) to
+                    stringResource(Res.string.bl_delete_folder_msg, target.name)
+            }
+            DeleteConfirmDialog(
+                title = delTitle,
+                message = delMsg,
+                onConfirm = {
+                    pendingDeleteSetting = null
+                    state.repository.deleteSetting(target.id)
+                    if (state.selectedBookshelfFilter == target.value) state.selectedBookshelfFilter = null
+                    if (state.selectedCategoryFilter == target.value) state.selectedCategoryFilter = null
+                    if (state.selectedFolderFilter == target.value) state.selectedFolderFilter = null
+                    state.reloadAll()
+                },
+                onDismiss = { pendingDeleteSetting = null },
             )
         }
         }
@@ -457,8 +538,6 @@ fun BookLifeDesktopApp(
 private fun NavigationSidebar(
     state: BookLifeAppState,
     syncSummary: String,
-    onAddBookshelf: () -> Unit,
-    onAddFolder: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -474,82 +553,47 @@ private fun NavigationSidebar(
             // Primary 4 sections
             SidebarSectionRow(
                 label = "📚 ${stringResource(Res.string.bl_nav_bookshelf)}",
-                selected = state.activeSection == NavSection.BOOKSHELF && state.selectedBookshelfFilter == null && !state.bookshelfFavoriteOnly,
+                selected = state.activeSection == NavSection.BOOKSHELF,
+                trailing = "▸",
                 onClick = {
                     state.activeSection = NavSection.BOOKSHELF
-                    state.selectedBookshelfFilter = null
-                    state.bookshelfFavoriteOnly = false
-                    state.reloadBooks()
+                    state.activeSidebarLayer = if (state.activeSidebarLayer == SidebarOverlayLayer.BOOKSHELF) {
+                        null
+                    } else {
+                        SidebarOverlayLayer.BOOKSHELF
+                    }
                 },
             )
-            // Bookshelf sub-tree
-            if (state.activeSection == NavSection.BOOKSHELF) {
-                BookLifeConst.ALL_READ_STATES.forEach { rs ->
-                    SidebarSubRow(
-                        label = readStateLabelRes(rs),
-                        selected = state.selectedBookshelfFilter == rs && !state.bookshelfFavoriteOnly,
-                        onClick = {
-                            state.selectedBookshelfFilter = rs
-                            state.bookshelfFavoriteOnly = false
-                            state.reloadBooks()
-                        },
-                    )
-                }
-                SidebarSubRow(
-                    label = stringResource(Res.string.bl_favorite_star),
-                    selected = state.bookshelfFavoriteOnly,
-                    onClick = {
-                        state.selectedBookshelfFilter = null
-                        state.bookshelfFavoriteOnly = true
-                        state.reloadBooks()
-                    },
-                )
-                state.bookshelves.forEach { shelf ->
-                    SidebarSubRow(
-                        label = "📁 ${shelf.name}",
-                        selected = state.selectedBookshelfFilter == shelf.value,
-                        onClick = {
-                            state.selectedBookshelfFilter = shelf.value
-                            state.bookshelfFavoriteOnly = false
-                            state.reloadBooks()
-                        },
-                    )
-                }
-                SidebarSubRow(label = stringResource(Res.string.bl_new_bookshelf), selected = false, onClick = onAddBookshelf)
-            }
 
             SidebarSectionRow(
                 label = "📅 ${stringResource(Res.string.bl_nav_calendar)}",
                 selected = state.activeSection == NavSection.CALENDAR,
-                onClick = { state.activeSection = NavSection.CALENDAR },
+                onClick = {
+                    state.activeSidebarLayer = null
+                    state.activeSection = NavSection.CALENDAR
+                },
             )
             SidebarSectionRow(
                 label = "📓 ${stringResource(Res.string.bl_nav_diary)}",
                 selected = state.activeSection == NavSection.DIARY,
-                onClick = { state.activeSection = NavSection.DIARY },
+                onClick = {
+                    state.activeSidebarLayer = null
+                    state.activeSection = NavSection.DIARY
+                },
             )
             SidebarSectionRow(
                 label = "✍️ ${stringResource(Res.string.bl_nav_writing)}",
-                selected = state.activeSection == NavSection.WRITING && state.selectedFolderFilter == null,
+                selected = state.activeSection == NavSection.WRITING,
+                trailing = "▸",
                 onClick = {
                     state.activeSection = NavSection.WRITING
-                    state.selectedFolderFilter = null
-                    state.reloadWritings()
+                    state.activeSidebarLayer = if (state.activeSidebarLayer == SidebarOverlayLayer.WRITING) {
+                        null
+                    } else {
+                        SidebarOverlayLayer.WRITING
+                    }
                 },
             )
-            if (state.activeSection == NavSection.WRITING) {
-                state.folders.forEach { folder ->
-                    SidebarSubRow(
-                        label = "📂 ${folder.name}",
-                        selected = state.selectedFolderFilter == folder.value,
-                        onClick = {
-                            state.selectedFolderFilter = folder.value
-                            state.reloadWritings()
-                        },
-                    )
-                }
-                SidebarSubRow(label = stringResource(Res.string.bl_new_folder), selected = false, onClick = onAddFolder)
-            }
 
             Spacer(Modifier.height(8.dp))
             HorizontalDivider()
@@ -561,12 +605,14 @@ private fun NavigationSidebar(
                 NavSection.REPORT,
                 NavSection.PLANNING,
                 NavSection.IMAGES,
-                NavSection.CATEGORY,
             ).forEach { section ->
                 SidebarSectionRow(
                     label = "${section.icon} ${section.labelRes()}",
                     selected = state.activeSection == section,
-                    onClick = { state.activeSection = section },
+                    onClick = {
+                        state.activeSidebarLayer = null
+                        state.activeSection = section
+                    },
                 )
             }
         }
@@ -592,14 +638,520 @@ private fun NavigationSidebar(
             SidebarSectionRow(
                 label = stringResource(Res.string.bl_settings),
                 selected = false,
-                onClick = { state.showSettingsDialog = true },
+                onClick = {
+                    state.activeSidebarLayer = null
+                    state.showSettingsDialog = true
+                },
             )
         }
     }
 }
 
 @Composable
-private fun SidebarSectionRow(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SidebarOverlayPanel(
+    layer: SidebarOverlayLayer,
+    state: BookLifeAppState,
+    isDark: Boolean,
+    onAddBookshelf: () -> Unit,
+    onAddCategory: () -> Unit,
+    onAddFolder: () -> Unit,
+    onRenameSetting: (SettingRecord) -> Unit,
+    onDeleteSetting: (SettingRecord) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val panelBg = if (isDark) Color(0xEB15171D) else Color(0xE6222630)
+    val contentPrimary = Color(0xFFF3F5F9)
+    val contentSecondary = Color(0xFFB7C0CE)
+    val selectedBg = Color(0xFF3A7AFE).copy(alpha = 0.34f)
+    val dividerColor = Color.White.copy(alpha = 0.14f)
+
+    Surface(
+        color = panelBg,
+        shadowElevation = 12.dp,
+        modifier = modifier,
+    ) {
+        Column(modifier = Modifier.fillMaxSize().padding(vertical = 10.dp)) {
+            when (layer) {
+                SidebarOverlayLayer.BOOKSHELF -> {
+                    // Header with Bookshelf / Category toggle + sort + close
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        OverlayToggleTab(
+                            label = stringResource(Res.string.bl_bookshelf_tab),
+                            selected = state.bookshelfLayerTab == BookshelfLayerTab.BOOKSHELF,
+                            onClick = { state.bookshelfLayerTab = BookshelfLayerTab.BOOKSHELF },
+                            modifier = Modifier.weight(1f),
+                        )
+                        OverlayToggleTab(
+                            label = stringResource(Res.string.bl_category_tab),
+                            selected = state.bookshelfLayerTab == BookshelfLayerTab.CATEGORY,
+                            onClick = { state.bookshelfLayerTab = BookshelfLayerTab.CATEGORY },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.bookshelfLayerTab == BookshelfLayerTab.BOOKSHELF) {
+                            OverlaySortIconButton(
+                                currentOrder = state.bookshelfSortOrder,
+                                onSelectOrder = { state.bookshelfSortOrder = it },
+                                tint = contentSecondary,
+                            )
+                        }
+                        Text(
+                            text = "✕",
+                            color = contentSecondary,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(onClick = onDismiss)
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                    }
+                    HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 6.dp))
+
+                    val sortedBookshelves = remember(state.bookshelves, state.bookshelfSortOrder) {
+                        state.bookshelves.sortedByCollectionOrder(state.bookshelfSortOrder)
+                    }
+                    val counts = state.bookCountsSummary
+
+                    Column(
+                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (state.bookshelfLayerTab == BookshelfLayerTab.BOOKSHELF) {
+                            OverlayItemRow(
+                                label = "📚 ${stringResource(Res.string.bl_all_books)}",
+                                count = counts.totalCount,
+                                selected = state.selectedBookshelfFilter == null && state.selectedCategoryFilter == null && !state.bookshelfFavoriteOnly,
+                                textColor = contentPrimary,
+                                selectedBg = selectedBg,
+                                onClick = {
+                                    state.activeSection = NavSection.BOOKSHELF
+                                    state.selectedBookshelfFilter = null
+                                    state.selectedCategoryFilter = null
+                                    state.bookshelfFavoriteOnly = false
+                                    state.reloadBooks()
+                                },
+                            )
+                            BookLifeConst.ALL_READ_STATES.forEach { rs ->
+                                OverlayItemRow(
+                                    label = readStateLabelRes(rs),
+                                    count = counts.readStateCounts[rs] ?: 0,
+                                    selected = state.selectedBookshelfFilter == rs && state.selectedCategoryFilter == null && !state.bookshelfFavoriteOnly,
+                                    textColor = contentSecondary,
+                                    selectedBg = selectedBg,
+                                    onClick = {
+                                        state.activeSection = NavSection.BOOKSHELF
+                                        state.selectedBookshelfFilter = rs
+                                        state.selectedCategoryFilter = null
+                                        state.bookshelfFavoriteOnly = false
+                                        state.reloadBooks()
+                                    },
+                                )
+                            }
+                            OverlayItemRow(
+                                label = stringResource(Res.string.bl_favorite_star),
+                                count = counts.favoriteCount,
+                                selected = state.bookshelfFavoriteOnly,
+                                textColor = contentSecondary,
+                                selectedBg = selectedBg,
+                                onClick = {
+                                    state.activeSection = NavSection.BOOKSHELF
+                                    state.selectedBookshelfFilter = null
+                                    state.selectedCategoryFilter = null
+                                    state.bookshelfFavoriteOnly = true
+                                    state.reloadBooks()
+                                },
+                            )
+
+                            HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 6.dp))
+
+                            sortedBookshelves.forEach { shelf ->
+                                OverlaySettingRow(
+                                    setting = shelf,
+                                    icon = "📁",
+                                    count = counts.bookshelfCounts[shelf.value] ?: 0,
+                                    selected = state.selectedBookshelfFilter == shelf.value,
+                                    textColor = contentPrimary,
+                                    selectedBg = selectedBg,
+                                    onClick = {
+                                        state.activeSection = NavSection.BOOKSHELF
+                                        state.selectedBookshelfFilter = shelf.value
+                                        state.selectedCategoryFilter = null
+                                        state.bookshelfFavoriteOnly = false
+                                        state.reloadBooks()
+                                    },
+                                    onRename = { onRenameSetting(shelf) },
+                                    onToggleFavorite = {
+                                        state.repository.toggleSettingFavorite(shelf.id, !shelf.isFavorite)
+                                        state.reloadAll()
+                                    },
+                                    onDelete = { onDeleteSetting(shelf) },
+                                )
+                            }
+
+                            Spacer(Modifier.height(4.dp))
+                            OverlayItemRow(
+                                label = stringResource(Res.string.bl_new_bookshelf),
+                                selected = false,
+                                textColor = Color(0xFF8AB4F8),
+                                selectedBg = selectedBg,
+                                onClick = onAddBookshelf,
+                            )
+                        } else {
+                            OverlayItemRow(
+                                label = "📚 ${stringResource(Res.string.bl_all_books)}",
+                                count = counts.totalCount,
+                                selected = state.selectedBookshelfFilter == null && state.selectedCategoryFilter == null && !state.bookshelfFavoriteOnly,
+                                textColor = contentPrimary,
+                                selectedBg = selectedBg,
+                                onClick = {
+                                    state.activeSection = NavSection.BOOKSHELF
+                                    state.selectedBookshelfFilter = null
+                                    state.selectedCategoryFilter = null
+                                    state.bookshelfFavoriteOnly = false
+                                    state.reloadBooks()
+                                },
+                            )
+                            HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 6.dp))
+
+                            state.categories.forEach { cat ->
+                                OverlaySettingRow(
+                                    setting = cat,
+                                    icon = "🏷",
+                                    count = counts.categoryCounts[cat.value] ?: 0,
+                                    selected = state.selectedCategoryFilter == cat.value,
+                                    textColor = contentPrimary,
+                                    selectedBg = selectedBg,
+                                    onClick = {
+                                        state.activeSection = NavSection.BOOKSHELF
+                                        state.selectedCategoryFilter = cat.value
+                                        state.selectedBookshelfFilter = null
+                                        state.bookshelfFavoriteOnly = false
+                                        state.reloadBooks()
+                                    },
+                                    onRename = { onRenameSetting(cat) },
+                                    onToggleFavorite = {
+                                        state.repository.toggleSettingFavorite(cat.id, !cat.isFavorite)
+                                        state.reloadAll()
+                                    },
+                                    onDelete = { onDeleteSetting(cat) },
+                                )
+                            }
+
+                            Spacer(Modifier.height(4.dp))
+                            OverlayItemRow(
+                                label = stringResource(Res.string.bl_new_category),
+                                selected = false,
+                                textColor = Color(0xFF8AB4F8),
+                                selectedBg = selectedBg,
+                                onClick = onAddCategory,
+                            )
+                        }
+                    }
+                }
+
+                SidebarOverlayLayer.WRITING -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "✍️ ${stringResource(Res.string.bl_nav_writing)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = contentPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OverlaySortIconButton(
+                            currentOrder = state.folderSortOrder,
+                            onSelectOrder = { state.folderSortOrder = it },
+                            tint = contentSecondary,
+                        )
+                        Text(
+                            text = "✕",
+                            color = contentSecondary,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(onClick = onDismiss)
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                        )
+                    }
+                    HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 6.dp))
+
+                    val sortedFolders = remember(state.folders, state.folderSortOrder) {
+                        state.folders.sortedByCollectionOrder(state.folderSortOrder)
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        OverlayItemRow(
+                            label = "✍️ ${stringResource(Res.string.bl_all_writings)}",
+                            selected = state.selectedFolderFilter == null,
+                            textColor = contentPrimary,
+                            selectedBg = selectedBg,
+                            onClick = {
+                                state.activeSection = NavSection.WRITING
+                                state.selectedFolderFilter = null
+                                state.reloadWritings()
+                            },
+                        )
+                        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 6.dp))
+
+                        sortedFolders.forEach { folder ->
+                            OverlaySettingRow(
+                                setting = folder,
+                                icon = "📂",
+                                selected = state.selectedFolderFilter == folder.value,
+                                textColor = contentPrimary,
+                                selectedBg = selectedBg,
+                                onClick = {
+                                    state.activeSection = NavSection.WRITING
+                                    state.selectedFolderFilter = folder.value
+                                    state.reloadWritings()
+                                },
+                                onRename = { onRenameSetting(folder) },
+                                onToggleFavorite = {
+                                    state.repository.toggleSettingFavorite(folder.id, !folder.isFavorite)
+                                    state.reloadAll()
+                                },
+                                onDelete = { onDeleteSetting(folder) },
+                            )
+                        }
+
+                        Spacer(Modifier.height(4.dp))
+                        OverlayItemRow(
+                            label = stringResource(Res.string.bl_new_folder),
+                            selected = false,
+                            textColor = Color(0xFF8AB4F8),
+                            selectedBg = selectedBg,
+                            onClick = onAddFolder,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlaySortIconButton(
+    currentOrder: CollectionSortOrder,
+    onSelectOrder: (CollectionSortOrder) -> Unit,
+    tint: Color,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        Text(
+            text = "⇅",
+            color = tint,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .clickable { expanded = true }
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            listOf(
+                CollectionSortOrder.OLDEST to stringResource(Res.string.bl_sort_oldest),
+                CollectionSortOrder.NEWEST to stringResource(Res.string.bl_sort_newest),
+                CollectionSortOrder.NAME to stringResource(Res.string.bl_sort_name),
+            ).forEach { (order, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (currentOrder == order) "✓ $label" else "   $label",
+                            fontWeight = if (currentOrder == order) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    onClick = {
+                        onSelectOrder(order)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlayToggleTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color.White else Color(0xFFB7C0CE),
+        )
+    }
+}
+
+@Composable
+private fun OverlayItemRow(
+    label: String,
+    selected: Boolean,
+    textColor: Color,
+    selectedBg: Color,
+    count: Int? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) selectedBg else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color.White else textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (count != null) {
+            Text(
+                text = "($count)",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) Color.White.copy(alpha = 0.9f) else Color(0xFF9AA4B5),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverlaySettingRow(
+    setting: SettingRecord,
+    icon: String,
+    selected: Boolean,
+    textColor: Color,
+    selectedBg: Color,
+    count: Int? = null,
+    onClick: () -> Unit,
+    onRename: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuExpanded by remember(setting.id) { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (selected) selectedBg else Color.Transparent)
+                .pointerInput(setting.id) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+                                event.changes.forEach { it.consume() }
+                                menuExpanded = true
+                            }
+                        }
+                    }
+                }
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "$icon ${setting.name}",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) Color.White else textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (setting.isFavorite) {
+                Text(
+                    text = "★",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFFFFD54F),
+                )
+            }
+            if (count != null) {
+                Text(
+                    text = "($count)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) Color.White.copy(alpha = 0.9f) else Color(0xFF9AA4B5),
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.bl_rename)) },
+                onClick = {
+                    menuExpanded = false
+                    onRename()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(
+                            if (setting.isFavorite) Res.string.bl_unfavorite else Res.string.bl_favorite,
+                        ),
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onToggleFavorite()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error) },
+                onClick = {
+                    menuExpanded = false
+                    onDelete()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SidebarSectionRow(
+    label: String,
+    selected: Boolean,
+    trailing: String? = null,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -618,31 +1170,76 @@ private fun SidebarSectionRow(label: String, selected: Boolean, onClick: () -> U
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
 @Composable
-private fun SidebarSubRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 18.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                else Color.Transparent,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+internal fun PostSortIconButton(
+    currentOrder: PostSortOrder,
+    onSelectOrder: (PostSortOrder) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
         Text(
-            text = label,
+            text = "⇅",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { expanded = true }
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            listOf(
+                PostSortOrder.OLDEST_CREATED to stringResource(Res.string.bl_sort_oldest),
+                PostSortOrder.NEWEST_CREATED to stringResource(Res.string.bl_sort_newest),
+                PostSortOrder.NAME to stringResource(Res.string.bl_sort_name),
+                PostSortOrder.RECENT_UPDATED to stringResource(Res.string.bl_sort_updated),
+            ).forEach { (order, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (currentOrder == order) "✓ $label" else "   $label",
+                            fontWeight = if (currentOrder == order) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    onClick = {
+                        onSelectOrder(order)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchClearTrailingIcon(
+    query: String,
+    onClear: () -> Unit,
+) {
+    if (query.isNotEmpty()) {
+        Text(
+            text = "✕",
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(onClick = onClear)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
         )
     }
 }

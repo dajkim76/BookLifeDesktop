@@ -6,14 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -23,9 +22,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.denser.hyphen.ui.HyphenViewer
+import com.denser.hyphen.ui.image.HyphenImageConfig
+import com.denser.hyphen.ui.link.HyphenLinkConfig
+import com.mdiwebma.booklife.data.BookLifeConst
+import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -55,6 +65,15 @@ fun BookNotesFeedPane(
                     state.reloadAllBookNotes()
                 },
                 placeholder = { Text(stringResource(Res.string.bl_search_all_notes_hint), style = MaterialTheme.typography.bodySmall) },
+                trailingIcon = {
+                    SearchClearTrailingIcon(
+                        query = state.bookNotesSearchQuery,
+                        onClear = {
+                            state.bookNotesSearchQuery = ""
+                            state.reloadAllBookNotes()
+                        },
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = MaterialTheme.typography.bodySmall,
@@ -89,6 +108,18 @@ fun BookNotesFeedPane(
                 items(state.allBookNotes, key = { it.comment.id }) { item ->
                     val selected = state.selectedBookNote?.comment?.id == item.comment.id
                     val noteInfo = item.comment.parsedBookNoteInfo()
+                    val bookImagesDir = remember(item.book.id, item.book.type) {
+                        File(state.repository.imagesRootDir, item.book.postDir)
+                    }
+                    val attachedFile = remember(item.comment.id, noteInfo?.filename, bookImagesDir) {
+                        noteInfo?.filename?.takeIf { it.isNotBlank() }?.let { fn ->
+                            BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, item.book.type, item.book.id, fn)
+                                .takeIf { it.exists() && it.isFile }
+                        }
+                    }
+                    val renderedMarkdown = remember(item.comment.id, item.comment.text) {
+                        normalizeLegacyMarkdownImagePaths(item.comment.text).trim()
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -101,6 +132,7 @@ fun BookNotesFeedPane(
                                 state.selectBook(item.book)
                             }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -116,14 +148,44 @@ fun BookNotesFeedPane(
                                 Text("★", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = item.comment.text,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(3.dp))
+                        if (renderedMarkdown.isNotBlank()) {
+                            HyphenViewer(
+                                markdown = renderedMarkdown,
+                                modifier = Modifier.fillMaxWidth(),
+                                textStyle = TextStyle(
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                styleConfig = bookLineViewerStyleConfig(),
+                                imageConfig = HyphenImageConfig(baseDir = bookImagesDir),
+                                linkConfig = HyphenLinkConfig(
+                                    onFollowLink = { url ->
+                                        if (url.startsWith("book:")) {
+                                            state.openBookBySyncId(url.removePrefix("book:").trim())
+                                        }
+                                    },
+                                ),
+                                onLinkClick = { url ->
+                                    if (url.startsWith("book:")) {
+                                        state.openBookBySyncId(url.removePrefix("book:").trim())
+                                    }
+                                },
+                                onClick = {
+                                    state.selectedBookNote = item
+                                    state.selectBook(item.book)
+                                },
+                            )
+                        }
+                        if (attachedFile != null) {
+                            AsyncImage(
+                                model = attachedFile,
+                                contentDescription = attachedFile.name,
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp)),
+                            )
+                        }
                         val meta = buildList {
                             if ((noteInfo?.page ?: 0) > 0) add("p.${noteInfo!!.page}")
                             add(dateFmt.format(Date(item.comment.createdTime)))

@@ -27,8 +27,10 @@ import com.mdiwebma.booklife.data.BookLifeRepository
 import com.mdiwebma.booklife.sync.DesktopSyncManager
 import com.mdiwebma.booklife.ui.BookLifeAppState
 import com.mdiwebma.booklife.ui.BookLifeDesktopApp
+import com.mdiwebma.booklife.ui.CollectionSortOrder
 import com.mdiwebma.booklife.ui.LanguagePreference
 import com.mdiwebma.booklife.ui.NavSection
+import com.mdiwebma.booklife.ui.PostSortOrder
 import com.mdiwebma.writer.settings.WindowBounds
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.delay
@@ -43,7 +45,6 @@ import writer.shared.generated.resources.bl_menu_focus_mode
 import writer.shared.generated.resources.bl_menu_new_writing
 import writer.shared.generated.resources.bl_menu_open_external_editor
 import writer.shared.generated.resources.bl_menu_preferences
-import writer.shared.generated.resources.bl_menu_split_view
 import writer.shared.generated.resources.bl_menu_sync_now
 import writer.shared.generated.resources.bl_menu_toggle_inspector
 import writer.shared.generated.resources.bl_menu_view
@@ -99,6 +100,24 @@ fun main(args: Array<String>) = application {
             if (prefs.hasKey("booklife_ui_font_scale")) {
                 uiFontScale = prefs.getFloat("booklife_ui_font_scale", 1.0f).coerceIn(0.8f, 1.5f)
             }
+            val savedBookshelfSort = prefs.getStringOrNull("booklife_bookshelf_sort")
+            CollectionSortOrder.entries.firstOrNull { it.name == savedBookshelfSort }?.let {
+                bookshelfSortOrder = it
+            }
+            val savedFolderSort = prefs.getStringOrNull("booklife_folder_sort")
+            CollectionSortOrder.entries.firstOrNull { it.name == savedFolderSort }?.let {
+                folderSortOrder = it
+            }
+            val savedBookSort = prefs.getStringOrNull("booklife_book_sort")
+            PostSortOrder.entries.firstOrNull { it.name == savedBookSort }?.let {
+                bookSortOrder = it
+            }
+            val savedWritingSort = prefs.getStringOrNull("booklife_writing_sort")
+            PostSortOrder.entries.firstOrNull { it.name == savedWritingSort }?.let {
+                writingSortOrder = it
+            }
+            reloadBooks()
+            reloadWritings()
             applyLanguageLocale(languagePreference)
         }
     }
@@ -116,6 +135,26 @@ fun main(args: Array<String>) = application {
     LaunchedEffect(appState) {
         snapshotFlow { appState.uiFontScale }.collectLatest { scale ->
             prefs.putFloat("booklife_ui_font_scale", scale)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.bookshelfSortOrder }.collectLatest { order ->
+            prefs.putString("booklife_bookshelf_sort", order.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.folderSortOrder }.collectLatest { order ->
+            prefs.putString("booklife_folder_sort", order.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.bookSortOrder }.collectLatest { order ->
+            prefs.putString("booklife_book_sort", order.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.writingSortOrder }.collectLatest { order ->
+            prefs.putString("booklife_writing_sort", order.name)
         }
     }
     val syncManager = remember {
@@ -322,11 +361,6 @@ fun main(args: Array<String>) = application {
                         text = stringResource(Res.string.bl_menu_focus_mode),
                         shortcut = KeyShortcut(Key.Backslash, meta = isMac, ctrl = !isMac),
                         onClick = { appState.toggleFocusMode() },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_menu_split_view),
-                        shortcut = KeyShortcut(Key.Backslash, shift = true, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.toggleSplitView() },
                     )
                     Item(
                         text = stringResource(Res.string.bl_menu_toggle_inspector),

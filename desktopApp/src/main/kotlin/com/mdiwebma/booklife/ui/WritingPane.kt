@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,9 +131,25 @@ fun WritingListPane(
                     state.reloadWritings()
                 },
                 placeholder = { Text(stringResource(Res.string.bl_search_writings_hint), style = MaterialTheme.typography.bodySmall) },
+                trailingIcon = {
+                    SearchClearTrailingIcon(
+                        query = state.writingSearchQuery,
+                        onClear = {
+                            state.writingSearchQuery = ""
+                            state.reloadWritings()
+                        },
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 textStyle = MaterialTheme.typography.bodySmall,
+            )
+            PostSortIconButton(
+                currentOrder = state.writingSortOrder,
+                onSelectOrder = {
+                    state.writingSortOrder = it
+                    state.reloadWritings()
+                },
             )
             TextButton(onClick = { state.createNewWriting() }) {
                 Text(stringResource(Res.string.bl_new_writing_short), style = MaterialTheme.typography.labelSmall)
@@ -148,9 +165,16 @@ fun WritingListPane(
                 }
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            val listState = remember(state.writingSortOrder, state.selectedFolderFilter) { LazyListState(0, 0) }
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(state.writings, key = { it.id }) { post ->
                     val selected = state.selectedWriting?.id == post.id
+                    val postImagesDir = remember(post.id, post.type) {
+                        File(state.repository.imagesRootDir, post.postDir)
+                    }
+                    val previewMarkdown = remember(post.id, post.text) {
+                        normalizeLegacyMarkdownImagePaths(post.text).trim()
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -160,6 +184,7 @@ fun WritingListPane(
                             )
                             .clickable { state.selectWriting(post) }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
                             text = post.title.ifBlank { stringResource(Res.string.bl_untitled) },
@@ -168,18 +193,21 @@ fun WritingListPane(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        val preview = post.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(60).orEmpty()
-                        if (preview.isNotBlank()) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = preview,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        if (previewMarkdown.isNotBlank()) {
+                            HyphenViewer(
+                                markdown = previewMarkdown,
+                                modifier = Modifier.fillMaxWidth(),
+                                maxLines = 10,
+                                expandable = false,
+                                textStyle = TextStyle(
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                                styleConfig = bookLineViewerStyleConfig(),
+                                imageConfig = HyphenImageConfig(baseDir = postImagesDir),
+                                onClick = { state.selectWriting(post) },
                             )
                         }
-                        Spacer(Modifier.height(2.dp))
                         Text(
                             text = dateFormat.format(Date(post.updatedTime)),
                             style = MaterialTheme.typography.labelSmall,
@@ -261,7 +289,7 @@ fun WritingEditorPane(
         HyphenLinkConfig(
             onFollowLink = { url ->
                 if (url.startsWith("book:")) {
-                    state.openBookInSplitViewBySyncId(url.removePrefix("book:").trim())
+                    state.openBookBySyncId(url.removePrefix("book:").trim())
                 }
             },
         )
@@ -313,6 +341,13 @@ fun WritingEditorPane(
             }
             TextButton(onClick = { showDeleteWritingConfirm = true }) {
                 Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+            }
+            TextButton(onClick = { state.showInspector = !state.showInspector }) {
+                Text(
+                    text = "◨",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (state.showInspector) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         HorizontalDivider()
@@ -518,7 +553,7 @@ fun WritingEditorPane(
                                         linkConfig = linkConfig,
                                         onLinkClick = { url ->
                                             if (url.startsWith("book:")) {
-                                                state.openBookInSplitViewBySyncId(url.removePrefix("book:").trim())
+                                                state.openBookBySyncId(url.removePrefix("book:").trim())
                                             }
                                         },
                                         onImageClick = { url ->
@@ -565,39 +600,14 @@ fun WritingEditorPane(
                 BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, post.type, post.id, fn).takeIf { it.exists() }
             }
             val editScroll = rememberScrollState()
-            AlertDialog(
-                onDismissRequest = { editingNote = null },
-                title = { Text(stringResource(Res.string.bl_edit_writing_note_title)) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NoteAttachmentControls(
-                            attachedFile = currentAttachedFile,
-                            onAttachPicked = { editNewImageFile = it },
-                            onClearAttachment = {
-                                editNewImageFile = null
-                                editFilename = null
-                            },
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth().height(260.dp),
-                        ) {
-                            BookLineMarkdownEditor(
-                                state = editState,
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                showToolbar = true,
-                                imageConfig = imageConfig,
-                                linkConfig = linkConfig,
-                                editorScrollState = editScroll,
-                                textSizePreset = state.editorTextSizePreset,
-                                lineHeight = state.editorLineHeight,
-                                fontFamily = state.editorComposeFontFamily,
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
+            ResizableBookLifeDialogWindow(
+                title = stringResource(Res.string.bl_edit_writing_note_title),
+                prefKeyPrefix = "booklife_note_edit",
+                defaultWidth = 680.dp,
+                defaultHeight = 540.dp,
+                onCloseRequest = { editingNote = null },
+                actions = {
+                    TextButton(onClick = { editingNote = null }) { Text(stringResource(Res.string.bl_cancel)) }
                     Button(
                         onClick = {
                             val finalFilename = editNewImageFile?.let {
@@ -613,8 +623,35 @@ fun WritingEditorPane(
                         },
                     ) { Text(stringResource(Res.string.bl_save)) }
                 },
-                dismissButton = { TextButton(onClick = { editingNote = null }) { Text(stringResource(Res.string.bl_cancel)) } },
-            )
+            ) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NoteAttachmentControls(
+                        attachedFile = currentAttachedFile,
+                        onAttachPicked = { editNewImageFile = it },
+                        onClearAttachment = {
+                            editNewImageFile = null
+                            editFilename = null
+                        },
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) {
+                        BookLineMarkdownEditor(
+                            state = editState,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                            showToolbar = true,
+                            imageConfig = imageConfig,
+                            linkConfig = linkConfig,
+                            editorScrollState = editScroll,
+                            textSizePreset = state.editorTextSizePreset,
+                            lineHeight = state.editorLineHeight,
+                            fontFamily = state.editorComposeFontFamily,
+                        )
+                    }
+                }
+            }
         }
         if (showFolderPicker) {
             AlertDialog(
@@ -805,7 +842,10 @@ fun WritingInspectorPane(
                         tonalElevation = 1.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { state.splitViewBook = book },
+                            .clickable {
+                                state.activeSection = NavSection.BOOKSHELF
+                                state.selectBook(book)
+                            },
                     ) {
                         Text(
                             text = "📖 ${book.title}",

@@ -169,11 +169,20 @@ fun DiaryListPane(
                         state.reloadDiaries()
                     },
                     placeholder = { Text(stringResource(Res.string.bl_search_diaries_hint), style = MaterialTheme.typography.bodySmall) },
+                    trailingIcon = {
+                        SearchClearTrailingIcon(
+                            query = state.diarySearchQuery,
+                            onClear = {
+                                state.diarySearchQuery = ""
+                                state.reloadDiaries()
+                            },
+                        )
+                    },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                     textStyle = MaterialTheme.typography.bodySmall,
                 )
-                TextButton(onClick = { state.createNewDiary(LocalDate.now()) }) {
+                TextButton(onClick = { state.openOrCreateDiary(LocalDate.now()) }) {
                     Text(stringResource(Res.string.bl_today_short), style = MaterialTheme.typography.labelSmall)
                 }
             }
@@ -202,7 +211,7 @@ fun DiaryListPane(
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(Res.string.bl_no_diaries), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { state.createNewDiary(LocalDate.now()) }) {
+                    OutlinedButton(onClick = { state.openOrCreateDiary(LocalDate.now()) }) {
                         Text(stringResource(Res.string.bl_write_today_diary))
                     }
                 }
@@ -225,6 +234,15 @@ fun DiaryListPane(
                     items(monthDiaries, key = { it.id }) { diary ->
                         val selected = state.selectedDiary?.id == diary.id
                         val dayLabel = diaryLocalDate(diary).format(DIARY_DAY_FMT)
+                        val diaryImagesDir = remember(diary.id, diary.type) {
+                            File(state.repository.imagesRootDir, diary.postDir)
+                        }
+                        val latestImage = remember(diary.id, diary.updatedTime) {
+                            state.repository.latestPostImage(diary.type, diary.id)
+                        }
+                        val previewMarkdown = remember(diary.id, diary.text) {
+                            normalizeLegacyMarkdownImagePaths(diary.text).trim()
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -234,6 +252,7 @@ fun DiaryListPane(
                                 )
                                 .clickable { state.selectDiary(diary) }
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
@@ -246,17 +265,49 @@ fun DiaryListPane(
                                     Text("★", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            val titleOrPreview = diary.title.ifBlank {
-                                diary.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(60)
-                                    ?: stringResource(Res.string.bl_empty_content)
+                            if (latestImage != null) {
+                                AsyncImage(
+                                    model = latestImage,
+                                    contentDescription = latestImage.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(120.dp)
+                                        .clip(RoundedCornerShape(6.dp)),
+                                )
                             }
-                            Text(
-                                text = titleOrPreview,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (diary.title.isNotBlank()) {
+                                Text(
+                                    text = diary.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (previewMarkdown.isNotBlank()) {
+                                HyphenViewer(
+                                    markdown = previewMarkdown,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    maxLines = 10,
+                                    expandable = false,
+                                    textStyle = TextStyle(
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    styleConfig = bookLineViewerStyleConfig(),
+                                    imageConfig = HyphenImageConfig(baseDir = diaryImagesDir),
+                                    onClick = { state.selectDiary(diary) },
+                                )
+                            } else if (diary.title.isBlank()) {
+                                Text(
+                                    text = stringResource(Res.string.bl_empty_content),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
@@ -305,7 +356,7 @@ fun DiaryDetailPane(
         HyphenLinkConfig(
             onFollowLink = { url ->
                 if (url.startsWith("book:")) {
-                    state.openBookInSplitViewBySyncId(url.removePrefix("book:").trim())
+                    state.openBookBySyncId(url.removePrefix("book:").trim())
                 }
             },
         )
@@ -367,6 +418,13 @@ fun DiaryDetailPane(
                     }
                     TextButton(onClick = { showDeleteDiaryConfirm = true }) {
                         Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { state.showInspector = !state.showInspector }) {
+                        Text(
+                            text = "◨",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (state.showInspector) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 BasicTextField(
@@ -586,7 +644,7 @@ fun DiaryDetailPane(
                                         linkConfig = linkConfig,
                                         onLinkClick = { url ->
                                             if (url.startsWith("book:")) {
-                                                state.openBookInSplitViewBySyncId(url.removePrefix("book:").trim())
+                                                state.openBookBySyncId(url.removePrefix("book:").trim())
                                             }
                                         },
                                         onImageClick = { url ->
@@ -633,39 +691,14 @@ fun DiaryDetailPane(
                 BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, diary.type, diary.id, fn).takeIf { it.exists() }
             }
             val editScroll = rememberScrollState()
-            AlertDialog(
-                onDismissRequest = { editingNote = null },
-                title = { Text(stringResource(Res.string.bl_edit_diary_note_title)) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NoteAttachmentControls(
-                            attachedFile = currentAttachedFile,
-                            onAttachPicked = { editNewImageFile = it },
-                            onClearAttachment = {
-                                editNewImageFile = null
-                                editFilename = null
-                            },
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth().height(260.dp),
-                        ) {
-                            BookLineMarkdownEditor(
-                                state = editState,
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                                showToolbar = true,
-                                imageConfig = imageConfig,
-                                linkConfig = linkConfig,
-                                editorScrollState = editScroll,
-                                textSizePreset = state.editorTextSizePreset,
-                                lineHeight = state.editorLineHeight,
-                                fontFamily = state.editorComposeFontFamily,
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
+            ResizableBookLifeDialogWindow(
+                title = stringResource(Res.string.bl_edit_diary_note_title),
+                prefKeyPrefix = "booklife_note_edit",
+                defaultWidth = 680.dp,
+                defaultHeight = 540.dp,
+                onCloseRequest = { editingNote = null },
+                actions = {
+                    TextButton(onClick = { editingNote = null }) { Text(stringResource(Res.string.bl_cancel)) }
                     Button(
                         onClick = {
                             val finalFilename = editNewImageFile?.let {
@@ -681,8 +714,35 @@ fun DiaryDetailPane(
                         },
                     ) { Text(stringResource(Res.string.bl_save)) }
                 },
-                dismissButton = { TextButton(onClick = { editingNote = null }) { Text(stringResource(Res.string.bl_cancel)) } },
-            )
+            ) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NoteAttachmentControls(
+                        attachedFile = currentAttachedFile,
+                        onAttachPicked = { editNewImageFile = it },
+                        onClearAttachment = {
+                            editNewImageFile = null
+                            editFilename = null
+                        },
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) {
+                        BookLineMarkdownEditor(
+                            state = editState,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                            showToolbar = true,
+                            imageConfig = imageConfig,
+                            linkConfig = linkConfig,
+                            editorScrollState = editScroll,
+                            textSizePreset = state.editorTextSizePreset,
+                            lineHeight = state.editorLineHeight,
+                            fontFamily = state.editorComposeFontFamily,
+                        )
+                    }
+                }
+            }
         }
 
         if (showDeleteDiaryConfirm) {

@@ -34,7 +34,64 @@ enum class NavSection(val label: String, val icon: String, val phaseReady: Boole
     REPORT("리포트", "📊", true),
     PLANNING("플래닝", "🎯", true),
     IMAGES("이미지", "🖼", true),
-    CATEGORY("카테고리", "🏷", true),
+}
+
+enum class SidebarOverlayLayer {
+    BOOKSHELF,
+    WRITING,
+}
+
+enum class BookshelfLayerTab {
+    BOOKSHELF,
+    CATEGORY,
+}
+
+enum class CollectionSortOrder {
+    OLDEST,
+    NEWEST,
+    NAME,
+}
+
+enum class PostSortOrder {
+    OLDEST_CREATED,
+    NEWEST_CREATED,
+    NAME,
+    RECENT_UPDATED,
+}
+
+fun List<SettingRecord>.sortedByCollectionOrder(order: CollectionSortOrder): List<SettingRecord> = when (order) {
+    CollectionSortOrder.OLDEST -> sortedWith(
+        compareByDescending<SettingRecord> { it.isFavorite }
+            .thenBy { it.createdTime }
+            .thenBy { it.id },
+    )
+    CollectionSortOrder.NEWEST -> sortedWith(
+        compareByDescending<SettingRecord> { it.isFavorite }
+            .thenByDescending { it.createdTime }
+            .thenByDescending { it.id },
+    )
+    CollectionSortOrder.NAME -> sortedWith(
+        compareByDescending<SettingRecord> { it.isFavorite }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
+    )
+}
+
+fun List<PostRecord>.sortedByPostOrder(
+    order: PostSortOrder,
+    favoritesFirst: Boolean = false,
+): List<PostRecord> {
+    val baseComparator: Comparator<PostRecord> = when (order) {
+        PostSortOrder.OLDEST_CREATED -> compareBy<PostRecord> { it.createdTime }.thenBy { it.id }
+        PostSortOrder.NEWEST_CREATED -> compareByDescending<PostRecord> { it.createdTime }.thenByDescending { it.id }
+        PostSortOrder.NAME -> compareBy<PostRecord, String>(String.CASE_INSENSITIVE_ORDER) { it.title.trim() }
+            .thenByDescending { it.updatedTime }
+        PostSortOrder.RECENT_UPDATED -> compareByDescending<PostRecord> { it.updatedTime }.thenByDescending { it.id }
+    }
+    return if (favoritesFirst) {
+        sortedWith(compareByDescending<PostRecord> { it.favorite }.then(baseComparator))
+    } else {
+        sortedWith(baseComparator)
+    }
 }
 
 enum class ThemePreference(val label: String) {
@@ -60,7 +117,12 @@ class BookLifeAppState(
     var showListPane by mutableStateOf(true)
     var showInspector by mutableStateOf(true)
     var isFocusMode by mutableStateOf(false)
-    var splitViewBook by mutableStateOf<PostRecord?>(null)
+    var activeSidebarLayer by mutableStateOf<SidebarOverlayLayer?>(null)
+    var bookshelfLayerTab by mutableStateOf(BookshelfLayerTab.BOOKSHELF)
+    var bookshelfSortOrder by mutableStateOf(CollectionSortOrder.OLDEST)
+    var folderSortOrder by mutableStateOf(CollectionSortOrder.OLDEST)
+    var bookSortOrder by mutableStateOf(PostSortOrder.RECENT_UPDATED)
+    var writingSortOrder by mutableStateOf(PostSortOrder.RECENT_UPDATED)
     var showSettingsDialog by mutableStateOf(false)
     var showMarkdownEditorSettingsDialog by mutableStateOf(false)
     var showAddBookDialog by mutableStateOf(false)
@@ -109,7 +171,10 @@ class BookLifeAppState(
 
     // Bookshelf state
     var bookshelves by mutableStateOf<List<SettingRecord>>(emptyList())
+    var categories by mutableStateOf<List<SettingRecord>>(emptyList())
+    var bookCountsSummary by mutableStateOf(BookLifeRepository.BookCountsSummary())
     var selectedBookshelfFilter by mutableStateOf<String?>(null) // null = 전체, RS_* or BS_*
+    var selectedCategoryFilter by mutableStateOf<String?>(null) // null = 전체, CA_*
     var bookshelfFavoriteOnly by mutableStateOf(false)
     var bookSearchQuery by mutableStateOf("")
     var bookGridMode by mutableStateOf(false)
@@ -154,6 +219,7 @@ class BookLifeAppState(
 
     fun reloadAll() {
         bookshelves = repository.listBookshelves()
+        categories = repository.listCategories()
         folders = repository.listFolders()
         routines = repository.listRoutines()
         reloadBooks()
@@ -161,15 +227,16 @@ class BookLifeAppState(
         reloadDiaries()
         reloadCalendarMonth()
         reloadAllBookNotes()
-        splitViewBook = splitViewBook?.let { repository.getPostById(it.id) }
     }
 
     fun reloadBooks() {
+        bookCountsSummary = repository.getBookCountsSummary()
         books = repository.listBooks(
             filterToken = selectedBookshelfFilter,
+            categoryToken = selectedCategoryFilter,
             favoriteOnly = bookshelfFavoriteOnly,
             searchQuery = bookSearchQuery,
-        )
+        ).sortedByPostOrder(bookSortOrder, favoritesFirst = true)
         val currentId = selectedBook?.id
         val refreshed = if (currentId != null) {
             books.firstOrNull { it.id == currentId } ?: repository.getPostById(currentId)
@@ -194,7 +261,7 @@ class BookLifeAppState(
         writings = repository.listWritings(
             folderToken = selectedFolderFilter,
             searchQuery = writingSearchQuery,
-        )
+        ).sortedByPostOrder(writingSortOrder, favoritesFirst = false)
         val currentId = selectedWriting?.id
         val refreshed = if (currentId != null) {
             writings.firstOrNull { it.id == currentId } ?: repository.getPostById(currentId)
@@ -211,6 +278,7 @@ class BookLifeAppState(
 
     fun toggleFocusMode() {
         isFocusMode = !isFocusMode
+        activeSidebarLayer = null
         if (isFocusMode) {
             showSidebar = false
             showListPane = false
@@ -221,22 +289,24 @@ class BookLifeAppState(
         }
     }
 
-    fun toggleSplitView() {
-        if (splitViewBook != null) {
-            splitViewBook = null
-        } else {
-            splitViewBook = selectedBook ?: books.firstOrNull()
-        }
+    fun openBookBySyncId(syncId: String) {
+        val book = repository.getPostBySyncId(syncId) ?: return
+        activeSection = NavSection.BOOKSHELF
+        selectBook(book)
     }
 
-    fun openBookInSplitViewBySyncId(syncId: String) {
-        val book = repository.getPostBySyncId(syncId) ?: return
-        if (activeSection == NavSection.WRITING) {
-            splitViewBook = book
-        } else {
-            activeSection = NavSection.BOOKSHELF
-            selectBook(book)
-        }
+    fun createNewBookFromItem(
+        bookItem: com.mdiwebma.booklife.data.BookItemData,
+        readState: String,
+    ) {
+        val shelfToken = selectedBookshelfFilter?.takeIf { it.startsWith(BookLifeConst.BOOKSHELF_PREFIX) }
+        val created = repository.createBookFromItem(
+            bookItem = bookItem,
+            readState = readState,
+            bookshelfToken = shelfToken,
+        )
+        reloadBooks()
+        selectBook(created)
     }
 
     fun createNewBook(

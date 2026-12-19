@@ -18,13 +18,26 @@ import java.io.File
 import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
+sealed interface SyncSummary {
+    data object SignedIn : SyncSummary
+    data object SignedOut : SyncSummary
+    data class Synced(val pushed: Int, val pulled: Int, val conflicts: Int) : SyncSummary
+}
+
+sealed interface SyncError {
+    data object NotSignedIn : SyncError
+    data object SignInFailed : SyncError
+    data object SyncFailed : SyncError
+    data class Message(val detail: String) : SyncError
+}
+
 data class DesktopSyncUiState(
     val isSignedIn: Boolean = false,
     val accountEmail: String = "",
     val isSyncing: Boolean = false,
     val lastSyncTimeMs: Long = 0L,
-    val lastSummary: String = "",
-    val lastError: String? = null,
+    val lastSummary: SyncSummary? = null,
+    val lastError: SyncError? = null,
 )
 
 class DesktopSyncManager(
@@ -92,13 +105,14 @@ class DesktopSyncManager(
             isSignedIn = true,
             accountEmail = token.accountEmail,
             isSyncing = false,
-            lastSummary = "로그인 완료",
+            lastSummary = SyncSummary.SignedIn,
             lastError = null,
         )
     }.onFailure { err ->
+        val detail = err.message?.takeIf { it.isNotBlank() }
         _uiState.value = _uiState.value.copy(
             isSyncing = false,
-            lastError = err.message ?: "로그인 실패",
+            lastError = if (detail != null) SyncError.Message(detail) else SyncError.SignInFailed,
         )
     }
 
@@ -107,14 +121,14 @@ class DesktopSyncManager(
         _uiState.value = DesktopSyncUiState(
             isSignedIn = false,
             accountEmail = "",
-            lastSummary = "로그아웃됨",
+            lastSummary = SyncSummary.SignedOut,
         )
     }
 
     suspend fun syncNow(): Result<SyncResult> = withContext(Dispatchers.IO) {
         if (!auth.isSignedIn()) {
-            val err = IllegalStateException("먼저 Google Drive에 로그인해 주세요.")
-            _uiState.value = _uiState.value.copy(lastError = err.message)
+            val err = IllegalStateException("Not signed in to Google Drive.")
+            _uiState.value = _uiState.value.copy(lastError = SyncError.NotSignedIn)
             return@withContext Result.failure(err)
         }
         _uiState.value = _uiState.value.copy(isSyncing = true, lastError = null)
@@ -126,14 +140,19 @@ class DesktopSyncManager(
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
                 lastSyncTimeMs = System.currentTimeMillis(),
-                lastSummary = "올림 ${res.pushedRecordsCount} · 받음 ${res.pulledOpsCount} · 충돌 ${res.conflictsCount}",
+                lastSummary = SyncSummary.Synced(
+                    pushed = res.pushedRecordsCount,
+                    pulled = res.pulledOpsCount,
+                    conflicts = res.conflictsCount,
+                ),
                 lastError = null,
             )
             onDataChanged()
         }.onFailure { err ->
+            val detail = err.message?.takeIf { it.isNotBlank() }
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
-                lastError = err.message ?: "동기화 오류",
+                lastError = if (detail != null) SyncError.Message(detail) else SyncError.SyncFailed,
             )
         }
     }

@@ -284,4 +284,6 @@ data class SettingRecord(
     val value: String,
     val info: String?,
     val favoriteValue: Long,
-)
+) {
+    val isFavorite: Boolean get() = favoriteValue > 0L
+}

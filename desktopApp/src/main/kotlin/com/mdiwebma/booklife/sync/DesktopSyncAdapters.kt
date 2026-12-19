@@ -166,10 +166,11 @@ class DesktopPostSyncAdapter(
         val copySyncId = SyncIdGenerator.newId(nowProvider())
         val dateStr = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(nowProvider()))
         val origTitle = localData["title"]?.jsonPrimitive?.content.orEmpty()
+        val conflictLabel = if (Locale.getDefault().language == "ko") "충돌 사본" else "Conflict copy"
         val copyTitle = if (origTitle.isBlank()) {
-            "충돌 사본 (${deviceLabelProvider()} $dateStr)"
+            "$conflictLabel (${deviceLabelProvider()} $dateStr)"
         } else {
-            "$origTitle (충돌 사본 - ${deviceLabelProvider()} $dateStr)"
+            "$origTitle ($conflictLabel - ${deviceLabelProvider()} $dateStr)"
         }
         val copyJson = buildJsonObject {
             put("createdTime", nowProvider())

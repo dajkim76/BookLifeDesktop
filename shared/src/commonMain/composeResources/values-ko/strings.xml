@@ -500,6 +500,7 @@
     <string name="bl_sync_error_not_signed_in">먼저 Google Drive에 로그인해 주세요.</string>
     <string name="bl_sync_error_sign_in_failed">로그인 실패</string>
     <string name="bl_sync_error_generic">동기화 오류</string>
+    <string name="bl_sync_error_account_mismatch">이 기기는 이미 %1$s 계정과 동기화되어 있습니다. 다른 계정(%2$s)으로는 동기화할 수 없습니다.</string>
     <string name="bl_open_website">웹사이트 열기</string>
     <string name="bl_sync_exit_blocked_title">동기화 진행 중</string>
     <string name="bl_sync_exit_blocked_msg">Google Drive 동기화가 진행 중입니다. 동기화가 완료된 후 앱을 종료해 주세요.</string>

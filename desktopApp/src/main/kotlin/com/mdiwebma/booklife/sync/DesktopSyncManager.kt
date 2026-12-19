@@ -7,6 +7,7 @@ import com.mdiwebma.gsync.engine.SyncEngineConfig
 import com.mdiwebma.gsync.model.SyncResult
 import com.mdiwebma.gsync.model.SyncStorageProvider
 import com.mdiwebma.gsync.sql.GSyncStore
+import com.mdiwebma.gsync.sql.SyncAccountMismatchException
 import com.mdiwebma.gsync.storage.GoogleDriveStorageProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,7 @@ sealed interface SyncError {
     data object NotSignedIn : SyncError
     data object SignInFailed : SyncError
     data object SyncFailed : SyncError
+    data class AccountMismatch(val expectedEmail: String, val actualEmail: String) : SyncError
     data class Message(val detail: String) : SyncError
 }
 
@@ -101,6 +103,9 @@ class DesktopSyncManager(
     suspend fun signIn(): Result<Unit> = runCatching {
         _uiState.value = _uiState.value.copy(isSyncing = true, lastError = null)
         val token = auth.signInInteractive()
+        val store = GSyncStore(db.driver)
+        store.initSchema()
+        store.verifySyncedAccountOrThrow(token.accountEmail)
         _uiState.value = _uiState.value.copy(
             isSignedIn = true,
             accountEmail = token.accountEmail,
@@ -109,11 +114,21 @@ class DesktopSyncManager(
             lastError = null,
         )
     }.onFailure { err ->
-        val detail = err.message?.takeIf { it.isNotBlank() }
-        _uiState.value = _uiState.value.copy(
-            isSyncing = false,
-            lastError = if (detail != null) SyncError.Message(detail) else SyncError.SignInFailed,
-        )
+        if (err is SyncAccountMismatchException) {
+            auth.signOut()
+            _uiState.value = _uiState.value.copy(
+                isSignedIn = false,
+                accountEmail = "",
+                isSyncing = false,
+                lastError = SyncError.AccountMismatch(err.expectedEmail, err.actualEmail),
+            )
+        } else {
+            val detail = err.message?.takeIf { it.isNotBlank() }
+            _uiState.value = _uiState.value.copy(
+                isSyncing = false,
+                lastError = if (detail != null) SyncError.Message(detail) else SyncError.SignInFailed,
+            )
+        }
     }
 
     fun signOut() {
@@ -133,9 +148,15 @@ class DesktopSyncManager(
         }
         _uiState.value = _uiState.value.copy(isSyncing = true, lastError = null)
         runCatching {
+            val accountEmail = auth.currentAccountEmail()
+            val store = GSyncStore(db.driver)
+            store.initSchema()
+            store.verifySyncedAccountOrThrow(accountEmail)
             val storage = GoogleDriveStorageProvider(tokenProvider = auth, client = httpClient)
             val engine = createEngine(storage = storage)
-            engine.sync()
+            val res = engine.sync()
+            store.setSyncedAccountEmail(accountEmail)
+            res
         }.onSuccess { res ->
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
@@ -149,11 +170,21 @@ class DesktopSyncManager(
             )
             onDataChanged()
         }.onFailure { err ->
-            val detail = err.message?.takeIf { it.isNotBlank() }
-            _uiState.value = _uiState.value.copy(
-                isSyncing = false,
-                lastError = if (detail != null) SyncError.Message(detail) else SyncError.SyncFailed,
-            )
+            if (err is SyncAccountMismatchException) {
+                auth.signOut()
+                _uiState.value = _uiState.value.copy(
+                    isSignedIn = false,
+                    accountEmail = "",
+                    isSyncing = false,
+                    lastError = SyncError.AccountMismatch(err.expectedEmail, err.actualEmail),
+                )
+            } else {
+                val detail = err.message?.takeIf { it.isNotBlank() }
+                _uiState.value = _uiState.value.copy(
+                    isSyncing = false,
+                    lastError = if (detail != null) SyncError.Message(detail) else SyncError.SyncFailed,
+                )
+            }
         }
     }
 

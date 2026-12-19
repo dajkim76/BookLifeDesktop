@@ -22,6 +22,7 @@ import writer.shared.generated.resources.bl_read_state_none
 import writer.shared.generated.resources.bl_read_state_reading
 import writer.shared.generated.resources.bl_read_state_ready
 import writer.shared.generated.resources.bl_read_state_stop
+import writer.shared.generated.resources.bl_sync_error_account_mismatch
 import writer.shared.generated.resources.bl_sync_error_generic
 import writer.shared.generated.resources.bl_sync_error_not_signed_in
 import writer.shared.generated.resources.bl_sync_error_sign_in_failed
@@ -79,5 +80,6 @@ fun SyncError.labelRes(): String = when (this) {
     SyncError.NotSignedIn -> stringResource(Res.string.bl_sync_error_not_signed_in)
     SyncError.SignInFailed -> stringResource(Res.string.bl_sync_error_sign_in_failed)
     SyncError.SyncFailed -> stringResource(Res.string.bl_sync_error_generic)
+    is SyncError.AccountMismatch -> stringResource(Res.string.bl_sync_error_account_mismatch, expectedEmail, actualEmail)
     is SyncError.Message -> detail
 }

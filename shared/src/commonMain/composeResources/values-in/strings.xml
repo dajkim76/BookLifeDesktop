@@ -28,7 +28,7 @@
     <string name="hyphen_image_select">Pilih</string>
     <string name="hyphen_image_empty_error">Harap masukkan URL gambar atau lampirkan gambar</string>
     <string name="hyphen_image_select_title">Pilih Gambar</string>
-    <string name="hyphen_image_empty_folder">Tidak ada gambar ditemukan di %1$s.\nGunakan \'Lampirkan\' untuk menambahkan gambar.</string>
+    <string name="hyphen_image_empty_folder">Tidak ada gambar ditemukan di %1$s.\nGunakan 'Lampirkan' untuk menambahkan gambar.</string>
     <string name="hyphen_image_load_failed">Gagal memuat gambar</string>
     <string name="hyphen_link_follow">Buka Tautan</string>
     <string name="hyphen_link_edit">Ubah Tautan</string>

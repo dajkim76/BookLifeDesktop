@@ -28,7 +28,7 @@
     <string name="hyphen_image_select">선택</string>
     <string name="hyphen_image_empty_error">이미지 URL을 입력하거나 이미지를 첨부하세요</string>
     <string name="hyphen_image_select_title">이미지 선택</string>
-    <string name="hyphen_image_empty_folder">%1$s에 이미지가 없습니다.\n\'첨부\'를 눌러 이미지를 추가하세요.</string>
+    <string name="hyphen_image_empty_folder">%1$s에 이미지가 없습니다.\n'첨부'를 눌러 이미지를 추가하세요.</string>
     <string name="hyphen_image_load_failed">이미지 불러오기 실패</string>
     <string name="hyphen_link_follow">링크 열기</string>
     <string name="hyphen_link_edit">링크 편집</string>
@@ -135,7 +135,7 @@
     <string name="default_app_unsupported_os">현재 OS에서는 파일 탐색기에서 .md 파일 > 연결 프로그램으로 직접 지정해 주세요.</string>
     <string name="default_app_linux_success">.md / .markdown 기본 연결 프로그램으로 지정했습니다.</string>
     <string name="default_app_mac_success">.md 기본 연결 프로그램으로 지정했습니다.</string>
-    <string name="default_app_mac_manual">자동 지정이 시스템 정책으로 제한되었거나 .app 패키지로 실행 중이 아닙니다.\nFinder에서 .md 파일 선택 > Cmd+I(정보 가져오기) > \'다음으로 열기\'에서 BookLife Desktop을 선택한 뒤 \'모두 변경...\'을 눌러주세요.</string>
+    <string name="default_app_mac_manual">자동 지정이 시스템 정책으로 제한되었거나 .app 패키지로 실행 중이 아닙니다.\nFinder에서 .md 파일 선택 > Cmd+I(정보 가져오기) > '다음으로 열기'에서 BookLife Desktop을 선택한 뒤 '모두 변경...'을 눌러주세요.</string>
 
     <!-- BookLife Desktop Common & Shell -->
     <string name="bl_app_title">BookLife Desktop</string>
@@ -259,7 +259,7 @@
     <string name="bl_uncategorized">미분류</string>
     <string name="bl_biblio_pages_section">서지 · 페이지 정보</string>
     <string name="bl_delete_book_title">책 삭제</string>
-    <string name="bl_delete_book_msg">\'%1$s\'과(와) 연결된 모든 독서 노트를 삭제하시겠습니까?</string>
+    <string name="bl_delete_book_msg">'%1$s'과(와) 연결된 모든 독서 노트를 삭제하시겠습니까?</string>
     <string name="bl_delete_book_note_title">독서 노트 삭제</string>
     <string name="bl_delete_book_note_msg">선택한 독서 노트를 삭제하시겠습니까?</string>
 
@@ -278,7 +278,7 @@
     <string name="bl_select_folder_title">태그 선택</string>
     <string name="bl_no_folder_item"># 미분류 (태그 없음)</string>
     <string name="bl_delete_writing_title">글 삭제</string>
-    <string name="bl_delete_writing_msg">\'%1$s\' 글과 연결된 노트를 삭제하시겠습니까?</string>
+    <string name="bl_delete_writing_msg">'%1$s' 글과 연결된 노트를 삭제하시겠습니까?</string>
     <string name="bl_delete_writing_note_title">글 노트 삭제</string>
     <string name="bl_delete_writing_note_msg">선택한 글 노트를 삭제하시겠습니까?</string>
     <string name="bl_inspector_title">인스펙터</string>
@@ -334,7 +334,7 @@
     <string name="bl_routine_manage">관리</string>
     <string name="bl_routine_manage_title">루틴 관리</string>
     <string name="bl_routine_color_label">색상</string>
-    <string name="bl_delete_routine_msg">\'%1$s\' 루틴을 삭제할까요?</string>
+    <string name="bl_delete_routine_msg">'%1$s' 루틴을 삭제할까요?</string>
     <string name="bl_routine_name_required">루틴 이름 *</string>
     <string name="bl_routine_tags_hint">태그 (공백 구분, 선택)</string>
 
@@ -444,7 +444,7 @@
     <string name="bl_add_category_title">새 카테고리 추가</string>
     <string name="bl_category_name_hint">카테고리 이름</string>
     <string name="bl_delete_category_title">카테고리 삭제</string>
-    <string name="bl_delete_category_msg">\'%1$s\' 카테고리를 삭제하시겠습니까?</string>
+    <string name="bl_delete_category_msg">'%1$s' 카테고리를 삭제하시겠습니까?</string>
 
     <string name="bl_attach_image">📎 이미지 첨부</string>
     <string name="bl_change_image">📎 이미지 변경</string>
@@ -498,9 +498,9 @@
     <string name="bl_category_tab">분류</string>
     <string name="bl_new_category">+ 새 분류</string>
     <string name="bl_delete_bookshelf_title">태그 삭제</string>
-    <string name="bl_delete_bookshelf_msg">\'%1$s\' 태그를 삭제하시겠습니까?</string>
+    <string name="bl_delete_bookshelf_msg">'%1$s' 태그를 삭제하시겠습니까?</string>
     <string name="bl_delete_folder_title">태그 삭제</string>
-    <string name="bl_delete_folder_msg">\'%1$s\' 태그를 삭제하시겠습니까?</string>
+    <string name="bl_delete_folder_msg">'%1$s' 태그를 삭제하시겠습니까?</string>
     <string name="bl_toggle_inspector">인스펙터 토글</string>
     <string name="bl_sort_oldest">오래된 추가순</string>
     <string name="bl_sort_newest">최근 추가순</string>
@@ -536,4 +536,6 @@
     <string name="bl_done_books_drilldown_header">%1$d년 %2$d월 완독 · %3$d권</string>
     <string name="bl_category_drilldown_header">분류: %1$s · %2$d권</string>
     <string name="bl_category_distribution_read">읽은 책 분류 분포 (%1$d년)</string>
+    <string name="bl_read_log_color_title">읽기 로그 색상</string>
+    <string name="bl_reset_default">기본값</string>
 </resources>

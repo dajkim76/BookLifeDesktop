@@ -354,6 +354,7 @@ class BookLifeAppState(
         )
         reloadBooks()
         selectBook(created)
+        reloadCalendarMonth()
     }
 
     fun createNewBook(
@@ -376,6 +377,7 @@ class BookLifeAppState(
         )
         reloadBooks()
         selectBook(created)
+        reloadCalendarMonth()
     }
 
     fun updateSelectedBook(
@@ -385,10 +387,12 @@ class BookLifeAppState(
         readState: String,
         bookshelfTokens: List<String>,
         bookInfo: BookInfoData,
+        calendarTimeOverride: Long? = null,
     ) {
         val book = selectedBook ?: return
-        repository.updateBookMeta(book.id, title, rating, favorite, readState, bookshelfTokens, bookInfo)
+        repository.updateBookMeta(book.id, title, rating, favorite, readState, bookshelfTokens, bookInfo, calendarTimeOverride)
         reloadBooks()
+        reloadCalendarMonth()
     }
 
     fun addBookNote(text: String, page: Int, filename: String? = null) {
@@ -397,6 +401,7 @@ class BookLifeAppState(
         repository.createBookNote(book, text.trim(), page, filename)
         selectedBookComments = repository.listCommentsForPost(book.id)
         reloadAllBookNotes()
+        reloadCalendarMonth()
     }
 
     fun createNewWriting() {
@@ -499,6 +504,7 @@ class BookLifeAppState(
         } else {
             allBookNotes.firstOrNull()
         }
+        reloadCalendarMonth()
     }
 
     // ==================== Reading Timer ====================

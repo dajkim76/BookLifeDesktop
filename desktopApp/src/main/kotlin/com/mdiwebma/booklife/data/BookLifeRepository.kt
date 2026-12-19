@@ -304,6 +304,7 @@ class BookLifeRepository(
         readState: String,
         bookshelfTokens: List<String>,
         bookInfo: BookInfoData,
+        calendarTimeOverride: Long? = null,
     ) {
         val now = System.currentTimeMillis()
         val existing = getPostById(postId) ?: return
@@ -317,6 +318,7 @@ class BookLifeRepository(
         val stateTokens = if (readState.isNotBlank() && readState != BookLifeConst.READ_STATE_NONE) listOf(readState) else emptyList()
         val newAppTag = (stateTokens + bookshelfTokens + otherTokens).distinct().joinToString(" ")
         val calendarTime = when {
+            calendarTimeOverride != null -> calendarTimeOverride
             readState == BookLifeConst.READ_STATE_DONE && existing.calendarTime == 0L -> now
             else -> existing.calendarTime
         }

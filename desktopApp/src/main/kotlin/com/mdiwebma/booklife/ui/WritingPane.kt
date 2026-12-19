@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -302,11 +303,50 @@ fun WritingEditorPane(
     }
 
     Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Editor Header (Title + Actions)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // Editor Header (Top-right compact actions + Full-width Title)
+        val compactActionPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { showFolderPicker = true },
+                    contentPadding = compactActionPadding,
+                    modifier = Modifier.heightIn(min = 26.dp),
+                ) {
+                    Text("# $currentFolderName", style = MaterialTheme.typography.labelMedium)
+                }
+                TextButton(
+                    onClick = { showBookLinkPicker = true },
+                    contentPadding = compactActionPadding,
+                    modifier = Modifier.heightIn(min = 26.dp),
+                ) {
+                    Text(stringResource(Res.string.bl_link_book), style = MaterialTheme.typography.labelMedium)
+                }
+                TextButton(
+                    onClick = { showDeleteWritingConfirm = true },
+                    contentPadding = compactActionPadding,
+                    modifier = Modifier.heightIn(min = 26.dp),
+                ) {
+                    Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                }
+                TextButton(
+                    onClick = { state.showInspector = !state.showInspector },
+                    contentPadding = compactActionPadding,
+                    modifier = Modifier.heightIn(min = 26.dp),
+                ) {
+                    Text(
+                        text = "◨",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (state.showInspector) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             BasicTextField(
                 value = titleDraft,
                 onValueChange = { titleDraft = it },
@@ -316,7 +356,7 @@ fun WritingEditorPane(
                     fontWeight = FontWeight.Bold,
                 ),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
                 decorationBox = { inner ->
                     if (titleDraft.isEmpty()) {
                         Text(
@@ -328,22 +368,6 @@ fun WritingEditorPane(
                     inner()
                 },
             )
-            TextButton(onClick = { showFolderPicker = true }) {
-                Text("# $currentFolderName", style = MaterialTheme.typography.labelMedium)
-            }
-            TextButton(onClick = { showBookLinkPicker = true }) {
-                Text(stringResource(Res.string.bl_link_book), style = MaterialTheme.typography.labelMedium)
-            }
-            TextButton(onClick = { showDeleteWritingConfirm = true }) {
-                Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
-            }
-            TextButton(onClick = { state.showInspector = !state.showInspector }) {
-                Text(
-                    text = "◨",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (state.showInspector) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
         HorizontalDivider()
 

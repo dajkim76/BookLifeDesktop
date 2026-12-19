@@ -2,10 +2,13 @@ package com.mdiwebma.booklife.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -13,9 +16,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -29,12 +34,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.denser.hyphen.ui.HyphenViewer
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.link.HyphenLinkConfig
+import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
 import java.io.File
 import java.time.DayOfWeek
@@ -74,8 +83,10 @@ import writer.shared.generated.resources.bl_no_diary_on_date
 import writer.shared.generated.resources.bl_no_done_books_month
 import writer.shared.generated.resources.bl_noted_books_header
 import writer.shared.generated.resources.bl_open_diary
+import writer.shared.generated.resources.bl_read_log_color_title
 import writer.shared.generated.resources.bl_read_minutes_label
 import writer.shared.generated.resources.bl_reading_time_value
+import writer.shared.generated.resources.bl_reset_default
 import writer.shared.generated.resources.bl_save
 import writer.shared.generated.resources.bl_select_book
 import writer.shared.generated.resources.bl_selected_date_tab
@@ -106,11 +117,34 @@ private val SUNDAY_FIRST_DAYS = listOf(
     DayOfWeek.SATURDAY,
 )
 
+private val calendarPrefs by lazy { BookLifePaths.createAppSettings() }
+private const val KEY_CALENDAR_READ_LOG_COLOR = "calendar_read_log_color"
+private const val DEFAULT_READ_LOG_COLOR_ARGB: Int = 0xFF6ABC6D.toInt()
+private val READ_LOG_COLOR_PALETTE: List<Int> = listOf(
+    0xFF6ABC6D.toInt(), // Default Green (same as mobile)
+    0xFF26A69A.toInt(), // Teal
+    0xFF42A5F5.toInt(), // Blue
+    0xFF5C6BC0.toInt(), // Indigo
+    0xFF7E57C2.toInt(), // Purple
+    0xFFEC407A.toInt(), // Pink
+    0xFFEF5350.toInt(), // Red
+    0xFFFF7043.toInt(), // Deep Orange
+    0xFFFFA726.toInt(), // Orange
+    0xFFFFCA28.toInt(), // Amber
+    0xFF8D6E63.toInt(), // Brown
+    0xFF78909C.toInt(), // Blue Grey
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CalendarWorkspacePane(
     state: BookLifeAppState,
     modifier: Modifier = Modifier,
 ) {
+    LaunchedEffect(Unit) {
+        state.reloadCalendarMonth()
+    }
+
     val ym = state.calendarYearMonth
     val selectedDate = state.calendarSelectedDate
     var showBooksLayer by remember { mutableStateOf(true) }
@@ -118,6 +152,11 @@ fun CalendarWorkspacePane(
     var showDiaryLayer by remember { mutableStateOf(true) }
     var rightTab by remember { mutableStateOf(0) } // 0 = 선택 날짜, 1 = 이번 달 완독
     var showAddReadLogDialog by remember { mutableStateOf(false) }
+    var readLogColorArgb by remember {
+        mutableStateOf(calendarPrefs.getInt(KEY_CALENDAR_READ_LOG_COLOR, DEFAULT_READ_LOG_COLOR_ARGB))
+    }
+    var showReadLogColorDialog by remember { mutableStateOf(false) }
+    val readLogColor = Color(readLogColorArgb)
 
     val zone = ZoneId.systemDefault()
     val diariesByDay = remember(state.calendarMonthDiaries) {
@@ -169,6 +208,14 @@ fun CalendarWorkspacePane(
                     onClick = { showReadLogLayer = !showReadLogLayer },
                     label = { Text(stringResource(Res.string.bl_layer_reading), style = MaterialTheme.typography.labelSmall) },
                 )
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(readLogColor)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), CircleShape)
+                        .clickable { showReadLogColorDialog = true },
+                )
                 FilterChip(
                     selected = showDiaryLayer,
                     onClick = { showDiaryLayer = !showDiaryLayer },
@@ -205,7 +252,7 @@ fun CalendarWorkspacePane(
                     if (week == 5 && rowStartDay > daysInMonth) break
                     Row(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         for (dow in 0 until 7) {
                             val dayNum = rowStartDay + dow
@@ -222,7 +269,7 @@ fun CalendarWorkspacePane(
                                 val dayDiaries = diariesByDay[dayNum].orEmpty()
 
                                 Surface(
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(0.dp),
                                     tonalElevation = if (isSelected) 3.dp else 0.dp,
                                     border = when {
                                         isSelected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
@@ -232,17 +279,20 @@ fun CalendarWorkspacePane(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .padding(vertical = 2.dp)
                                         .clickable {
                                             state.calendarSelectedDate = cellDate
                                             rightTab = 0
                                         },
                                 ) {
                                     Column(
-                                        modifier = Modifier.fillMaxSize().padding(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        modifier = Modifier.fillMaxSize(),
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
                                             Text(
                                                 text = dayNum.toString(),
                                                 style = MaterialTheme.typography.labelMedium,
@@ -254,42 +304,57 @@ fun CalendarWorkspacePane(
                                                 Text(
                                                     text = "${dayReadMins}m",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary,
+                                                    color = readLogColor,
                                                     fontWeight = FontWeight.SemiBold,
                                                 )
                                             }
                                         }
-                                        if (showBooksLayer && dayActivityBooks.isNotEmpty()) {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                dayActivityBooks.take(4).forEach { book ->
-                                                    BookCoverThumbnail(
-                                                        book = book,
-                                                        imagesRootDir = state.repository.imagesRootDir,
-                                                        width = 20.dp,
-                                                        height = 28.dp,
-                                                    )
-                                                }
-                                                if (dayActivityBooks.size > 4) {
-                                                    Text(
-                                                        text = "+${dayActivityBooks.size - 4}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
+                                        // Continuous reading-log line across adjacent days (matching mobile)
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(5.dp)
+                                                .background(if (showReadLogLayer && dayReadMins > 0) readLogColor else Color.Transparent),
+                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f)
+                                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            if (showBooksLayer && dayActivityBooks.isNotEmpty()) {
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    dayActivityBooks.take(4).forEach { book ->
+                                                        BookCoverThumbnail(
+                                                            book = book,
+                                                            imagesRootDir = state.repository.imagesRootDir,
+                                                            width = 20.dp,
+                                                            height = 28.dp,
+                                                        )
+                                                    }
+                                                    if (dayActivityBooks.size > 4) {
+                                                        Text(
+                                                            text = "+${dayActivityBooks.size - 4}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        }
-                                        if (showDiaryLayer && dayDiaries.isNotEmpty()) {
-                                            val fallbackDiaryLabel = stringResource(Res.string.bl_layer_diary)
-                                            Text(
-                                                text = if (dayDiaries.first().title.isNotBlank()) "📓 ${dayDiaries.first().title}" else fallbackDiaryLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                            if (showDiaryLayer && dayDiaries.isNotEmpty()) {
+                                                val fallbackDiaryLabel = stringResource(Res.string.bl_layer_diary)
+                                                Text(
+                                                    text = if (dayDiaries.first().title.isNotBlank()) "📓 ${dayDiaries.first().title}" else fallbackDiaryLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -598,6 +663,55 @@ fun CalendarWorkspacePane(
                 ) { Text(stringResource(Res.string.bl_save)) }
             },
             dismissButton = { TextButton(onClick = { showAddReadLogDialog = false }) { Text(stringResource(Res.string.bl_cancel)) } },
+        )
+    }
+
+    if (showReadLogColorDialog) {
+        AlertDialog(
+            onDismissRequest = { showReadLogColorDialog = false },
+            title = { Text(stringResource(Res.string.bl_read_log_color_title)) },
+            text = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    READ_LOG_COLOR_PALETTE.forEach { argb ->
+                        val isPicked = argb == readLogColorArgb
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(argb))
+                                .border(
+                                    width = if (isPicked) 2.5.dp else 1.dp,
+                                    color = if (isPicked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                                    shape = CircleShape,
+                                )
+                                .clickable {
+                                    readLogColorArgb = argb
+                                    calendarPrefs.putInt(KEY_CALENDAR_READ_LOG_COLOR, argb)
+                                    showReadLogColorDialog = false
+                                },
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showReadLogColorDialog = false }) {
+                    Text(stringResource(Res.string.bl_cancel))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        readLogColorArgb = DEFAULT_READ_LOG_COLOR_ARGB
+                        calendarPrefs.putInt(KEY_CALENDAR_READ_LOG_COLOR, DEFAULT_READ_LOG_COLOR_ARGB)
+                        showReadLogColorDialog = false
+                    },
+                ) {
+                    Text(stringResource(Res.string.bl_reset_default))
+                }
+            },
         )
     }
 }

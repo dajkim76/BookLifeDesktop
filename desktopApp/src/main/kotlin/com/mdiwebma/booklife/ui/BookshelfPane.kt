@@ -36,23 +36,26 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -90,6 +93,7 @@ import com.mdiwebma.booklife.data.BookInfoData
 import com.mdiwebma.booklife.data.BookItemData
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.BookLifeExportUtils
+import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.booklife.data.BookSearchApi
 import com.mdiwebma.booklife.data.BookSearchProvider
 import com.mdiwebma.booklife.data.CommentRecord
@@ -182,6 +186,10 @@ import java.awt.Frame
 import java.io.File
 import java.net.URI
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
@@ -526,7 +534,7 @@ fun BookshelfListPane(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun BookDetailPane(
     book: PostRecord,
@@ -540,6 +548,7 @@ fun BookDetailPane(
     var progressDraft by remember(book.id, bookInfo.upToPage) { mutableStateOf(bookInfo.upToPage.toString()) }
     var textCardComment by remember(book.id) { mutableStateOf<CommentRecord?>(null) }
     var showEditBookMetaDialog by remember(book.id) { mutableStateOf(false) }
+    var showDoneDatePicker by remember(book.id) { mutableStateOf(false) }
     var showDeleteBookConfirm by remember(book.id) { mutableStateOf(false) }
     var pendingDeleteComment by remember(book.id) { mutableStateOf<CommentRecord?>(null) }
 
@@ -574,92 +583,90 @@ fun BookDetailPane(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         // Top action buttons row (right-aligned)
                         val compactActionPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                val isTimingThisBook = state.readingTimer?.bookId == book.id
-                                TextButton(
-                                    onClick = {
-                                        if (isTimingThisBook) {
-                                            state.showReadingFinishDialog = true
-                                        } else {
-                                            state.startReadingTimer(book)
-                                        }
-                                    },
-                                    contentPadding = compactActionPadding,
-                                    modifier = Modifier.heightIn(min = 26.dp),
-                                ) {
-                                    Text(stringResource(if (isTimingThisBook) Res.string.bl_finish_reading else Res.string.bl_start_reading))
-                                }
-                                TextButton(
-                                    onClick = {
-                                        state.updateSelectedBook(
-                                            title = book.title,
-                                            rating = book.rating,
-                                            favorite = !book.favorite,
-                                            readState = book.readState(),
-                                            bookshelfTokens = book.bookshelfTokens(),
-                                            bookInfo = bookInfo,
-                                        )
-                                    },
-                                    contentPadding = compactActionPadding,
-                                    modifier = Modifier.heightIn(min = 26.dp),
-                                ) {
-                                    Text(if (book.favorite) stringResource(Res.string.bl_favorite_star) else "☆ ${stringResource(Res.string.bl_favorite)}")
-                                }
-                                val bookWebsiteUrl = bookInfo.bookItem?.link?.trim().orEmpty()
-                                if (bookWebsiteUrl.isNotBlank()) {
-                                    TextButton(
-                                        onClick = {
-                                            runCatching {
-                                                if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                                                    Desktop.getDesktop().browse(URI(bookWebsiteUrl))
-                                                }
-                                            }
-                                        },
-                                        contentPadding = compactActionPadding,
-                                        modifier = Modifier.heightIn(min = 26.dp),
-                                    ) {
-                                        Text(stringResource(Res.string.bl_open_website))
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            val isTimingThisBook = state.readingTimer?.bookId == book.id
+                            TextButton(
+                                onClick = {
+                                    if (isTimingThisBook) {
+                                        state.showReadingFinishDialog = true
+                                    } else {
+                                        state.startReadingTimer(book)
                                     }
-                                }
-                                TextButton(
-                                    onClick = { showEditBookMetaDialog = true },
-                                    contentPadding = compactActionPadding,
-                                    modifier = Modifier.heightIn(min = 26.dp),
-                                ) {
-                                    Text(stringResource(Res.string.bl_edit_info))
-                                }
-                                val exportTitle = stringResource(Res.string.bl_export_notes_dialog_title)
+                                },
+                                contentPadding = compactActionPadding,
+                                modifier = Modifier.heightIn(min = 26.dp),
+                            ) {
+                                Text(stringResource(if (isTimingThisBook) Res.string.bl_finish_reading else Res.string.bl_start_reading))
+                            }
+                            TextButton(
+                                onClick = {
+                                    state.updateSelectedBook(
+                                        title = book.title,
+                                        rating = book.rating,
+                                        favorite = !book.favorite,
+                                        readState = book.readState(),
+                                        bookshelfTokens = book.bookshelfTokens(),
+                                        bookInfo = bookInfo,
+                                    )
+                                },
+                                contentPadding = compactActionPadding,
+                                modifier = Modifier.heightIn(min = 26.dp),
+                            ) {
+                                Text(if (book.favorite) stringResource(Res.string.bl_favorite_star) else "☆ ${stringResource(Res.string.bl_favorite)}")
+                            }
+                            val bookWebsiteUrl = bookInfo.bookItem?.link?.trim().orEmpty()
+                            if (bookWebsiteUrl.isNotBlank()) {
                                 TextButton(
                                     onClick = {
-                                        val fd = FileDialog(null as Frame?, exportTitle, FileDialog.SAVE)
-                                        val safeTitle = book.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
-                                        fd.file = "$safeTitle.html"
-                                        fd.isVisible = true
-                                        val dir = fd.directory
-                                        val fileName = fd.file
-                                        if (dir != null && fileName != null) {
-                                            val out = File(dir, if (fileName.endsWith(".html", true)) fileName else "$fileName.html")
-                                            BookLifeExportUtils.exportBookNotesHtml(book, comments, out)
-                                            runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(out.toURI()) }
+                                        runCatching {
+                                            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                                                Desktop.getDesktop().browse(URI(bookWebsiteUrl))
+                                            }
                                         }
                                     },
                                     contentPadding = compactActionPadding,
                                     modifier = Modifier.heightIn(min = 26.dp),
                                 ) {
-                                    Text(stringResource(Res.string.bl_export))
+                                    Text(stringResource(Res.string.bl_open_website))
                                 }
-                                TextButton(
-                                    onClick = { showDeleteBookConfirm = true },
-                                    contentPadding = compactActionPadding,
-                                    modifier = Modifier.heightIn(min = 26.dp),
-                                ) {
-                                    Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
-                                }
+                            }
+                            TextButton(
+                                onClick = { showEditBookMetaDialog = true },
+                                contentPadding = compactActionPadding,
+                                modifier = Modifier.heightIn(min = 26.dp),
+                            ) {
+                                Text(stringResource(Res.string.bl_edit_info))
+                            }
+                            val exportTitle = stringResource(Res.string.bl_export_notes_dialog_title)
+                            TextButton(
+                                onClick = {
+                                    val fd = FileDialog(null as Frame?, exportTitle, FileDialog.SAVE)
+                                    val safeTitle = book.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
+                                    fd.file = "$safeTitle.html"
+                                    fd.isVisible = true
+                                    val dir = fd.directory
+                                    val fileName = fd.file
+                                    if (dir != null && fileName != null) {
+                                        val out = File(dir, if (fileName.endsWith(".html", true)) fileName else "$fileName.html")
+                                        BookLifeExportUtils.exportBookNotesHtml(book, comments, out)
+                                        runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(out.toURI()) }
+                                    }
+                                },
+                                contentPadding = compactActionPadding,
+                                modifier = Modifier.heightIn(min = 26.dp),
+                            ) {
+                                Text(stringResource(Res.string.bl_export))
+                            }
+                            TextButton(
+                                onClick = { showDeleteBookConfirm = true },
+                                contentPadding = compactActionPadding,
+                                modifier = Modifier.heightIn(min = 26.dp),
+                            ) {
+                                Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
                             }
                         }
 
@@ -734,6 +741,17 @@ fun BookDetailPane(
                                 )
                             },
                             label = { Text(readStateLabelRes(rs), style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
+                    if (currentReadState == BookLifeConst.READ_STATE_DONE) {
+                        val doneDateStr = remember(book.calendarTime) {
+                            val ts = if (book.calendarTime > 0L) book.calendarTime else System.currentTimeMillis()
+                            Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).toLocalDate()
+                                .format(DateTimeFormatter.ISO_LOCAL_DATE)
+                        }
+                        AssistChip(
+                            onClick = { showDoneDatePicker = true },
+                            label = { Text("📅 $doneDateStr", style = MaterialTheme.typography.labelSmall) },
                         )
                     }
                     Spacer(Modifier.width(8.dp))
@@ -1292,7 +1310,47 @@ fun BookDetailPane(
             )
         }
 
-        if (showEditBookMetaDialog) {
+        if (showDoneDatePicker) {
+        val initialLocalDate = remember(book.calendarTime) {
+            val ts = if (book.calendarTime > 0L) book.calendarTime else System.currentTimeMillis()
+            Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).toLocalDate()
+        }
+        val initialUtcMillis = remember(initialLocalDate) {
+            initialLocalDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        }
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMillis)
+        DatePickerDialog(
+            onDismissRequest = { showDoneDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val pickedUtcMillis = datePickerState.selectedDateMillis
+                        if (pickedUtcMillis != null) {
+                            val pickedDate = Instant.ofEpochMilli(pickedUtcMillis).atZone(ZoneOffset.UTC).toLocalDate()
+                            val localNoonMillis = pickedDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + 12L * 3600_000L
+                            state.updateSelectedBook(
+                                title = book.title,
+                                rating = book.rating,
+                                favorite = book.favorite,
+                                readState = book.readState(),
+                                bookshelfTokens = book.bookshelfTokens(),
+                                bookInfo = bookInfo,
+                                calendarTimeOverride = localNoonMillis,
+                            )
+                        }
+                        showDoneDatePicker = false
+                    },
+                ) { Text(stringResource(Res.string.bl_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDoneDatePicker = false }) { Text(stringResource(Res.string.bl_cancel)) }
+            },
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+
+    if (showEditBookMetaDialog) {
             EditBookMetaDialog(
                 book = book,
                 bookInfo = bookInfo,
@@ -1548,6 +1606,9 @@ private fun EditBookMetaDialog(
     }
 }
 
+private val bookSearchPrefs by lazy { BookLifePaths.createAppSettings() }
+private const val KEY_LAST_BOOK_SEARCH_PROVIDER = "book_search_last_provider"
+
 @Composable
 fun AddBookDialog(
     onDismiss: () -> Unit,
@@ -1555,10 +1616,14 @@ fun AddBookDialog(
     onConfirmBookItems: (items: List<BookItemData>, readState: String) -> Unit,
 ) {
     var isCustomMode by remember { mutableStateOf(false) }
-    var readState by remember { mutableStateOf(BookLifeConst.READ_STATE_READING) }
+    var readState by remember { mutableStateOf(BookLifeConst.READ_STATE_NONE) }
 
     // API search state
-    var provider by remember { mutableStateOf(BookSearchProvider.KAKAO) }
+    var provider by remember {
+        val savedName = bookSearchPrefs.getStringOrNull(KEY_LAST_BOOK_SEARCH_PROVIDER)
+        val initial = BookSearchProvider.entries.firstOrNull { it.name == savedName } ?: BookSearchProvider.KAKAO
+        mutableStateOf(initial)
+    }
     var query by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
@@ -1704,6 +1769,7 @@ fun AddBookDialog(
                             selected = provider == p,
                             onClick = {
                                 provider = p
+                                bookSearchPrefs.putString(KEY_LAST_BOOK_SEARCH_PROVIDER, p.name)
                                 if (query.isNotBlank()) executeSearch()
                             },
                             label = { Text(p.label, style = MaterialTheme.typography.labelSmall) },

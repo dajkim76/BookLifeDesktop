@@ -404,19 +404,23 @@ fun DiaryDetailPane(
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Header with date + prev/next + favorite
+        // Header with top-right compact actions + date + title
+        val compactActionPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
         Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = diaryLocalDate(diary).format(DIARY_FULL_FMT),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
+            Column(
+                Modifier.padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     TextButton(
                         enabled = currentIndex > 0,
                         onClick = { if (currentIndex > 0) state.selectDiary(state.diaries[currentIndex - 1]) },
+                        contentPadding = compactActionPadding,
+                        modifier = Modifier.heightIn(min = 26.dp),
                     ) { Text(stringResource(Res.string.bl_prev_latest)) }
                     TextButton(
                         enabled = currentIndex in 0 until state.diaries.lastIndex,
@@ -425,17 +429,31 @@ fun DiaryDetailPane(
                                 state.selectDiary(state.diaries[currentIndex + 1])
                             }
                         },
+                        contentPadding = compactActionPadding,
+                        modifier = Modifier.heightIn(min = 26.dp),
                     ) { Text(stringResource(Res.string.bl_next_older)) }
-                    TextButton(onClick = {
-                        state.repository.togglePostFavorite(diary.id, !diary.favorite)
-                        state.reloadDiaries()
-                    }) {
+                    TextButton(
+                        onClick = {
+                            state.repository.togglePostFavorite(diary.id, !diary.favorite)
+                            state.reloadDiaries()
+                        },
+                        contentPadding = compactActionPadding,
+                        modifier = Modifier.heightIn(min = 26.dp),
+                    ) {
                         Text(if (diary.favorite) "★" else "☆")
                     }
-                    TextButton(onClick = { showDeleteDiaryConfirm = true }) {
+                    TextButton(
+                        onClick = { showDeleteDiaryConfirm = true },
+                        contentPadding = compactActionPadding,
+                        modifier = Modifier.heightIn(min = 26.dp),
+                    ) {
                         Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
                     }
-                    TextButton(onClick = { state.showInspector = !state.showInspector }) {
+                    TextButton(
+                        onClick = { state.showInspector = !state.showInspector },
+                        contentPadding = compactActionPadding,
+                        modifier = Modifier.heightIn(min = 26.dp),
+                    ) {
                         Text(
                             text = "◨",
                             style = MaterialTheme.typography.titleMedium,
@@ -443,6 +461,12 @@ fun DiaryDetailPane(
                         )
                     }
                 }
+                Text(
+                    text = diaryLocalDate(diary).format(DIARY_FULL_FMT),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+                )
                 BasicTextField(
                     value = titleDraft,
                     onValueChange = { titleDraft = it },

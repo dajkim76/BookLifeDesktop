@@ -2,12 +2,14 @@ package com.mdiwebma.booklife.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -16,10 +18,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -29,6 +34,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -36,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,11 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -61,7 +70,9 @@ import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.CommentRecord
 import com.mdiwebma.booklife.data.DiaryCheckItemData
 import com.mdiwebma.booklife.data.DiaryInfoData
+import com.mdiwebma.booklife.data.DiaryItemData
 import com.mdiwebma.booklife.data.PostRecord
+import com.mdiwebma.booklife.data.SettingRecord
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
 import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
 import com.mdiwebma.writer.editor.createBookLineHyphenState
@@ -80,14 +91,29 @@ import java.util.Locale
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_add
+import writer.shared.generated.resources.bl_add_checklist_item
+import writer.shared.generated.resources.bl_add_custom_item
 import writer.shared.generated.resources.bl_add_item_hint
 import writer.shared.generated.resources.bl_add_routine_short
 import writer.shared.generated.resources.bl_add_routine_title
 import writer.shared.generated.resources.bl_all_count
+import writer.shared.generated.resources.bl_apply_on_new_diary
 import writer.shared.generated.resources.bl_badge_note
 import writer.shared.generated.resources.bl_badge_routine
 import writer.shared.generated.resources.bl_cancel
 import writer.shared.generated.resources.bl_close
+import writer.shared.generated.resources.bl_delete_routine_msg
+import writer.shared.generated.resources.bl_diary_custom_items_header
+import writer.shared.generated.resources.bl_diary_custom_manage_title
+import writer.shared.generated.resources.bl_edit_routine_title
+import writer.shared.generated.resources.bl_item_name_hint
+import writer.shared.generated.resources.bl_item_size_hint
+import writer.shared.generated.resources.bl_item_value_hint
+import writer.shared.generated.resources.bl_no_checklist_items
+import writer.shared.generated.resources.bl_no_custom_items
+import writer.shared.generated.resources.bl_routine_color_label
+import writer.shared.generated.resources.bl_routine_manage
+import writer.shared.generated.resources.bl_routine_manage_title
 import writer.shared.generated.resources.bl_delete
 import writer.shared.generated.resources.bl_delete_diary_msg
 import writer.shared.generated.resources.bl_delete_diary_note_msg
@@ -458,6 +484,13 @@ fun DiaryDetailPane(
                 onClick = { activeDiaryTab = 1 },
                 label = { Text(stringResource(Res.string.bl_tab_diary_notes, comments.size), style = MaterialTheme.typography.labelSmall) },
             )
+            if (activeDiaryTab == 1) {
+                Spacer(Modifier.weight(1f))
+                NoteDateSortIconButton(
+                    currentOrder = state.diaryNoteSortOrder,
+                    onSelectOrder = { state.diaryNoteSortOrder = it },
+                )
+            }
         }
         HorizontalDivider()
 
@@ -545,11 +578,16 @@ fun DiaryDetailPane(
             HorizontalDivider()
 
             // Diary Notes & Routine Logs timeline (Markdown + Images + Edit)
+            val sortedComments = remember(comments, state.diaryNoteSortOrder) {
+                comments.sortedByNoteDateOrder(state.diaryNoteSortOrder)
+            }
+            val notesListState = remember(diary.id, state.diaryNoteSortOrder) { LazyListState(0, 0) }
             LazyColumn(
+                state = notesListState,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (comments.isEmpty()) {
+                if (sortedComments.isEmpty()) {
                     item {
                         Text(
                             stringResource(Res.string.bl_no_diary_notes),
@@ -559,7 +597,7 @@ fun DiaryDetailPane(
                         )
                     }
                 } else {
-                    items(comments, key = { it.id }) { comment ->
+                    items(sortedComments, key = { it.id }) { comment ->
                         val isRoutine = comment.type == BookLifeConst.TYPE_ROUTINE_NOTE
                         val routineInfo = if (isRoutine) comment.parsedRoutineNoteInfo() else null
                         val attachedFile = remember(comment.id, comment.info, postImagesDir) {
@@ -571,10 +609,22 @@ fun DiaryDetailPane(
                         val renderedMd = remember(comment.id, comment.text) {
                             normalizeLegacyMarkdownImagePaths(comment.text)
                         }
+                        val routineColorInt = routineInfo?.color ?: 0
+                        val hasRoutineColor = isRoutine && routineColorInt != 0
 
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            tonalElevation = 1.dp,
+                            color = if (hasRoutineColor) {
+                                Color(routineColorInt).copy(alpha = 0.22f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = if (hasRoutineColor) {
+                                BorderStroke(1.dp, Color(routineColorInt).copy(alpha = 0.45f))
+                            } else {
+                                null
+                            },
+                            tonalElevation = if (hasRoutineColor) 0.dp else 1.dp,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -601,6 +651,18 @@ fun DiaryDetailPane(
                                             .clickable { editingNote = comment }
                                             .padding(horizontal = 6.dp),
                                     )
+                                    if (!isRoutine) {
+                                        Text(
+                                            text = if (comment.isFavorite) "★" else "☆",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    state.repository.toggleCommentFavorite(comment.id, !comment.isFavorite)
+                                                    state.selectDiary(diary)
+                                                }
+                                                .padding(horizontal = 6.dp),
+                                        )
+                                    }
                                     Text(
                                         text = stringResource(Res.string.bl_delete),
                                         style = MaterialTheme.typography.labelSmall,
@@ -772,70 +834,242 @@ fun DiaryRoutineInspectorPane(
     modifier: Modifier = Modifier,
 ) {
     val diaryInfo = remember(diary.id, diary.info) { diary.parsedDiaryInfo() ?: DiaryInfoData() }
+    val itemList = diaryInfo.itemList.orEmpty()
     val checkList = diaryInfo.checkList.orEmpty()
-    var showAddRoutineDialog by remember { mutableStateOf(false) }
-    var newCheckItemDraft by remember(diary.id) { mutableStateOf("") }
+    var showManageRoutinesDialog by remember { mutableStateOf(false) }
+    var showManageDiaryTemplateDialog by remember { mutableStateOf(false) }
+    var itemValuesDraft by remember(diary.id, diary.info) {
+        mutableStateOf(itemList.map { it.value })
+    }
 
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.surface)
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(stringResource(Res.string.bl_routine_checklist_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        HorizontalDivider()
-
-        // Quick routine logger (TYPE_ROUTINE)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(Res.string.bl_routine_logs_header),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = { showAddRoutineDialog = true }) {
-                Text(stringResource(Res.string.bl_add_routine_short), style = MaterialTheme.typography.labelSmall)
-            }
+    LaunchedEffect(diary.id, itemValuesDraft) {
+        if (itemValuesDraft.size != itemList.size) return@LaunchedEffect
+        val changed = itemValuesDraft.indices.any { idx -> itemValuesDraft[idx] != itemList[idx].value }
+        if (!changed) return@LaunchedEffect
+        delay(450)
+        val updatedItems = itemList.mapIndexed { idx, item ->
+            item.copy(value = itemValuesDraft.getOrElse(idx) { item.value })
         }
+        state.repository.updateDiaryInfo(diary.id, diaryInfo.copy(itemList = updatedItems))
+        state.reloadDiaries()
+    }
 
-        if (state.routines.isEmpty()) {
-            Text(stringResource(Res.string.bl_no_routines), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            state.routines.forEach { routine ->
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    tonalElevation = 1.dp,
-                    modifier = Modifier.fillMaxWidth(),
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        val compactBtnPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+        Column(
+            modifier = modifier
+                .fillMaxHeight()
+                .background(MaterialTheme.colorScheme.surface)
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(stringResource(Res.string.bl_routine_checklist_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            HorizontalDivider()
+
+            // 1. Custom Items (DiaryInfo.itemList)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(Res.string.bl_diary_custom_items_header),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { showManageDiaryTemplateDialog = true },
+                    contentPadding = compactBtnPadding,
+                    modifier = Modifier.heightIn(min = 24.dp),
                 ) {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(Res.string.bl_routine_manage), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (itemList.isEmpty()) {
+                Text(
+                    stringResource(Res.string.bl_no_custom_items),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    itemList.forEachIndexed { idx, item ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text(
-                                routine.name,
+                                text = item.name,
                                 style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.width(68.dp),
+                            )
+                            CompactOutlinedInput(
+                                value = itemValuesDraft.getOrElse(idx) { item.value },
+                                onValueChange = { next ->
+                                    itemValuesDraft = itemValuesDraft.toMutableList().also { list ->
+                                        if (idx in list.indices) list[idx] = next
+                                    }
+                                },
+                                placeholder = stringResource(Res.string.bl_item_value_hint),
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = {
-                                state.repository.createRoutineNote(diary, routine)
-                                state.selectDiary(diary)
-                            }) {
-                                Text(stringResource(Res.string.bl_record_action), style = MaterialTheme.typography.labelSmall)
-                            }
                         }
-                        val tags = routine.value.split(' ').filter { it.isNotBlank() }
-                        if (tags.isNotEmpty()) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                tags.forEach { tag ->
-                                    FilterChip(
-                                        selected = false,
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // 2. Daily Checklist (DiaryInfo.checkList)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(Res.string.bl_today_checklist_header),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { showManageDiaryTemplateDialog = true },
+                    contentPadding = compactBtnPadding,
+                    modifier = Modifier.heightIn(min = 24.dp),
+                ) {
+                    Text(stringResource(Res.string.bl_routine_manage), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (checkList.isEmpty()) {
+                Text(
+                    stringResource(Res.string.bl_no_checklist_items),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    checkList.forEachIndexed { idx, item ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val updated = checkList.mapIndexed { i, it ->
+                                        if (i == idx) it.copy(done = !item.done) else it
+                                    }
+                                    state.repository.updateDiaryInfo(diary.id, diaryInfo.copy(checkList = updated))
+                                    state.reloadDiaries()
+                                }
+                                .padding(vertical = 2.dp),
+                        ) {
+                            Checkbox(
+                                checked = item.done,
+                                onCheckedChange = { checked ->
+                                    val updated = checkList.mapIndexed { i, it ->
+                                        if (i == idx) it.copy(done = checked) else it
+                                    }
+                                    state.repository.updateDiaryInfo(diary.id, diaryInfo.copy(checkList = updated))
+                                    state.reloadDiaries()
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(item.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // 3. Quick routine logger (TYPE_ROUTINE)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(Res.string.bl_routine_logs_header),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { showManageRoutinesDialog = true },
+                    contentPadding = compactBtnPadding,
+                    modifier = Modifier.heightIn(min = 24.dp),
+                ) {
+                    Text(stringResource(Res.string.bl_routine_manage), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            if (state.routines.isEmpty()) {
+                Text(stringResource(Res.string.bl_no_routines), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.routines.forEach { routine ->
+                        val routineColorInt = routine.updatedTime.toInt()
+                        val hasRoutineColor = routineColorInt != 0
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (hasRoutineColor) {
+                                Color(routineColorInt).copy(alpha = 0.16f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = if (hasRoutineColor) {
+                                BorderStroke(1.dp, Color(routineColorInt).copy(alpha = 0.35f))
+                            } else {
+                                null
+                            },
+                            tonalElevation = if (hasRoutineColor) 0.dp else 1.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (routineColorInt != 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(10.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(routineColorInt)),
+                                        )
+                                    }
+                                    Text(
+                                        routine.name,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(
                                         onClick = {
-                                            state.repository.createRoutineNote(diary, routine, tag = tag)
+                                            state.repository.createRoutineNote(diary, routine)
                                             state.selectDiary(diary)
                                         },
-                                        label = { Text(tag, style = MaterialTheme.typography.labelSmall) },
-                                    )
+                                        contentPadding = compactBtnPadding,
+                                        modifier = Modifier.heightIn(min = 24.dp),
+                                    ) {
+                                        Text(stringResource(Res.string.bl_record_action), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                val tags = routine.value.split(' ').filter { it.isNotBlank() }
+                                if (tags.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        tags.forEach { tag ->
+                                            FilterChip(
+                                                selected = false,
+                                                onClick = {
+                                                    state.repository.createRoutineNote(diary, routine, tag = tag)
+                                                    state.selectDiary(diary)
+                                                },
+                                                label = { Text(tag, style = MaterialTheme.typography.labelSmall) },
+                                                modifier = Modifier.heightIn(min = 26.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -843,73 +1077,542 @@ fun DiaryRoutineInspectorPane(
                 }
             }
         }
+    }
 
-        HorizontalDivider()
-
-        // Diary checklist (DiaryInfo.checkList)
-        Text(stringResource(Res.string.bl_today_checklist_header), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        checkList.forEachIndexed { idx, item ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Checkbox(
-                    checked = item.done,
-                    onCheckedChange = { checked ->
-                        val updated = checkList.mapIndexed { i, it ->
-                            if (i == idx) it.copy(done = checked) else it
-                        }
-                        state.repository.updateDiaryInfo(diary.id, diaryInfo.copy(checkList = updated))
-                        state.reloadDiaries()
-                    },
-                )
-                Text(item.name, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(
-                value = newCheckItemDraft,
-                onValueChange = { newCheckItemDraft = it },
-                placeholder = { Text(stringResource(Res.string.bl_add_item_hint), style = MaterialTheme.typography.bodySmall) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                textStyle = MaterialTheme.typography.bodySmall,
+    if (showManageDiaryTemplateDialog) {
+        val initialTemplate = remember(diary.id, diary.info) {
+            val savedTemplate = state.repository.getDiaryTemplate()
+            DiaryInfoData(
+                itemList = if (itemList.isNotEmpty()) itemList else savedTemplate?.itemList.orEmpty(),
+                checkList = if (checkList.isNotEmpty()) checkList else savedTemplate?.checkList.orEmpty(),
             )
-            TextButton(
-                enabled = newCheckItemDraft.isNotBlank(),
-                onClick = {
-                    val updated = checkList + DiaryCheckItemData(name = newCheckItemDraft.trim(), done = false)
-                    state.repository.updateDiaryInfo(diary.id, diaryInfo.copy(checkList = updated))
-                    newCheckItemDraft = ""
-                    state.reloadDiaries()
-                },
-            ) { Text(stringResource(Res.string.bl_add)) }
+        }
+        DiaryTemplateManageDialog(
+            initialInfo = initialTemplate,
+            onSave = { updatedInfo, applyToNewDiaries ->
+                state.repository.updateDiaryInfo(diary.id, updatedInfo)
+                if (applyToNewDiaries) {
+                    state.repository.saveDiaryTemplate(updatedInfo)
+                }
+                state.reloadDiaries()
+                showManageDiaryTemplateDialog = false
+            },
+            onDismiss = { showManageDiaryTemplateDialog = false },
+        )
+    }
+
+    if (showManageRoutinesDialog) {
+        RoutineManageDialog(
+            routines = state.routines,
+            onAdd = { name, tags, colorInt ->
+                state.repository.createRoutine(name, tags, colorInt)
+                state.routines = state.repository.listRoutines()
+            },
+            onUpdate = { id, name, tags, colorInt ->
+                state.repository.updateRoutine(id, name, tags, colorInt)
+                state.routines = state.repository.listRoutines()
+            },
+            onDelete = { id ->
+                state.repository.deleteRoutine(id)
+                state.routines = state.repository.listRoutines()
+            },
+            onDismiss = { showManageRoutinesDialog = false },
+        )
+    }
+}
+
+private val ROUTINE_COLOR_PALETTE: List<Int> = listOf(
+    0, // None (transparent)
+    0xFF4A90E2.toInt(),
+    0xFF5C6BC0.toInt(),
+    0xFF7E57C2.toInt(),
+    0xFFEC407A.toInt(),
+    0xFFEF5350.toInt(),
+    0xFFFF7043.toInt(),
+    0xFFFFA726.toInt(),
+    0xFFFFCA28.toInt(),
+    0xFF66BB6A.toInt(),
+    0xFF26A69A.toInt(),
+    0xFF26C6DA.toInt(),
+    0xFF8D6E63.toInt(),
+    0xFF78909C.toInt(),
+)
+
+@Composable
+private fun RoutineManageDialog(
+    routines: List<SettingRecord>,
+    onAdd: (name: String, tags: String, colorInt: Int) -> Unit,
+    onUpdate: (id: Long, name: String, tags: String, colorInt: Int) -> Unit,
+    onDelete: (id: Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var showAddDialog by remember { mutableStateOf(false) }
+    var editingRoutine by remember { mutableStateOf<SettingRecord?>(null) }
+    var deletingRoutine by remember { mutableStateOf<SettingRecord?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.bl_routine_manage_title),
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { showAddDialog = true }) {
+                    Text(stringResource(Res.string.bl_add_routine_short))
+                }
+            }
+        },
+        text = {
+            if (routines.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.bl_no_routines),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    routines.forEach { routine ->
+                        val colorInt = routine.updatedTime.toInt()
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            tonalElevation = 1.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(if (colorInt != 0) Color(colorInt) else Color.Transparent)
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (colorInt != 0) Color.Black.copy(alpha = 0.15f) else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = CircleShape,
+                                        ),
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = routine.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (routine.value.isNotBlank()) {
+                                        Text(
+                                            text = routine.value,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { editingRoutine = routine }) {
+                                    Text(stringResource(Res.string.bl_edit), style = MaterialTheme.typography.labelSmall)
+                                }
+                                TextButton(onClick = { deletingRoutine = routine }) {
+                                    Text(
+                                        stringResource(Res.string.bl_delete),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text(stringResource(Res.string.bl_close))
+            }
+        },
+    )
+
+    if (showAddDialog) {
+        RoutineEditorDialog(
+            title = stringResource(Res.string.bl_add_routine_title),
+            confirmLabel = stringResource(Res.string.bl_add),
+            initialName = "",
+            initialTags = "",
+            initialColorInt = ROUTINE_COLOR_PALETTE[1],
+            onConfirm = { name, tags, colorInt ->
+                onAdd(name, tags, colorInt)
+                showAddDialog = false
+            },
+            onDismiss = { showAddDialog = false },
+        )
+    }
+
+    editingRoutine?.let { target ->
+        RoutineEditorDialog(
+            title = stringResource(Res.string.bl_edit_routine_title),
+            confirmLabel = stringResource(Res.string.bl_save),
+            initialName = target.name,
+            initialTags = target.value,
+            initialColorInt = target.updatedTime.toInt(),
+            onConfirm = { name, tags, colorInt ->
+                onUpdate(target.id, name, tags, colorInt)
+                editingRoutine = null
+            },
+            onDismiss = { editingRoutine = null },
+        )
+    }
+
+    deletingRoutine?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingRoutine = null },
+            title = { Text(stringResource(Res.string.bl_delete)) },
+            text = { Text(stringResource(Res.string.bl_delete_routine_msg, target.name)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDelete(target.id)
+                        deletingRoutine = null
+                    },
+                ) {
+                    Text(stringResource(Res.string.bl_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingRoutine = null }) {
+                    Text(stringResource(Res.string.bl_cancel))
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RoutineEditorDialog(
+    title: String,
+    confirmLabel: String,
+    initialName: String,
+    initialTags: String,
+    initialColorInt: Int,
+    onConfirm: (name: String, tags: String, colorInt: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    var tags by remember(initialTags) { mutableStateOf(initialTags) }
+    var selectedColorInt by remember(initialColorInt) { mutableStateOf(initialColorInt) }
+
+    val palette = remember(initialColorInt) {
+        if (initialColorInt != 0 && initialColorInt !in ROUTINE_COLOR_PALETTE) {
+            listOf(initialColorInt) + ROUTINE_COLOR_PALETTE
+        } else {
+            ROUTINE_COLOR_PALETTE
         }
     }
 
-    if (showAddRoutineDialog) {
-        var name by remember { mutableStateOf("") }
-        var tags by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAddRoutineDialog = false },
-            title = { Text(stringResource(Res.string.bl_add_routine_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(Res.string.bl_routine_name_required)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = tags, onValueChange = { tags = it }, label = { Text(stringResource(Res.string.bl_routine_tags_hint)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(Res.string.bl_routine_name_required)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = tags,
+                    onValueChange = { tags = it },
+                    label = { Text(stringResource(Res.string.bl_routine_tags_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = stringResource(Res.string.bl_routine_color_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    palette.forEach { colorInt ->
+                        val isSelected = selectedColorInt == colorInt
+                        val isNone = colorInt == 0
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(if (isNone) MaterialTheme.colorScheme.surfaceVariant else Color(colorInt))
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = CircleShape,
+                                )
+                                .clickable { selectedColorInt = colorInt },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isSelected) {
+                                Text(
+                                    text = "✓",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isNone) MaterialTheme.colorScheme.onSurface else Color.White,
+                                )
+                            } else if (isNone) {
+                                Text(
+                                    text = "∅",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
-            },
-            confirmButton = {
-                Button(
-                    enabled = name.isNotBlank(),
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = name.isNotBlank(),
+                onClick = { onConfirm(name.trim(), tags.trim(), selectedColorInt) },
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(Res.string.bl_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun DiaryTemplateManageDialog(
+    initialInfo: DiaryInfoData,
+    onSave: (updatedInfo: DiaryInfoData, applyToNewDiaries: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var items by remember(initialInfo) {
+        mutableStateOf(initialInfo.itemList.orEmpty())
+    }
+    var checks by remember(initialInfo) {
+        mutableStateOf(initialInfo.checkList.orEmpty())
+    }
+    var applyToNewDiaries by remember { mutableStateOf(true) }
+
+    ResizableBookLifeDialogWindow(
+        title = stringResource(Res.string.bl_diary_custom_manage_title),
+        prefKeyPrefix = "dialog_diary_custom_manage",
+        defaultWidth = 620.dp,
+        defaultHeight = 540.dp,
+        minWidth = 460.dp,
+        minHeight = 380.dp,
+        onCloseRequest = onDismiss,
+        actions = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Checkbox(
+                    checked = applyToNewDiaries,
+                    onCheckedChange = { applyToNewDiaries = it },
+                )
+                Text(
+                    text = stringResource(Res.string.bl_apply_on_new_diary),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.clickable { applyToNewDiaries = !applyToNewDiaries },
+                )
+            }
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(Res.string.bl_cancel))
+            }
+            Button(
+                onClick = {
+                    val cleanedItems = items
+                        .map { it.copy(name = it.name.trim(), value = it.value.trim(), size = it.size.coerceIn(1, 50)) }
+                        .filter { it.name.isNotEmpty() }
+                    val cleanedChecks = checks
+                        .map { it.copy(name = it.name.trim()) }
+                        .filter { it.name.isNotEmpty() }
+                    onSave(
+                        DiaryInfoData(
+                            itemList = cleanedItems,
+                            checkList = cleanedChecks,
+                        ),
+                        applyToNewDiaries,
+                    )
+                },
+            ) {
+                Text(stringResource(Res.string.bl_save))
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Section 1: Custom Items
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.bl_diary_custom_items_header),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
                     onClick = {
-                        state.repository.createRoutine(name, tags)
-                        state.routines = state.repository.listRoutines()
-                        showAddRoutineDialog = false
+                        items = items + DiaryItemData(name = "", value = "", size = 5)
                     },
-                ) { Text(stringResource(Res.string.bl_add)) }
-            },
-            dismissButton = { TextButton(onClick = { showAddRoutineDialog = false }) { Text(stringResource(Res.string.bl_cancel)) } },
-        )
+                ) {
+                    Text(stringResource(Res.string.bl_add_custom_item), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (items.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.bl_no_custom_items),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                items.forEachIndexed { idx, item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        CompactOutlinedInput(
+                            value = item.name,
+                            onValueChange = { next ->
+                                items = items.toMutableList().also { it[idx] = item.copy(name = next) }
+                            },
+                            placeholder = stringResource(Res.string.bl_item_name_hint),
+                            modifier = Modifier.weight(1.3f),
+                        )
+                        CompactOutlinedInput(
+                            value = item.value,
+                            onValueChange = { next ->
+                                items = items.toMutableList().also { it[idx] = item.copy(value = next) }
+                            },
+                            placeholder = stringResource(Res.string.bl_item_value_hint),
+                            modifier = Modifier.weight(1.2f),
+                        )
+                        CompactOutlinedInput(
+                            value = item.size.toString(),
+                            onValueChange = { next ->
+                                val parsed = next.filter(Char::isDigit).toIntOrNull() ?: 5
+                                items = items.toMutableList().also { it[idx] = item.copy(size = parsed) }
+                            },
+                            placeholder = stringResource(Res.string.bl_item_size_hint),
+                            modifier = Modifier.width(56.dp),
+                        )
+                        TextButton(
+                            onClick = {
+                                items = items.toMutableList().also { it.removeAt(idx) }
+                            },
+                        ) {
+                            Text(
+                                stringResource(Res.string.bl_delete),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // Section 2: Daily Checklist
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.bl_today_checklist_header),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = {
+                        checks = checks + DiaryCheckItemData(name = "", done = false)
+                    },
+                ) {
+                    Text(stringResource(Res.string.bl_add_checklist_item), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (checks.isEmpty()) {
+                Text(
+                    text = stringResource(Res.string.bl_no_checklist_items),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                checks.forEachIndexed { idx, item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Checkbox(
+                            checked = item.done,
+                            onCheckedChange = { checked ->
+                                checks = checks.toMutableList().also { it[idx] = item.copy(done = checked) }
+                            },
+                        )
+                        CompactOutlinedInput(
+                            value = item.name,
+                            onValueChange = { next ->
+                                checks = checks.toMutableList().also { it[idx] = item.copy(name = next) }
+                            },
+                            placeholder = stringResource(Res.string.bl_add_item_hint),
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                checks = checks.toMutableList().also { it.removeAt(idx) }
+                            },
+                        ) {
+                            Text(
+                                stringResource(Res.string.bl_delete),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

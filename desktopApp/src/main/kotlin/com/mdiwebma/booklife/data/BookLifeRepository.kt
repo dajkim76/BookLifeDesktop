@@ -565,15 +565,61 @@ class BookLifeRepository(
         val now = System.currentTimeMillis()
         val syncId = SyncIdGenerator.newId(now)
         val calTime = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli() + 12L * 3600_000L
+        val templateJson = getDiaryTemplate()?.let { template ->
+            bookLifeJson.encodeToString(
+                DiaryInfoData.serializer(),
+                DiaryInfoData(
+                    itemList = template.itemList?.map { it.copy(value = "") },
+                    checkList = template.checkList?.map { it.copy(done = false) },
+                ),
+            )
+        }
         val id = driver.insertAndReturnId(
             """
             INSERT INTO post
             (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down)
-            VALUES (?, ?, ?, ?, ?, ?, NULL, '', '', 0, 0, ?, 1)
+            VALUES (?, ?, ?, ?, ?, ?, ?, '', '', 0, 0, ?, 1)
             """.trimIndent(),
-            arrayOf(syncId, now, now, BookLifeConst.TYPE_DIARY, title, text, calTime),
+            arrayOf(syncId, now, now, BookLifeConst.TYPE_DIARY, title, text, templateJson, calTime),
         )
         return getPostById(id)!!
+    }
+
+    fun getDiaryTemplate(): DiaryInfoData? {
+        val raw = driver.query(
+            "SELECT value FROM main_settings WHERE sync_id = ? LIMIT 1",
+            arrayOf(DIARY_SETTINGS_SYNC_ID),
+        ) { it.getString(0) }.firstOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { bookLifeJson.decodeFromString(DiaryInfoData.serializer(), raw) }.getOrNull()
+    }
+
+    fun saveDiaryTemplate(template: DiaryInfoData) {
+        val normalized = DiaryInfoData(
+            itemList = template.itemList?.map { it.copy(value = "") },
+            checkList = template.checkList?.map { it.copy(done = false) },
+        )
+        val json = bookLifeJson.encodeToString(DiaryInfoData.serializer(), normalized)
+        val now = System.currentTimeMillis()
+        driver.inTransaction {
+            val existingId = driver.query(
+                "SELECT id FROM main_settings WHERE sync_id = ? LIMIT 1",
+                arrayOf(DIARY_SETTINGS_SYNC_ID),
+            ) { it.getLong(0) }.firstOrNull()
+            if (existingId != null) {
+                driver.exec(
+                    "UPDATE main_settings SET value = ?, updated_time = 0 WHERE id = ?",
+                    arrayOf(json, existingId),
+                )
+            } else {
+                driver.exec(
+                    """
+                    INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
+                    VALUES (?, ?, 0, ?, '', NULL, ?, NULL, 0)
+                    """.trimIndent(),
+                    arrayOf(DIARY_SETTINGS_SYNC_ID, now, BookLifeConst.TYPE_PLAN, json),
+                )
+            }
+        }
     }
 
     fun updateDiaryContent(postId: Long, title: String, text: String) {
@@ -689,6 +735,20 @@ class BookLifeRepository(
             arrayOf(syncId, now, colorInt.toLong(), BookLifeConst.TYPE_ROUTINE, name.trim(), tags.trim()),
         )
         return SettingRecord(id, syncId, now, colorInt.toLong(), BookLifeConst.TYPE_ROUTINE, name.trim(), null, tags.trim(), null, 0L)
+    }
+
+    fun updateRoutine(id: Long, name: String, tags: String, colorInt: Int) {
+        driver.exec(
+            "UPDATE main_settings SET name = ?, value = ?, updated_time = ? WHERE id = ? AND type = ?",
+            arrayOf(name.trim(), tags.trim(), colorInt.toLong(), id, BookLifeConst.TYPE_ROUTINE),
+        )
+    }
+
+    fun deleteRoutine(id: Long) {
+        driver.exec(
+            "DELETE FROM main_settings WHERE id = ? AND type = ?",
+            arrayOf(id, BookLifeConst.TYPE_ROUTINE),
+        )
     }
 
     fun createRoutineNote(post: PostRecord, routine: SettingRecord, tag: String = "", noteText: String = ""): CommentRecord {
@@ -1355,5 +1415,6 @@ class BookLifeRepository(
         private const val POST_COLUMNS =
             "id, sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down"
         private const val MISSION_SYNC_ID = "plan_mission"
+        private const val DIARY_SETTINGS_SYNC_ID = "diary_settings"
     }
 }

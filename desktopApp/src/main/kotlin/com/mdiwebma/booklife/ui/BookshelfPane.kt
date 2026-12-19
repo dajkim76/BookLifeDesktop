@@ -1043,8 +1043,8 @@ fun BookDetailPane(
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     val meta = buildList {
-                                        if ((noteInfo?.page ?: 0) > 0) add("p.${noteInfo!!.page}")
                                         add(dateFormat.format(Date(comment.createdTime)))
+                                        if ((noteInfo?.page ?: 0) > 0) add("p.${noteInfo!!.page}")
                                     }.joinToString(" · ")
                                     Text(
                                         meta,
@@ -1075,6 +1075,7 @@ fun BookDetailPane(
                                             .clickable {
                                                 state.repository.toggleCommentFavorite(comment.id, !comment.isFavorite)
                                                 state.selectBook(book)
+                                                state.reloadAllBookNotes()
                                             }
                                             .padding(horizontal = 6.dp),
                                     )
@@ -1220,6 +1221,7 @@ fun BookDetailPane(
                                 filename = finalFilename,
                             )
                             state.selectBook(book)
+                            state.reloadAllBookNotes()
                             editingNote = null
                         },
                     ) { Text(stringResource(Res.string.bl_save)) }
@@ -1271,8 +1273,9 @@ fun BookDetailPane(
                 book.title.takeIf { it.isNotBlank() },
                 bookInfo.bookItem?.author?.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
+            val noteInfo = noteComment.parsedBookNoteInfo()
             val attachedImg = remember(noteComment.id, bookImagesDir) {
-                noteComment.parsedBookNoteInfo()?.filename?.takeIf { it.isNotBlank() }?.let { fn ->
+                noteInfo?.filename?.takeIf { it.isNotBlank() }?.let { fn ->
                     BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, book.type, book.id, fn)
                         .takeIf { it.exists() && it.isFile }
                 }
@@ -1280,6 +1283,9 @@ fun BookDetailPane(
             TextStyleCardDialog(
                 initialQuote = noteComment.text,
                 initialFooter = footer,
+                book = book,
+                imagesRootDir = state.repository.imagesRootDir,
+                page = noteInfo?.page ?: 0,
                 attachedImageFile = attachedImg,
                 imagesBaseDir = bookImagesDir,
                 onDismiss = { textCardComment = null },
@@ -1328,6 +1334,7 @@ fun BookDetailPane(
                     pendingDeleteComment = null
                     state.repository.deleteComment(target.id)
                     state.selectBook(book)
+                    state.reloadAllBookNotes()
                 },
                 onDismiss = { pendingDeleteComment = null },
             )
@@ -1361,6 +1368,53 @@ private fun BookNoteSortIconButton(
                 BookNoteSortOrder.NEWEST_CREATED to stringResource(Res.string.bl_sort_newest),
                 BookNoteSortOrder.PAGE_ASC to stringResource(Res.string.bl_sort_page_asc),
                 BookNoteSortOrder.PAGE_DESC to stringResource(Res.string.bl_sort_page_desc),
+            ).forEach { (order, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (currentOrder == order) "✓ $label" else "   $label",
+                            fontWeight = if (currentOrder == order) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    onClick = {
+                        onSelectOrder(order)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+internal fun List<CommentRecord>.sortedByNoteDateOrder(order: AllBookNotesSortOrder): List<CommentRecord> = when (order) {
+    AllBookNotesSortOrder.OLDEST -> sortedWith(compareBy<CommentRecord> { it.createdTime }.thenBy { it.id })
+    AllBookNotesSortOrder.NEWEST -> sortedWith(compareByDescending<CommentRecord> { it.createdTime }.thenByDescending { it.id })
+}
+
+@Composable
+internal fun NoteDateSortIconButton(
+    currentOrder: AllBookNotesSortOrder,
+    onSelectOrder: (AllBookNotesSortOrder) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        Text(
+            text = "⇅",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { expanded = true }
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            listOf(
+                AllBookNotesSortOrder.OLDEST to stringResource(Res.string.bl_sort_oldest),
+                AllBookNotesSortOrder.NEWEST to stringResource(Res.string.bl_sort_newest),
             ).forEach { (order, label) ->
                 DropdownMenuItem(
                     text = {

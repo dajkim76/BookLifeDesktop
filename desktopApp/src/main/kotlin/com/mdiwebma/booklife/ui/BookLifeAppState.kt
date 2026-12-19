@@ -164,6 +164,8 @@ class BookLifeAppState(
     var writingSortOrder by mutableStateOf(PostSortOrder.RECENT_UPDATED)
     var bookNoteSortOrder by mutableStateOf(BookNoteSortOrder.NEWEST_CREATED)
     var allBookNotesSortOrder by mutableStateOf(AllBookNotesSortOrder.NEWEST)
+    var diaryNoteSortOrder by mutableStateOf(AllBookNotesSortOrder.NEWEST)
+    var writingNoteSortOrder by mutableStateOf(AllBookNotesSortOrder.NEWEST)
     var activePlanTab by mutableStateOf(PlanTab.MISSION)
     var showPlanningMission by mutableStateOf(true)
     var showPlanningAnnual by mutableStateOf(true)
@@ -394,6 +396,7 @@ class BookLifeAppState(
         if (text.isBlank() && filename.isNullOrBlank()) return
         repository.createBookNote(book, text.trim(), page, filename)
         selectedBookComments = repository.listCommentsForPost(book.id)
+        reloadAllBookNotes()
     }
 
     fun createNewWriting() {

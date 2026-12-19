@@ -1,5 +1,6 @@
 package com.mdiwebma.booklife.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -36,16 +39,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.denser.hyphen.ui.HyphenViewer
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.mdiwebma.booklife.data.BookLifeExportUtils
+import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -77,6 +82,9 @@ private fun java.awt.Color.toComposeColor(): Color = Color(red, green, blue, alp
 fun TextStyleCardDialog(
     initialQuote: String,
     initialFooter: String,
+    book: PostRecord? = null,
+    imagesRootDir: File? = null,
+    page: Int = 0,
     attachedImageFile: File? = null,
     imagesBaseDir: File? = null,
     onDismiss: () -> Unit,
@@ -88,6 +96,15 @@ fun TextStyleCardDialog(
     val pngDialogTitle = stringResource(Res.string.bl_save_png_dialog_title)
     val scope = rememberCoroutineScope()
     val graphicsLayer = rememberGraphicsLayer()
+
+    val appIconBitmap = remember {
+        runCatching {
+            Thread.currentThread().contextClassLoader
+                ?.getResourceAsStream("app_icon.png")
+                ?.use { ImageIO.read(it) }
+                ?.toComposeImageBitmap()
+        }.getOrNull()
+    }
 
     val theme = BookLifeExportUtils.TEXT_CARD_THEMES[selectedThemeIdx]
     val bgTop = remember(theme) { theme.bgTop.toComposeColor() }
@@ -123,25 +140,48 @@ fun TextStyleCardDialog(
                             drawLayer(graphicsLayer)
                         }
                         .background(Brush.linearGradient(listOf(bgTop, bgBottom)))
-                        .padding(horizontal = 24.dp, vertical = 22.dp),
+                        .padding(horizontal = 22.dp, vertical = 20.dp),
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            text = "“",
-                            color = accentColor,
-                            fontSize = 32.sp,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 28.sp,
-                        )
+                        // Top header: Book cover on left + book title on right
+                        if ((book != null && imagesRootDir != null) || footer.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                if (book != null && imagesRootDir != null) {
+                                    BookCoverThumbnail(
+                                        book = book,
+                                        imagesRootDir = imagesRootDir,
+                                        width = 42.dp,
+                                        height = 60.dp,
+                                    )
+                                }
+                                if (footer.isNotBlank()) {
+                                    Text(
+                                        text = footer,
+                                        color = textColor,
+                                        fontSize = 14.sp,
+                                        lineHeight = 19.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = accentColor.copy(alpha = 0.22f))
+                        }
 
                         if (renderedMarkdown.isNotBlank()) {
                             HyphenViewer(
                                 markdown = renderedMarkdown,
                                 modifier = Modifier.fillMaxWidth(),
+                                expandable = false,
                                 textStyle = TextStyle(
                                     fontSize = 14.sp,
                                     lineHeight = 22.sp,
@@ -163,14 +203,40 @@ fun TextStyleCardDialog(
                             )
                         }
 
-                        if (footer.isNotBlank()) {
-                            Spacer(Modifier.padding(top = 2.dp))
-                            Text(
-                                text = "— $footer",
-                                color = accentColor,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                        // Bottom footer: Page info on left + App icon & name on right
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (page > 0) {
+                                Text(
+                                    text = "p.$page",
+                                    color = accentColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (appIconBitmap != null) {
+                                    Image(
+                                        bitmap = appIconBitmap,
+                                        contentDescription = "BookLife",
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                    )
+                                }
+                                Text(
+                                    text = "BookLife",
+                                    color = accentColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 }

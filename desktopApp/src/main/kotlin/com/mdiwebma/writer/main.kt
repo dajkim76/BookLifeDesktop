@@ -131,6 +131,14 @@ fun main(args: Array<String>) = application {
             AllBookNotesSortOrder.entries.firstOrNull { it.name == savedAllBookNotesSort }?.let {
                 allBookNotesSortOrder = it
             }
+            val savedDiaryNoteSort = prefs.getStringOrNull("booklife_diary_note_sort")
+            AllBookNotesSortOrder.entries.firstOrNull { it.name == savedDiaryNoteSort }?.let {
+                diaryNoteSortOrder = it
+            }
+            val savedWritingNoteSort = prefs.getStringOrNull("booklife_writing_note_sort")
+            AllBookNotesSortOrder.entries.firstOrNull { it.name == savedWritingNoteSort }?.let {
+                writingNoteSortOrder = it
+            }
             val savedPlanTab = prefs.getStringOrNull("booklife_plan_tab")
             PlanTab.entries.firstOrNull { it.name == savedPlanTab }?.let {
                 activePlanTab = it
@@ -187,6 +195,16 @@ fun main(args: Array<String>) = application {
     LaunchedEffect(appState) {
         snapshotFlow { appState.allBookNotesSortOrder }.collectLatest { order ->
             prefs.putString("booklife_all_book_notes_sort", order.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.diaryNoteSortOrder }.collectLatest { order ->
+            prefs.putString("booklife_diary_note_sort", order.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.writingNoteSortOrder }.collectLatest { order ->
+            prefs.putString("booklife_writing_note_sort", order.name)
         }
     }
     LaunchedEffect(appState) {

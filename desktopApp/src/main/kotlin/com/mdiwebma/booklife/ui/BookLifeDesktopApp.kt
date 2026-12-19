@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -247,7 +248,26 @@ fun BookLifeDesktopApp(
                                 } else {
                                     stringResource(Res.string.bl_sync_disconnected)
                                 },
-                                modifier = Modifier.width(280.dp),
+                                overlayContent = {
+                                    val overlayLayer = state.activeSidebarLayer
+                                    if (overlayLayer != null) {
+                                        SidebarOverlayPanel(
+                                            layer = overlayLayer,
+                                            state = state,
+                                            isDark = isDark,
+                                            onAddBookshelf = { newCollectionDialogType = BookLifeConst.TYPE_BOOKSHELF },
+                                            onAddCategory = { newCollectionDialogType = BookLifeConst.TYPE_CATEGORY },
+                                            onAddFolder = { newCollectionDialogType = BookLifeConst.TYPE_FOLDER },
+                                            onRenameSetting = { renamingSetting = it },
+                                            onDeleteSetting = { pendingDeleteSetting = it },
+                                            onDismiss = { state.activeSidebarLayer = null },
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(start = 74.dp, top = 6.dp, end = 4.dp, bottom = 6.dp),
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.width(296.dp),
                             )
                             VerticalDivider()
                         }
@@ -329,10 +349,19 @@ fun BookLifeDesktopApp(
                                     NavSection.BOOK_NOTES -> {
                                         val noteBook = state.selectedBookNote?.book ?: state.selectedBook
                                         if (noteBook != null) {
+                                            val isSelectedBook = state.selectedBook?.id == noteBook.id
                                             BookDetailPane(
                                                 book = noteBook,
-                                                comments = state.repository.listCommentsForPost(noteBook.id),
-                                                backlinks = state.repository.listLinkedWritingsForBook(noteBook.syncId),
+                                                comments = if (isSelectedBook) {
+                                                    state.selectedBookComments
+                                                } else {
+                                                    state.repository.listCommentsForPost(noteBook.id)
+                                                },
+                                                backlinks = if (isSelectedBook) {
+                                                    state.selectedBookBacklinks
+                                                } else {
+                                                    state.repository.listLinkedWritingsForBook(noteBook.syncId)
+                                                },
                                                 state = state,
                                             )
                                         } else {
@@ -367,26 +396,6 @@ fun BookLifeDesktopApp(
                                 )
                             }
                         }
-                    }
-
-                    // Sidebar Overlay Layer (contained strictly within sidebar width: 42dp icon strip + 234dp + 4dp end = 280dp)
-                    val overlayLayer = if (state.showSidebar) state.activeSidebarLayer else null
-                    if (overlayLayer != null) {
-                        SidebarOverlayPanel(
-                            layer = overlayLayer,
-                            state = state,
-                            isDark = isDark,
-                            onAddBookshelf = { newCollectionDialogType = BookLifeConst.TYPE_BOOKSHELF },
-                            onAddCategory = { newCollectionDialogType = BookLifeConst.TYPE_CATEGORY },
-                            onAddFolder = { newCollectionDialogType = BookLifeConst.TYPE_FOLDER },
-                            onRenameSetting = { renamingSetting = it },
-                            onDeleteSetting = { pendingDeleteSetting = it },
-                            onDismiss = { state.activeSidebarLayer = null },
-                            modifier = Modifier
-                                .padding(start = 42.dp, top = 6.dp, bottom = 6.dp)
-                                .width(234.dp)
-                                .fillMaxHeight(),
-                        )
                     }
                 }
             }
@@ -568,83 +577,99 @@ fun BookLifeDesktopApp(
 private fun NavigationSidebar(
     state: BookLifeAppState,
     syncSummary: String,
+    overlayContent: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(vertical = 8.dp),
+            .background(MaterialTheme.colorScheme.surface),
     ) {
-        Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
         ) {
-            // Primary 4 sections
-            SidebarSectionRow(
-                label = "📚 ${stringResource(Res.string.bl_nav_bookshelf)}",
-                selected = state.activeSection == NavSection.BOOKSHELF,
-                trailing = "▸",
-                onClick = {
-                    state.activeSection = NavSection.BOOKSHELF
-                    state.activeSidebarLayer = if (state.activeSidebarLayer == SidebarOverlayLayer.BOOKSHELF) {
-                        null
-                    } else {
-                        SidebarOverlayLayer.BOOKSHELF
-                    }
-                },
-            )
-
-            SidebarSectionRow(
-                label = "📅 ${stringResource(Res.string.bl_nav_calendar)}",
-                selected = state.activeSection == NavSection.CALENDAR,
-                onClick = {
-                    state.activeSidebarLayer = null
-                    state.activeSection = NavSection.CALENDAR
-                },
-            )
-            SidebarSectionRow(
-                label = "📓 ${stringResource(Res.string.bl_nav_diary)}",
-                selected = state.activeSection == NavSection.DIARY,
-                onClick = {
-                    state.activeSidebarLayer = null
-                    state.activeSection = NavSection.DIARY
-                },
-            )
-            SidebarSectionRow(
-                label = "✍️ ${stringResource(Res.string.bl_nav_writing)}",
-                selected = state.activeSection == NavSection.WRITING,
-                trailing = "▸",
-                onClick = {
-                    state.activeSection = NavSection.WRITING
-                    state.activeSidebarLayer = if (state.activeSidebarLayer == SidebarOverlayLayer.WRITING) {
-                        null
-                    } else {
-                        SidebarOverlayLayer.WRITING
-                    }
-                },
-            )
-
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(8.dp))
-
-            // Secondary sections
-            listOf(
-                NavSection.BOOK_NOTES,
-                NavSection.REPORT,
-                NavSection.PLANNING,
-                NavSection.IMAGES,
-            ).forEach { section ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { if (state.activeSidebarLayer != null) state.activeSidebarLayer = null },
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                // Primary 4 sections
                 SidebarSectionRow(
-                    label = "${section.icon} ${section.labelRes()}",
-                    selected = state.activeSection == section,
+                    label = "📚 ${stringResource(Res.string.bl_nav_bookshelf)}",
+                    selected = state.activeSection == NavSection.BOOKSHELF,
+                    trailing = "▸",
                     onClick = {
-                        state.activeSidebarLayer = null
-                        state.activeSection = section
+                        state.activeSection = NavSection.BOOKSHELF
+                        state.activeSidebarLayer = if (state.activeSidebarLayer == SidebarOverlayLayer.BOOKSHELF) {
+                            null
+                        } else {
+                            SidebarOverlayLayer.BOOKSHELF
+                        }
                     },
                 )
+
+                SidebarSectionRow(
+                    label = "📅 ${stringResource(Res.string.bl_nav_calendar)}",
+                    selected = state.activeSection == NavSection.CALENDAR,
+                    onClick = {
+                        state.activeSidebarLayer = null
+                        state.activeSection = NavSection.CALENDAR
+                    },
+                )
+                SidebarSectionRow(
+                    label = "📓 ${stringResource(Res.string.bl_nav_diary)}",
+                    selected = state.activeSection == NavSection.DIARY,
+                    onClick = {
+                        state.activeSidebarLayer = null
+                        state.activeSection = NavSection.DIARY
+                    },
+                )
+                SidebarSectionRow(
+                    label = "✍️ ${stringResource(Res.string.bl_nav_writing)}",
+                    selected = state.activeSection == NavSection.WRITING,
+                    trailing = "▸",
+                    onClick = {
+                        state.activeSection = NavSection.WRITING
+                        state.activeSidebarLayer = if (state.activeSidebarLayer == SidebarOverlayLayer.WRITING) {
+                            null
+                        } else {
+                            SidebarOverlayLayer.WRITING
+                        }
+                    },
+                )
+
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+
+                // Secondary sections
+                listOf(
+                    NavSection.BOOK_NOTES,
+                    NavSection.REPORT,
+                    NavSection.PLANNING,
+                    NavSection.IMAGES,
+                ).forEach { section ->
+                    SidebarSectionRow(
+                        label = "${section.icon} ${section.labelRes()}",
+                        selected = state.activeSection == section,
+                        onClick = {
+                            state.activeSidebarLayer = null
+                            state.activeSection = section
+                        },
+                    )
+                }
             }
+
+            overlayContent()
         }
 
         state.readingTimer?.let { timer ->
@@ -657,7 +682,17 @@ private fun NavigationSidebar(
         }
 
         HorizontalDivider()
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { if (state.activeSidebarLayer != null) state.activeSidebarLayer = null },
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
                 text = syncSummary,
                 style = MaterialTheme.typography.labelSmall,
@@ -702,7 +737,11 @@ private fun SidebarOverlayPanel(
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
         shadowElevation = 12.dp,
-        modifier = modifier,
+        modifier = modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+        ),
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(vertical = 10.dp)) {
             when (layer) {

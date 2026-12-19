@@ -366,6 +366,13 @@ fun WritingEditorPane(
                 onClick = { activeWritingTab = 1 },
                 label = { Text(stringResource(Res.string.bl_tab_writing_notes, writingComments.size), style = MaterialTheme.typography.labelSmall) },
             )
+            if (activeWritingTab == 1) {
+                Spacer(Modifier.weight(1f))
+                NoteDateSortIconButton(
+                    currentOrder = state.writingNoteSortOrder,
+                    onSelectOrder = { state.writingNoteSortOrder = it },
+                )
+            }
         }
         HorizontalDivider()
 
@@ -459,11 +466,16 @@ fun WritingEditorPane(
             HorizontalDivider()
 
             // Writing Notes Timeline (Markdown + Images + Edit)
+            val sortedWritingComments = remember(writingComments, state.writingNoteSortOrder) {
+                writingComments.sortedByNoteDateOrder(state.writingNoteSortOrder)
+            }
+            val writingNotesListState = remember(post.id, state.writingNoteSortOrder) { LazyListState(0, 0) }
             LazyColumn(
+                state = writingNotesListState,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (writingComments.isEmpty()) {
+                if (sortedWritingComments.isEmpty()) {
                     item {
                         Text(
                             stringResource(Res.string.bl_no_writing_notes),
@@ -473,7 +485,7 @@ fun WritingEditorPane(
                         )
                     }
                 } else {
-                    items(writingComments, key = { it.id }) { comment ->
+                    items(sortedWritingComments, key = { it.id }) { comment ->
                         val attachedFile = remember(comment.id, comment.info, postImagesDir) {
                             comment.attachedFilename()?.let { fn ->
                                 BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, post.type, post.id, fn)
@@ -503,16 +515,6 @@ fun WritingEditorPane(
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
                                             .clickable { editingNote = comment }
-                                            .padding(horizontal = 6.dp),
-                                    )
-                                    Text(
-                                        text = if (comment.isFavorite) "★" else "☆",
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .clickable {
-                                                state.repository.toggleCommentFavorite(comment.id, !comment.isFavorite)
-                                                state.selectWriting(post)
-                                            }
                                             .padding(horizontal = 6.dp),
                                     )
                                     Text(

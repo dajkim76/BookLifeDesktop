@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,6 +113,7 @@ private val PIE_PALETTE = listOf(
     Color(0xFF8D6E63),
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReportDashboardPane(
     state: BookLifeAppState,
@@ -296,15 +299,44 @@ fun ReportDashboardPane(
                             Text(stringResource(Res.string.bl_no_read_logs_month), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
                             monthLogs.entries.sortedByDescending { it.key }.forEach { (day, summary) ->
-                                val fallbackBookList = summary.bookMinutes.entries.map { (bId, mins) ->
-                                    val title = state.repository.getPostById(bId)?.title ?: stringResource(Res.string.bl_book_fallback, bId)
-                                    "$title (${stringResource(Res.string.bl_duration_min, mins)})"
+                                val bookEntries = summary.bookMinutes.entries.map { (bId, mins) ->
+                                    Triple(bId, state.repository.getPostById(bId), mins)
                                 }
-                                val bookNames = fallbackBookList.joinToString(", ")
-                                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
                                     Text(LocalDate.of(selectedYear, month, day).format(dayFmt), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(80.dp))
                                     Text(stringResource(Res.string.bl_duration_min, summary.totalMinutes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(64.dp))
-                                    Text(bookNames, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    FlowRow(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        bookEntries.forEach { (bId, book, mins) ->
+                                            val title = book?.title?.ifBlank { stringResource(Res.string.bl_untitled) }
+                                                ?: stringResource(Res.string.bl_book_fallback, bId)
+                                            val label = "$title (${stringResource(Res.string.bl_duration_min, mins)})"
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (book != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = if (book != null) {
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(4.dp))
+                                                        .clickable {
+                                                            state.activeSection = NavSection.BOOKSHELF
+                                                            state.selectBook(book)
+                                                        }
+                                                        .padding(horizontal = 2.dp)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

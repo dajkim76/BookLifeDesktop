@@ -269,7 +269,7 @@
     <string name="bl_no_writings">No writings yet.</string>
     <string name="bl_writing_title_hint">Enter title</string>
     <string name="bl_link_book">📚 Link Book</string>
-    <string name="bl_tab_writing_body">✍️ Body (Markdown)</string>
+    <string name="bl_tab_writing_body">✍️ Body</string>
     <string name="bl_tab_writing_notes">📝 Notes (%1$d)</string>
     <string name="bl_writing_note_hint">Write a note in Markdown (images &amp; formatting supported)...</string>
     <string name="bl_no_writing_notes">No notes yet.</string>
@@ -317,9 +317,24 @@
     <string name="bl_add_routine_short">+ Routine</string>
     <string name="bl_no_routines">No routines registered.</string>
     <string name="bl_record_action">Log</string>
-    <string name="bl_today_checklist_header">Today\'s Checklist</string>
+    <string name="bl_today_checklist_header">Daily Checklist</string>
+    <string name="bl_diary_custom_items_header">Custom Items</string>
+    <string name="bl_diary_custom_manage_title">Manage Custom Items &amp; Checklist</string>
+    <string name="bl_no_custom_items">No custom items yet.</string>
+    <string name="bl_no_checklist_items">No checklist items yet.</string>
+    <string name="bl_add_custom_item">+ Add Item</string>
+    <string name="bl_add_checklist_item">+ Add Checklist</string>
+    <string name="bl_item_name_hint">Item name (e.g. Weather, Weight)</string>
+    <string name="bl_item_value_hint">Value</string>
+    <string name="bl_item_size_hint">Size</string>
+    <string name="bl_apply_on_new_diary">Apply as default for new diaries (synced)</string>
     <string name="bl_add_item_hint">Add item</string>
     <string name="bl_add_routine_title">Add New Routine</string>
+    <string name="bl_edit_routine_title">Edit Routine</string>
+    <string name="bl_routine_manage">Manage</string>
+    <string name="bl_routine_manage_title">Manage Routines</string>
+    <string name="bl_routine_color_label">Color</string>
+    <string name="bl_delete_routine_msg">Delete routine \'%1$s\'?</string>
     <string name="bl_routine_name_required">Routine Name *</string>
     <string name="bl_routine_tags_hint">Tags (space-separated, optional)</string>
 

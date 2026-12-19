@@ -317,8 +317,8 @@ fun BookNotesFeedPane(
                             )
                         }
                         val meta = buildList {
-                            if ((noteInfo?.page ?: 0) > 0) add("p.${noteInfo!!.page}")
                             add(dateFmt.format(Date(item.comment.createdTime)))
+                            if ((noteInfo?.page ?: 0) > 0) add("p.${noteInfo!!.page}")
                         }.joinToString(" · ")
                         Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -441,8 +441,9 @@ fun BookNotesFeedPane(
         val bookImagesDir = remember(target.book.id, target.book.type) {
             File(state.repository.imagesRootDir, target.book.postDir)
         }
+        val noteInfo = target.comment.parsedBookNoteInfo()
         val attachedImg = remember(target.comment.id, bookImagesDir) {
-            target.comment.parsedBookNoteInfo()?.filename?.takeIf { it.isNotBlank() }?.let { fn ->
+            noteInfo?.filename?.takeIf { it.isNotBlank() }?.let { fn ->
                 BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, target.book.type, target.book.id, fn)
                     .takeIf { it.exists() && it.isFile }
             }
@@ -450,6 +451,9 @@ fun BookNotesFeedPane(
         TextStyleCardDialog(
             initialQuote = target.comment.text,
             initialFooter = footer,
+            book = target.book,
+            imagesRootDir = state.repository.imagesRootDir,
+            page = noteInfo?.page ?: 0,
             attachedImageFile = attachedImg,
             imagesBaseDir = bookImagesDir,
             onDismiss = { cardItem = null },

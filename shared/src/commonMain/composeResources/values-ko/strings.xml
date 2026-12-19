@@ -269,7 +269,7 @@
     <string name="bl_no_writings">작성된 글이 없습니다.</string>
     <string name="bl_writing_title_hint">제목을 입력하세요</string>
     <string name="bl_link_book">📚 책 연결</string>
-    <string name="bl_tab_writing_body">✍️ 본문 (마크다운)</string>
+    <string name="bl_tab_writing_body">✍️ 본문</string>
     <string name="bl_tab_writing_notes">📝 글 노트 (%1$d)</string>
     <string name="bl_writing_note_hint">글 노트를 마크다운으로 작성하세요 (이미지·서식 지원)...</string>
     <string name="bl_no_writing_notes">아직 작성된 글 노트가 없습니다.</string>
@@ -317,9 +317,24 @@
     <string name="bl_add_routine_short">+ 루틴</string>
     <string name="bl_no_routines">등록된 루틴이 없습니다.</string>
     <string name="bl_record_action">기록</string>
-    <string name="bl_today_checklist_header">오늘의 체크리스트</string>
+    <string name="bl_today_checklist_header">데일리 체크리스트</string>
+    <string name="bl_diary_custom_items_header">사용자 정의 항목</string>
+    <string name="bl_diary_custom_manage_title">사용자 정의 항목 · 체크리스트 관리</string>
+    <string name="bl_no_custom_items">등록된 항목이 없습니다.</string>
+    <string name="bl_no_checklist_items">등록된 체크리스트가 없습니다.</string>
+    <string name="bl_add_custom_item">+ 항목 추가</string>
+    <string name="bl_add_checklist_item">+ 체크리스트 추가</string>
+    <string name="bl_item_name_hint">항목 이름 (예: 날씨, 체중)</string>
+    <string name="bl_item_value_hint">값</string>
+    <string name="bl_item_size_hint">크기</string>
+    <string name="bl_apply_on_new_diary">새 일기에도 기본 항목으로 적용 (동기화)</string>
     <string name="bl_add_item_hint">항목 추가</string>
     <string name="bl_add_routine_title">새 루틴 추가</string>
+    <string name="bl_edit_routine_title">루틴 편집</string>
+    <string name="bl_routine_manage">관리</string>
+    <string name="bl_routine_manage_title">루틴 관리</string>
+    <string name="bl_routine_color_label">색상</string>
+    <string name="bl_delete_routine_msg">\'%1$s\' 루틴을 삭제할까요?</string>
     <string name="bl_routine_name_required">루틴 이름 *</string>
     <string name="bl_routine_tags_hint">태그 (공백 구분, 선택)</string>
 

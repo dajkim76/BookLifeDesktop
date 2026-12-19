@@ -213,3 +213,21 @@ compose.desktop {
         }
     }
 }
+
+val releaseDmgSourceDir = layout.buildDirectory.dir("compose/binaries/main-release/dmg")
+val releaseDmgOutputDir = rootProject.layout.projectDirectory.dir("output")
+
+tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
+    val srcDirProvider = releaseDmgSourceDir
+    val outDir = releaseDmgOutputDir.asFile
+    doLast {
+        val srcDir = srcDirProvider.get().asFile
+        if (srcDir.exists()) {
+            outDir.mkdirs()
+            srcDir.listFiles { file -> file.isFile && file.extension.equals("dmg", ignoreCase = true) }
+                ?.forEach { dmg ->
+                    dmg.copyTo(outDir.resolve(dmg.name), overwrite = true)
+                }
+        }
+    }
+}

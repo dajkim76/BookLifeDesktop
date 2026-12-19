@@ -155,6 +155,7 @@
     <string name="bl_favorite">즐겨찾기</string>
     <string name="bl_favorite_star">★ 즐겨찾기</string>
     <string name="bl_search_cmd_k">🔍 통합 검색 (Cmd+K)</string>
+    <string name="bl_today_diary">+ 오늘 일기</string>
     <string name="bl_new_writing">+ 새 글</string>
     <string name="bl_add_book">+ 책 추가</string>
     <string name="bl_split_on">분할 보기</string>
@@ -209,7 +210,7 @@
     <string name="bl_read_state_done">완독</string>
     <string name="bl_read_state_ready">읽고 싶은</string>
     <string name="bl_read_state_stop">중단</string>
-    <string name="bl_read_state_none">미지정</string>
+    <string name="bl_read_state_none">상태 없음</string>
     <string name="bl_theme_system">시스템 설정</string>
     <string name="bl_theme_light">라이트</string>
     <string name="bl_theme_dark">다크</string>
@@ -234,7 +235,7 @@
     <string name="bl_bookshelf_label">태그: %1$s</string>
     <string name="bl_page_short">페이지</string>
     <string name="bl_tab_book_notes">📝 독서 노트 (%1$d)</string>
-    <string name="bl_tab_book_memo">✍️ 책 메모 (마크다운)</string>
+    <string name="bl_tab_book_memo">✍️ 책 메모</string>
     <string name="bl_memo_title_hint">메모 제목을 입력하세요</string>
     <string name="bl_book_note_hint">독서 노트를 마크다운으로 작성하세요 (이미지·서식 지원)...</string>
     <string name="bl_save_note">노트 저장</string>
@@ -397,6 +398,11 @@
     <string name="bl_plan_annual">연간 목표</string>
     <string name="bl_plan_monthly">월간 계획</string>
     <string name="bl_plan_weekly">주간 실행</string>
+    <string name="bl_plan_annual_fmt">%1$d년 연간 계획</string>
+    <string name="bl_plan_monthly_fmt">%1$s 계획</string>
+    <string name="bl_plan_weekly_fmt">%1$d주차</string>
+    <string name="bl_plan_no_content">내용이 없습니다. 클릭해서 작성하세요.</string>
+    <string name="bl_plan_this_week">이번 주</string>
     <string name="bl_planning_title">🎯 사명서 · 플래닝</string>
     <string name="bl_month_num_label">%1$d월</string>
     <string name="bl_week_num_label">%1$d주차</string>
@@ -506,6 +512,8 @@
     <string name="bl_sync_exit_blocked_msg">Google Drive 동기화가 진행 중입니다. 동기화가 완료된 후 앱을 종료해 주세요.</string>
     <string name="bl_sort_page_asc">페이지순</string>
     <string name="bl_sort_page_desc">페이지 역순</string>
+    <string name="bl_sort_newest_date">최근 날짜순</string>
+    <string name="bl_sort_oldest_date">오래된 날짜순</string>
     <string name="bl_read_state_empty">상태 없음</string>
     <string name="bl_category_empty">분류 없음</string>
     <string name="bl_chart_monthly_pages">%1$d년 월별 읽은 페이지</string>

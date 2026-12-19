@@ -15,14 +15,19 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import org.w3c.dom.Element
+import org.xml.sax.InputSource
+import java.io.StringReader
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import javax.xml.parsers.DocumentBuilderFactory
 
 enum class BookSearchProvider(val label: String) {
     KAKAO("카카오"),
     YES24("YES24"),
+    NATIONAL_LIBRARY("국립도서관"),
     GOOGLE("Google"),
     OPEN_LIBRARY("Open Library"),
 }
@@ -52,6 +57,7 @@ object BookSearchApi {
                 when (provider) {
                     BookSearchProvider.KAKAO -> searchKakao(trimmed)
                     BookSearchProvider.YES24 -> searchYes24(trimmed)
+                    BookSearchProvider.NATIONAL_LIBRARY -> searchNationalLibrary(trimmed)
                     BookSearchProvider.GOOGLE -> searchGoogle(trimmed)
                     BookSearchProvider.OPEN_LIBRARY -> searchOpenLibrary(trimmed)
                 }
@@ -124,6 +130,64 @@ object BookSearchApi {
                 )
             }
         }
+    }
+
+    private fun searchNationalLibrary(query: String): List<BookItemData> {
+        val url = "${PROXY_BASE_URL}nl/search.do".toHttpUrl().newBuilder()
+            .addQueryParameter("apiType", "xml")
+            .addQueryParameter("pageSize", "30")
+            .addQueryParameter("kwd", query)
+            .addQueryParameter("category", "도서")
+            .build()
+        val xml = executeGet(url.toString())
+        if (xml.isBlank()) return emptyList()
+        val document = DocumentBuilderFactory.newInstance()
+            .newDocumentBuilder()
+            .parse(InputSource(StringReader(xml)))
+        val itemNodes = document.getElementsByTagName("item")
+        val items = mutableListOf<BookItemData>()
+        for (i in 0 until itemNodes.length) {
+            val el = itemNodes.item(i) as? Element ?: continue
+            val title = stripHtml(el.childText("title_info"))
+            if (title.isBlank()) continue
+            val pubInfo = stripHtml(el.childText("pub_info"))
+            items.add(
+                BookItemData(
+                    title = title,
+                    author = stripHtml(el.childText("author_info")),
+                    publisher = pubInfo,
+                    pubdate = el.childText("pub_year_info"),
+                    isbn = el.childText("isbn"),
+                    image = sanitizeNlImageUrl(el.childText("image_url")),
+                    description = "",
+                    link = buildNlDetailUrl(el.childText("detail_link")),
+                ),
+            )
+        }
+        return items
+    }
+
+    private fun Element.childText(tagName: String): String {
+        val nodes = getElementsByTagName(tagName)
+        if (nodes.length == 0) return ""
+        return nodes.item(0).textContent?.trim().orEmpty()
+    }
+
+    private fun buildNlDetailUrl(detailLink: String): String {
+        val trimmed = detailLink.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+        return "https://www.nl.go.kr/" + trimmed.trimStart('/')
+    }
+
+    private fun sanitizeNlImageUrl(imageUrl: String): String {
+        val trimmed = imageUrl.trim()
+        if (trimmed.isEmpty()) return ""
+        val withoutTrailingSlash = trimmed.trimEnd('/')
+        if (withoutTrailingSlash == "http://cover.nl.go.kr" || withoutTrailingSlash == "https://cover.nl.go.kr") {
+            return ""
+        }
+        return trimmed
     }
 
     private fun searchGoogle(query: String): List<BookItemData> {

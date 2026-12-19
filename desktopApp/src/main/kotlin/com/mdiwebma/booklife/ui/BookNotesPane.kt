@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -71,6 +72,8 @@ import writer.shared.generated.resources.bl_no_notes_found
 import writer.shared.generated.resources.bl_page_short
 import writer.shared.generated.resources.bl_save
 import writer.shared.generated.resources.bl_search_all_notes_hint
+import writer.shared.generated.resources.bl_sort_newest_date
+import writer.shared.generated.resources.bl_sort_oldest_date
 import writer.shared.generated.resources.bl_unfavorite
 
 @Composable
@@ -98,7 +101,11 @@ fun BookNotesFeedPane(
                 showClearButton = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 FilterChip(
                     selected = !state.bookNotesFavoriteOnly,
                     onClick = {
@@ -115,6 +122,50 @@ fun BookNotesFeedPane(
                     },
                     label = { Text(stringResource(Res.string.bl_favorite_star), style = MaterialTheme.typography.labelSmall) },
                 )
+                Spacer(Modifier.weight(1f))
+                var sortMenuExpanded by remember { mutableStateOf(false) }
+                Box {
+                    Text(
+                        text = "⇅",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { sortMenuExpanded = true }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = (if (state.allBookNotesSortOrder == AllBookNotesSortOrder.NEWEST) "✓ " else "   ") +
+                                        stringResource(Res.string.bl_sort_newest_date),
+                                )
+                            },
+                            onClick = {
+                                state.allBookNotesSortOrder = AllBookNotesSortOrder.NEWEST
+                                state.reloadAllBookNotes()
+                                sortMenuExpanded = false
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = (if (state.allBookNotesSortOrder == AllBookNotesSortOrder.OLDEST) "✓ " else "   ") +
+                                        stringResource(Res.string.bl_sort_oldest_date),
+                                )
+                            },
+                            onClick = {
+                                state.allBookNotesSortOrder = AllBookNotesSortOrder.OLDEST
+                                state.reloadAllBookNotes()
+                                sortMenuExpanded = false
+                            },
+                        )
+                    }
+                }
             }
         }
         HorizontalDivider()

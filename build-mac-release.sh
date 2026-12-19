@@ -13,15 +13,16 @@ fi
 
 ./gradlew :desktopApp:createReleaseDistributable
 
-APP_PATH="desktopApp/build/compose/binaries/main-release/app/BookLife Desktop.app"
+APP_NAME="BookLife"
+APP_PATH="desktopApp/build/compose/binaries/main-release/app/${APP_NAME}.app"
 if [[ ! -d "$APP_PATH" ]]; then
     echo "Error: App bundle not found at $APP_PATH" >&2
     exit 1
 fi
 
 APP_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Contents/Info.plist" 2>/dev/null || echo "1.0.0")
-DMG_DIR="desktopApp/build/compose/binaries/main-release/dmg"
-DMG_PATH="$DMG_DIR/BookLife Desktop-${APP_VERSION}.dmg"
+DMG_DIR="output"
+DMG_PATH="$DMG_DIR/${APP_NAME}-${APP_VERSION}.dmg"
 STAGING_DIR="desktopApp/build/compose/binaries/main-release/dmg-staging"
 
 echo ""
@@ -33,9 +34,9 @@ echo ""
 echo "Creating DMG at $DMG_PATH..."
 rm -rf "$STAGING_DIR" "$DMG_PATH"
 mkdir -p "$DMG_DIR" "$STAGING_DIR"
-ditto "$APP_PATH" "$STAGING_DIR/BookLife Desktop.app"
+ditto "$APP_PATH" "$STAGING_DIR/${APP_NAME}.app"
 ln -s /Applications "$STAGING_DIR/Applications"
-hdiutil create -volname "BookLife Desktop" -srcfolder "$STAGING_DIR" -ov -format UDZO "$DMG_PATH"
+hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING_DIR" -ov -format UDZO "$DMG_PATH"
 rm -rf "$STAGING_DIR"
 codesign --force --sign "$SIGN_IDENTITY" "$DMG_PATH"
 

@@ -102,6 +102,7 @@ import writer.shared.generated.resources.bl_new_bookshelf
 import writer.shared.generated.resources.bl_new_category
 import writer.shared.generated.resources.bl_new_folder
 import writer.shared.generated.resources.bl_new_writing
+import writer.shared.generated.resources.bl_today_diary
 import writer.shared.generated.resources.bl_read_state_empty
 import writer.shared.generated.resources.bl_rename
 import writer.shared.generated.resources.bl_rename_title
@@ -195,6 +196,9 @@ fun BookLifeDesktopApp(
                             Text(stringResource(Res.string.bl_search_cmd_k), style = MaterialTheme.typography.labelMedium)
                         }
                         Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { state.openOrCreateDiary() }) {
+                            Text(stringResource(Res.string.bl_today_diary), style = MaterialTheme.typography.labelMedium)
+                        }
                         TextButton(onClick = { state.createNewWriting() }) {
                             Text(stringResource(Res.string.bl_new_writing), style = MaterialTheme.typography.labelMedium)
                         }

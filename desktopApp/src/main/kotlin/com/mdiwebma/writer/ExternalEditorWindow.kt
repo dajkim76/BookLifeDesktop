@@ -52,6 +52,7 @@ fun ExternalEditorWindow(
     isMac: Boolean,
     appIconPainter: Painter?,
     pendingFilePaths: List<String>,
+    focusRequestNonce: Int = 0,
     onPendingFilesConsumed: () -> Unit,
     onCloseWindow: () -> Unit,
 ) {
@@ -171,6 +172,16 @@ fun ExternalEditorWindow(
         title = stringResource(Res.string.bl_external_editor_title),
         icon = appIconPainter,
     ) {
+        LaunchedEffect(focusRequestNonce) {
+            if (focusRequestNonce > 0) {
+                if (windowState.isMinimized) {
+                    windowState.isMinimized = false
+                }
+                window.toFront()
+                window.requestFocus()
+            }
+        }
+
         MenuBar {
             Menu(stringResource(Res.string.menu_file)) {
                 Item(

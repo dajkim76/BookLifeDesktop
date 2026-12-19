@@ -66,6 +66,11 @@ enum class BookNoteSortOrder {
     PAGE_DESC,
 }
 
+enum class AllBookNotesSortOrder {
+    NEWEST,
+    OLDEST,
+}
+
 enum class PlanTab {
     MISSION,
     ANNUAL,
@@ -158,7 +163,10 @@ class BookLifeAppState(
     var bookSortOrder by mutableStateOf(PostSortOrder.RECENT_UPDATED)
     var writingSortOrder by mutableStateOf(PostSortOrder.RECENT_UPDATED)
     var bookNoteSortOrder by mutableStateOf(BookNoteSortOrder.NEWEST_CREATED)
+    var allBookNotesSortOrder by mutableStateOf(AllBookNotesSortOrder.NEWEST)
     var activePlanTab by mutableStateOf(PlanTab.MISSION)
+    var showPlanningMission by mutableStateOf(true)
+    var showPlanningAnnual by mutableStateOf(true)
     var showSettingsDialog by mutableStateOf(false)
     var showMarkdownEditorSettingsDialog by mutableStateOf(false)
     var showAddBookDialog by mutableStateOf(false)
@@ -480,6 +488,7 @@ class BookLifeAppState(
         allBookNotes = repository.listAllBookNotes(
             searchQuery = bookNotesSearchQuery,
             favoriteOnly = bookNotesFavoriteOnly,
+            oldestFirst = allBookNotesSortOrder == AllBookNotesSortOrder.OLDEST,
         )
         val currentId = selectedBookNote?.comment?.id
         selectedBookNote = if (currentId != null) {

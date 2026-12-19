@@ -236,7 +236,7 @@ class BookLifeRepository(
             ),
         )
         val tokens = buildList {
-            add(readState)
+            if (readState.isNotBlank() && readState != BookLifeConst.READ_STATE_NONE) add(readState)
             if (!bookshelfToken.isNullOrBlank()) add(bookshelfToken)
             val cleanIsbn = bookItem.isbn.replace("-", "").trim()
             if (cleanIsbn.isNotBlank()) {
@@ -280,7 +280,7 @@ class BookLifeRepository(
             ),
         )
         val tokens = buildList {
-            add(readState)
+            if (readState.isNotBlank() && readState != BookLifeConst.READ_STATE_NONE) add(readState)
             if (!bookshelfToken.isNullOrBlank()) add(bookshelfToken)
         }
         val appTag = tokens.joinToString(" ")
@@ -308,8 +308,14 @@ class BookLifeRepository(
         val now = System.currentTimeMillis()
         val existing = getPostById(postId) ?: return
         val otherTokens = existing.appTag.split(' ')
-            .filter { it.isNotBlank() && it !in BookLifeConst.ALL_READ_STATES && !it.startsWith(BookLifeConst.BOOKSHELF_PREFIX) }
-        val newAppTag = (listOf(readState) + bookshelfTokens + otherTokens).distinct().joinToString(" ")
+            .filter {
+                it.isNotBlank() &&
+                    it !in BookLifeConst.ALL_READ_STATES &&
+                    it != BookLifeConst.READ_STATE_NONE &&
+                    !it.startsWith(BookLifeConst.BOOKSHELF_PREFIX)
+            }
+        val stateTokens = if (readState.isNotBlank() && readState != BookLifeConst.READ_STATE_NONE) listOf(readState) else emptyList()
+        val newAppTag = (stateTokens + bookshelfTokens + otherTokens).distinct().joinToString(" ")
         val calendarTime = when {
             readState == BookLifeConst.READ_STATE_DONE && existing.calendarTime == 0L -> now
             else -> existing.calendarTime
@@ -872,6 +878,7 @@ class BookLifeRepository(
     fun listAllBookNotes(
         searchQuery: String = "",
         favoriteOnly: Boolean = false,
+        oldestFirst: Boolean = false,
         limit: Int = 300,
     ): List<BookNoteWithBook> {
         val trimmed = searchQuery.trim()
@@ -886,6 +893,7 @@ class BookLifeRepository(
             args.add("%$trimmed%")
         }
         args.add(limit)
+        val orderClause = if (oldestFirst) "ORDER BY c.created_time ASC, c.id ASC" else "ORDER BY c.created_time DESC, c.id DESC"
         return driver.query(
             """
             SELECT c.id, c.sync_id, c.post_id, c.post_sync_id, c.created_time, c.updated_time, c.type, c.text, c.info, c.favorite_time,
@@ -893,7 +901,7 @@ class BookLifeRepository(
             FROM comment c
             JOIN post p ON p.id = c.post_id
             WHERE ${where.joinToString(" AND ")}
-            ORDER BY c.created_time DESC, c.id DESC
+            $orderClause
             LIMIT ?
             """.trimIndent(),
             args.toTypedArray(),
@@ -1050,6 +1058,44 @@ class BookLifeRepository(
                 )
             }
         }
+    }
+
+    data class YearPlanningData(
+        val year: Int,
+        val annual: String = "",
+        val monthly: Map<Int, String> = emptyMap(),
+        val weekly: Map<Int, String> = emptyMap(),
+    )
+
+    fun getYearPlanning(year: Int): YearPlanningData {
+        val row = driver.query(
+            """
+            SELECT name, value, info
+            FROM main_settings
+            WHERE type = ? AND updated_time = ?
+            """.trimIndent(),
+            arrayOf(BookLifeConst.TYPE_PLAN, year.toLong()),
+        ) { Triple(it.getString(0), it.getStringOrNull(1).orEmpty(), it.getStringOrNull(2).orEmpty()) }.firstOrNull()
+            ?: return YearPlanningData(year = year)
+
+        fun parseIntMap(raw: String): Map<Int, String> {
+            if (raw.isBlank()) return emptyMap()
+            val obj = runCatching { bookLifeJson.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return emptyMap()
+            return buildMap {
+                obj.forEach { (k, v) ->
+                    val keyInt = k.toIntOrNull() ?: return@forEach
+                    val text = runCatching { v.jsonPrimitive.content }.getOrNull().orEmpty()
+                    if (text.isNotEmpty()) put(keyInt, text)
+                }
+            }
+        }
+
+        return YearPlanningData(
+            year = year,
+            annual = row.first,
+            monthly = parseIntMap(row.second),
+            weekly = parseIntMap(row.third),
+        )
     }
 
     fun getPlanning(year: Int, month: Int, week: Int): PlanningData {

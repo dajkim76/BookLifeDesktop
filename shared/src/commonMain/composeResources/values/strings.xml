@@ -155,6 +155,7 @@
     <string name="bl_favorite">Favorite</string>
     <string name="bl_favorite_star">★ Favorite</string>
     <string name="bl_search_cmd_k">🔍 Search / Commands (Cmd+K)</string>
+    <string name="bl_today_diary">+ Today\'s Diary</string>
     <string name="bl_new_writing">+ New Writing</string>
     <string name="bl_add_book">+ Add Book</string>
     <string name="bl_split_on">Split View</string>
@@ -209,7 +210,7 @@
     <string name="bl_read_state_done">Completed</string>
     <string name="bl_read_state_ready">Want to Read</string>
     <string name="bl_read_state_stop">Stopped</string>
-    <string name="bl_read_state_none">Unspecified</string>
+    <string name="bl_read_state_none">No Status</string>
     <string name="bl_theme_system">System</string>
     <string name="bl_theme_light">Light</string>
     <string name="bl_theme_dark">Dark</string>
@@ -234,7 +235,7 @@
     <string name="bl_bookshelf_label">Tag: %1$s</string>
     <string name="bl_page_short">Page</string>
     <string name="bl_tab_book_notes">📝 Book Notes (%1$d)</string>
-    <string name="bl_tab_book_memo">✍️ Book Memo (Markdown)</string>
+    <string name="bl_tab_book_memo">✍️ Book Memo</string>
     <string name="bl_memo_title_hint">Enter memo title</string>
     <string name="bl_book_note_hint">Write a book note in Markdown (images &amp; formatting supported)...</string>
     <string name="bl_save_note">Save Note</string>
@@ -397,6 +398,11 @@
     <string name="bl_plan_annual">Annual Goals</string>
     <string name="bl_plan_monthly">Monthly Plan</string>
     <string name="bl_plan_weekly">Weekly Actions</string>
+    <string name="bl_plan_annual_fmt">%1$d Annual Plan</string>
+    <string name="bl_plan_monthly_fmt">%1$s Plan</string>
+    <string name="bl_plan_weekly_fmt">Week %1$d</string>
+    <string name="bl_plan_no_content">No content yet. Click to edit.</string>
+    <string name="bl_plan_this_week">This Week</string>
     <string name="bl_planning_title">🎯 Mission · Planning</string>
     <string name="bl_month_num_label">Month %1$d</string>
     <string name="bl_week_num_label">Week %1$d</string>
@@ -506,6 +512,8 @@
     <string name="bl_sync_exit_blocked_msg">Google Drive sync is currently in progress. Please wait until sync finishes before quitting.</string>
     <string name="bl_sort_page_asc">Page (Low to High)</string>
     <string name="bl_sort_page_desc">Page (High to Low)</string>
+    <string name="bl_sort_newest_date">Newest Date</string>
+    <string name="bl_sort_oldest_date">Oldest Date</string>
     <string name="bl_read_state_empty">No Status</string>
     <string name="bl_category_empty">Uncategorized</string>
     <string name="bl_chart_monthly_pages">%1$d Monthly Pages Read</string>

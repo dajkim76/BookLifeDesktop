@@ -39,6 +39,7 @@ object BookLifeConst {
     const val READ_STATE_NONE = "RS_NONE"
 
     val ALL_READ_STATES = listOf(READ_STATE_READING, READ_STATE_DONE, READ_STATE_READY, READ_STATE_STOP)
+    val ALL_READ_STATES_WITH_NONE = listOf(READ_STATE_READING, READ_STATE_DONE, READ_STATE_READY, READ_STATE_STOP, READ_STATE_NONE)
 
     // token prefixes
     const val BOOKSHELF_PREFIX = "BS_"
@@ -230,7 +231,7 @@ data class PostRecord(
         return BookLifeConst.ALL_READ_STATES.firstOrNull { it in tokens }
     }
 
-    fun readState(): String = readStateOrNull() ?: BookLifeConst.READ_STATE_READY
+    fun readState(): String = readStateOrNull() ?: BookLifeConst.READ_STATE_NONE
 
     fun bookshelfTokens(): List<String> =
         appTag.split(' ').filter { it.startsWith(BookLifeConst.BOOKSHELF_PREFIX) }

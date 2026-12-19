@@ -720,7 +720,7 @@ fun BookDetailPane(
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     val currentReadState = book.readState()
-                    BookLifeConst.ALL_READ_STATES.forEach { rs ->
+                    BookLifeConst.ALL_READ_STATES_WITH_NONE.forEach { rs ->
                         FilterChip(
                             selected = currentReadState == rs,
                             onClick = {
@@ -1625,7 +1625,7 @@ fun AddBookDialog(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    BookLifeConst.ALL_READ_STATES.forEach { rs ->
+                    BookLifeConst.ALL_READ_STATES_WITH_NONE.forEach { rs ->
                         FilterChip(
                             selected = readState == rs,
                             onClick = { readState = rs },
@@ -1695,7 +1695,7 @@ fun AddBookDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BookLifeConst.ALL_READ_STATES.forEach { rs ->
+                    BookLifeConst.ALL_READ_STATES_WITH_NONE.forEach { rs ->
                         FilterChip(
                             selected = readState == rs,
                             onClick = { readState = rs },

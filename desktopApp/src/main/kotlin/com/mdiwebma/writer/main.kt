@@ -27,6 +27,7 @@ import com.mdiwebma.booklife.data.BookLifeDatabase
 import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.booklife.data.BookLifeRepository
 import com.mdiwebma.booklife.sync.DesktopSyncManager
+import com.mdiwebma.booklife.ui.AllBookNotesSortOrder
 import com.mdiwebma.booklife.ui.BookLifeAppState
 import com.mdiwebma.booklife.ui.BookLifeDesktopApp
 import com.mdiwebma.booklife.ui.BookNoteSortOrder
@@ -126,12 +127,19 @@ fun main(args: Array<String>) = application {
             BookNoteSortOrder.entries.firstOrNull { it.name == savedBookNoteSort }?.let {
                 bookNoteSortOrder = it
             }
+            val savedAllBookNotesSort = prefs.getStringOrNull("booklife_all_book_notes_sort")
+            AllBookNotesSortOrder.entries.firstOrNull { it.name == savedAllBookNotesSort }?.let {
+                allBookNotesSortOrder = it
+            }
             val savedPlanTab = prefs.getStringOrNull("booklife_plan_tab")
             PlanTab.entries.firstOrNull { it.name == savedPlanTab }?.let {
                 activePlanTab = it
             }
+            showPlanningMission = prefs.getBoolean("booklife_planning_show_mission", true)
+            showPlanningAnnual = prefs.getBoolean("booklife_planning_show_annual", true)
             reloadBooks()
             reloadWritings()
+            reloadAllBookNotes()
             applyLanguageLocale(languagePreference)
         }
     }
@@ -177,8 +185,23 @@ fun main(args: Array<String>) = application {
         }
     }
     LaunchedEffect(appState) {
+        snapshotFlow { appState.allBookNotesSortOrder }.collectLatest { order ->
+            prefs.putString("booklife_all_book_notes_sort", order.name)
+        }
+    }
+    LaunchedEffect(appState) {
         snapshotFlow { appState.activePlanTab }.collectLatest { tab ->
             prefs.putString("booklife_plan_tab", tab.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.showPlanningMission }.collectLatest { show ->
+            prefs.putBoolean("booklife_planning_show_mission", show)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.showPlanningAnnual }.collectLatest { show ->
+            prefs.putBoolean("booklife_planning_show_annual", show)
         }
     }
     val syncManager = remember {
@@ -198,15 +221,21 @@ fun main(args: Array<String>) = application {
     // 외부 마크다운(.md) 편집기 별도 윈도우 상태
     val initialMdArgs = remember { args.filter { it.endsWith(".md", ignoreCase = true) || it.endsWith(".markdown", ignoreCase = true) } }
     var showExternalEditorWindow by remember { mutableStateOf(initialMdArgs.isNotEmpty()) }
+    var externalEditorFocusNonce by remember { mutableStateOf(0) }
     var pendingExternalFiles by remember { mutableStateOf(initialMdArgs) }
     var showBookLifeMainWindow by remember { mutableStateOf(true) }
+
+    fun openExternalEditor() {
+        showExternalEditorWindow = true
+        externalEditorFocusNonce++
+    }
 
     DisposableEffect(Unit) {
         registerDesktopAppHandlers(
             onOpenFiles = { paths ->
                 SwingUtilities.invokeLater {
                     pendingExternalFiles = pendingExternalFiles + paths
-                    showExternalEditorWindow = true
+                    openExternalEditor()
                 }
             },
             onOpenPreferences = {
@@ -262,8 +291,15 @@ fun main(args: Array<String>) = application {
             }
         }
         val initialMainPos = remember(startupBounds) { resolveInitialWindowPosition(startupBounds) }
+        // macOS에서는 AWT MAXIMIZED_BOTH가 보조 모니터의 position을 무시하고 주 모니터로 이동시키는
+        // 이슈가 있으므로, Maximized 복원 시 계산된 해당 모니터 전체 영역(startupBounds)을 Floating으로 적용한다.
+        val effectiveInitialPlacement = if (isMac && initialMainPlacement == WindowPlacement.Maximized) {
+            WindowPlacement.Floating
+        } else {
+            initialMainPlacement
+        }
         val mainWindowState = rememberWindowState(
-            placement = initialMainPlacement,
+            placement = effectiveInitialPlacement,
             position = initialMainPos,
             size = DpSize(startupBounds.width.dp, startupBounds.height.dp),
         )
@@ -271,7 +307,7 @@ fun main(args: Array<String>) = application {
         fun persistMainWindowBounds() {
             if (mainWindowState.isMinimized) return
             prefs.putString("booklife_win_placement", mainWindowState.placement.name)
-            if (mainWindowState.placement != WindowPlacement.Floating) return
+            if (mainWindowState.placement == WindowPlacement.Fullscreen) return
             val pos = mainWindowState.position
             if (!pos.isSpecified) return
             saveMainWindowBounds(
@@ -326,7 +362,7 @@ fun main(args: Array<String>) = application {
                     Item(
                         text = stringResource(Res.string.bl_menu_open_external_editor),
                         shortcut = KeyShortcut(Key.E, shift = true, meta = isMac, ctrl = !isMac),
-                        onClick = { showExternalEditorWindow = true },
+                        onClick = { openExternalEditor() },
                     )
                     Separator()
                     Item(
@@ -412,7 +448,7 @@ fun main(args: Array<String>) = application {
             BookLifeDesktopApp(
                 state = appState,
                 syncManager = syncManager,
-                onOpenExternalEditor = { showExternalEditorWindow = true },
+                onOpenExternalEditor = { openExternalEditor() },
             )
             }
         }
@@ -423,6 +459,7 @@ fun main(args: Array<String>) = application {
             isMac = isMac,
             appIconPainter = appIconPainter,
             pendingFilePaths = pendingExternalFiles,
+            focusRequestNonce = externalEditorFocusNonce,
             onPendingFilesConsumed = { pendingExternalFiles = emptyList() },
             onCloseWindow = {
                 showExternalEditorWindow = false
@@ -470,7 +507,12 @@ private fun resolveMaximizedScreenBounds(lastFloating: WindowBounds): WindowBoun
         val fy = lastFloating.y?.toInt()
         val targetDevice = if (fx != null && fy != null) {
             val rect = Rectangle(fx, fy, lastFloating.width.toInt(), lastFloating.height.toInt())
-            ge.screenDevices.firstOrNull { !it.defaultConfiguration.bounds.intersection(rect).isEmpty }
+            ge.screenDevices.maxByOrNull { device ->
+                val inter = device.defaultConfiguration.bounds.intersection(rect)
+                if (inter.isEmpty) 0L else inter.width.toLong() * inter.height.toLong()
+            }?.takeIf { device ->
+                !device.defaultConfiguration.bounds.intersection(rect).isEmpty
+            }
         } else {
             null
         } ?: ge.defaultScreenDevice

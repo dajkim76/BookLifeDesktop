@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -124,25 +125,15 @@ fun WritingListPane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            OutlinedTextField(
+            CompactOutlinedInput(
                 value = state.writingSearchQuery,
                 onValueChange = {
                     state.writingSearchQuery = it
                     state.reloadWritings()
                 },
-                placeholder = { Text(stringResource(Res.string.bl_search_writings_hint), style = MaterialTheme.typography.bodySmall) },
-                trailingIcon = {
-                    SearchClearTrailingIcon(
-                        query = state.writingSearchQuery,
-                        onClear = {
-                            state.writingSearchQuery = ""
-                            state.reloadWritings()
-                        },
-                    )
-                },
-                singleLine = true,
+                placeholder = stringResource(Res.string.bl_search_writings_hint),
+                showClearButton = true,
                 modifier = Modifier.weight(1f),
-                textStyle = MaterialTheme.typography.bodySmall,
             )
             PostSortIconButton(
                 currentOrder = state.writingSortOrder,
@@ -245,8 +236,12 @@ fun WritingEditorPane(
     var showDeleteWritingConfirm by remember(post.id) { mutableStateOf(false) }
     var pendingDeleteNote by remember(post.id) { mutableStateOf<CommentRecord?>(null) }
 
-    val currentFolderToken = post.folderTokens().firstOrNull()
-    val currentFolderName = state.folders.firstOrNull { it.value == currentFolderToken }?.name
+    val currentFolderTokens = post.folderTokens()
+    val folderNameMap = remember(state.folders) { state.folders.associate { it.value to it.name } }
+    val currentFolderName = currentFolderTokens
+        .mapNotNull { folderNameMap[it] }
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(", ")
         ?: stringResource(Res.string.bl_uncategorized)
 
     val writingComments = state.selectedWritingComments
@@ -334,7 +329,7 @@ fun WritingEditorPane(
                 },
             )
             TextButton(onClick = { showFolderPicker = true }) {
-                Text("📂 $currentFolderName", style = MaterialTheme.typography.labelMedium)
+                Text("# $currentFolderName", style = MaterialTheme.typography.labelMedium)
             }
             TextButton(onClick = { showBookLinkPicker = true }) {
                 Text(stringResource(Res.string.bl_link_book), style = MaterialTheme.typography.labelMedium)
@@ -654,32 +649,38 @@ fun WritingEditorPane(
             }
         }
         if (showFolderPicker) {
+            var selectedFolderTokens by remember(post.id, showFolderPicker) {
+                mutableStateOf(currentFolderTokens.toSet())
+            }
             AlertDialog(
                 onDismissRequest = { showFolderPicker = false },
                 title = { Text(stringResource(Res.string.bl_select_folder_title)) },
                 text = {
-                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp).fillMaxWidth()) {
+                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp).fillMaxWidth()) {
                         item(key = "folder_none") {
+                            val isNone = selectedFolderTokens.isEmpty()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(
-                                        if (currentFolderToken == null) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                        if (isNone) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
                                         else MaterialTheme.colorScheme.surface,
                                     )
-                                    .clickable {
-                                        state.repository.moveWritingToFolder(post.id, null)
-                                        state.reloadWritings()
-                                        showFolderPicker = false
-                                    }
-                                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                                    .clickable { selectedFolderTokens = emptySet() }
+                                    .padding(vertical = 6.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("📂 ${stringResource(Res.string.bl_no_folder_item)}", style = MaterialTheme.typography.bodyMedium)
+                                Checkbox(
+                                    checked = isNone,
+                                    onCheckedChange = { if (it) selectedFolderTokens = emptySet() },
+                                )
+                                Text(stringResource(Res.string.bl_no_folder_item), style = MaterialTheme.typography.bodyMedium)
                             }
                             HorizontalDivider()
                         }
                         items(state.folders, key = { it.id }) { folder ->
-                            val isSelected = currentFolderToken == folder.value
+                            val isSelected = folder.value in selectedFolderTokens
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -688,19 +689,44 @@ fun WritingEditorPane(
                                         else MaterialTheme.colorScheme.surface,
                                     )
                                     .clickable {
-                                        state.repository.moveWritingToFolder(post.id, folder.value)
-                                        state.reloadWritings()
-                                        showFolderPicker = false
+                                        selectedFolderTokens = if (isSelected) {
+                                            selectedFolderTokens - folder.value
+                                        } else {
+                                            selectedFolderTokens + folder.value
+                                        }
                                     }
-                                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                                    .padding(vertical = 6.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text("📂 ${folder.name}", style = MaterialTheme.typography.bodyMedium)
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = { checked ->
+                                        selectedFolderTokens = if (checked) {
+                                            selectedFolderTokens + folder.value
+                                        } else {
+                                            selectedFolderTokens - folder.value
+                                        }
+                                    },
+                                )
+                                Text("# ${folder.name}", style = MaterialTheme.typography.bodyMedium)
                             }
                             HorizontalDivider()
                         }
                     }
                 },
-                confirmButton = { TextButton(onClick = { showFolderPicker = false }) { Text(stringResource(Res.string.bl_close)) } },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            state.repository.updateWritingFolders(post.id, selectedFolderTokens.toList())
+                            state.reloadWritings()
+                            showFolderPicker = false
+                        },
+                    ) { Text(stringResource(Res.string.bl_save)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showFolderPicker = false }) { Text(stringResource(Res.string.bl_cancel)) }
+                },
             )
         }
 
@@ -742,12 +768,24 @@ fun WritingEditorPane(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    val linkMd = "[${book.title}](book:${book.syncId})"
-                                    val current = hyphenState.toMarkdownClean()
-                                    val next = if (current.isBlank()) linkMd else "$current\n$linkMd"
-                                    hyphenState.setMarkdown(next)
-                                    dirtyCounter++
-                                    onMarkdownSnapshotChanged(next)
+                                    val displayTitle = book.title.ifBlank { "Book" }
+                                    val url = "book:${book.syncId}"
+                                    if (isRawMode) {
+                                        val linkMd = "[$displayTitle]($url)"
+                                        rawTextFieldState.edit {
+                                            val selStart = minOf(selection.start, selection.end).coerceIn(0, length)
+                                            val selEnd = maxOf(selection.start, selection.end).coerceIn(selStart, length)
+                                            replace(selStart, selEnd, linkMd)
+                                        }
+                                        val rawMd = rawTextFieldState.text.toString()
+                                        hyphenState.setMarkdown(rawMd)
+                                        dirtyCounter++
+                                        onMarkdownSnapshotChanged(rawMd)
+                                    } else {
+                                        hyphenState.insertLink(display = displayTitle, url = url)
+                                        dirtyCounter++
+                                        onMarkdownSnapshotChanged(hyphenState.toMarkdownClean())
+                                    }
                                     showBookLinkPicker = false
                                 }
                                 .padding(vertical = 8.dp, horizontal = 6.dp),

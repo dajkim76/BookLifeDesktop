@@ -1,6 +1,7 @@
 package com.mdiwebma.booklife.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -67,6 +70,7 @@ import writer.shared.generated.resources.bl_all_books
 import writer.shared.generated.resources.bl_all_writings
 import writer.shared.generated.resources.bl_bookshelf_tab
 import writer.shared.generated.resources.bl_cancel
+import writer.shared.generated.resources.bl_category_empty
 import writer.shared.generated.resources.bl_category_tab
 import writer.shared.generated.resources.bl_create
 import writer.shared.generated.resources.bl_create_bookshelf_title
@@ -97,6 +101,7 @@ import writer.shared.generated.resources.bl_new_bookshelf
 import writer.shared.generated.resources.bl_new_category
 import writer.shared.generated.resources.bl_new_folder
 import writer.shared.generated.resources.bl_new_writing
+import writer.shared.generated.resources.bl_read_state_empty
 import writer.shared.generated.resources.bl_rename
 import writer.shared.generated.resources.bl_rename_title
 import writer.shared.generated.resources.bl_save
@@ -772,6 +777,20 @@ private fun SidebarOverlayPanel(
                                 )
                             }
                             OverlayItemRow(
+                                label = stringResource(Res.string.bl_read_state_empty),
+                                count = counts.noReadStateCount,
+                                selected = state.selectedBookshelfFilter == BookLifeConst.READ_STATE_NONE && state.selectedCategoryFilter == null && !state.bookshelfFavoriteOnly,
+                                textColor = contentSecondary,
+                                selectedBg = selectedBg,
+                                onClick = {
+                                    state.activeSection = NavSection.BOOKSHELF
+                                    state.selectedBookshelfFilter = BookLifeConst.READ_STATE_NONE
+                                    state.selectedCategoryFilter = null
+                                    state.bookshelfFavoriteOnly = false
+                                    state.reloadBooks()
+                                },
+                            )
+                            OverlayItemRow(
                                 label = stringResource(Res.string.bl_favorite_star),
                                 count = counts.favoriteCount,
                                 selected = state.bookshelfFavoriteOnly,
@@ -791,7 +810,7 @@ private fun SidebarOverlayPanel(
                             sortedBookshelves.forEach { shelf ->
                                 OverlaySettingRow(
                                     setting = shelf,
-                                    icon = "📁",
+                                    icon = "#",
                                     count = counts.bookshelfCounts[shelf.value] ?: 0,
                                     selected = state.selectedBookshelfFilter == shelf.value,
                                     textColor = contentPrimary,
@@ -831,6 +850,20 @@ private fun SidebarOverlayPanel(
                                     state.activeSection = NavSection.BOOKSHELF
                                     state.selectedBookshelfFilter = null
                                     state.selectedCategoryFilter = null
+                                    state.bookshelfFavoriteOnly = false
+                                    state.reloadBooks()
+                                },
+                            )
+                            OverlayItemRow(
+                                label = "🏷 ${stringResource(Res.string.bl_category_empty)}",
+                                count = counts.noCategoryCount,
+                                selected = state.selectedCategoryFilter == BookLifeConst.CATEGORY_NONE,
+                                textColor = contentSecondary,
+                                selectedBg = selectedBg,
+                                onClick = {
+                                    state.activeSection = NavSection.BOOKSHELF
+                                    state.selectedCategoryFilter = BookLifeConst.CATEGORY_NONE
+                                    state.selectedBookshelfFilter = null
                                     state.bookshelfFavoriteOnly = false
                                     state.reloadBooks()
                                 },
@@ -929,7 +962,7 @@ private fun SidebarOverlayPanel(
                         sortedFolders.forEach { folder ->
                             OverlaySettingRow(
                                 setting = folder,
-                                icon = "📂",
+                                icon = "#",
                                 selected = state.selectedFolderFilter == folder.value,
                                 textColor = contentPrimary,
                                 selectedBg = selectedBg,
@@ -1242,6 +1275,55 @@ internal fun PostSortIconButton(
                     },
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun CompactOutlinedInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    showClearButton: Boolean = false,
+) {
+    Row(
+        modifier = modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurface),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    inner()
+                },
+            )
+        }
+        if (showClearButton && value.isNotEmpty()) {
+            SearchClearTrailingIcon(query = value, onClear = { onValueChange("") })
         }
     }
 }

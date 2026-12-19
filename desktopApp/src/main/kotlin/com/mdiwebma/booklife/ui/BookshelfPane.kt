@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -37,6 +38,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -157,6 +160,10 @@ import writer.shared.generated.resources.bl_save_note
 import writer.shared.generated.resources.bl_search_action
 import writer.shared.generated.resources.bl_search_books_hint
 import writer.shared.generated.resources.bl_searching
+import writer.shared.generated.resources.bl_sort_newest
+import writer.shared.generated.resources.bl_sort_oldest
+import writer.shared.generated.resources.bl_sort_page_asc
+import writer.shared.generated.resources.bl_sort_page_desc
 import writer.shared.generated.resources.bl_start_reading
 import writer.shared.generated.resources.bl_tab_book_memo
 import writer.shared.generated.resources.bl_tab_book_notes
@@ -332,25 +339,15 @@ fun BookshelfListPane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            OutlinedTextField(
+            CompactOutlinedInput(
                 value = state.bookSearchQuery,
                 onValueChange = {
                     state.bookSearchQuery = it
                     state.reloadBooks()
                 },
-                placeholder = { Text(stringResource(Res.string.bl_search_books_hint), style = MaterialTheme.typography.bodySmall) },
-                trailingIcon = {
-                    SearchClearTrailingIcon(
-                        query = state.bookSearchQuery,
-                        onClear = {
-                            state.bookSearchQuery = ""
-                            state.reloadBooks()
-                        },
-                    )
-                },
-                singleLine = true,
+                placeholder = stringResource(Res.string.bl_search_books_hint),
+                showClearButton = true,
                 modifier = Modifier.weight(1f),
-                textStyle = MaterialTheme.typography.bodySmall,
             )
             PostSortIconButton(
                 currentOrder = state.bookSortOrder,
@@ -421,6 +418,19 @@ fun BookshelfListPane(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            book.readStateOrNull()?.let { rs ->
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                ) {
+                                    Text(
+                                        text = readStateLabelRes(rs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -472,10 +482,24 @@ fun BookshelfListPane(
                             Spacer(Modifier.height(2.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                book.readStateOrNull()?.let { rs ->
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
+                                    ) {
+                                        Text(
+                                            text = readStateLabelRes(rs),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
                                 Text(
-                                    text = author.ifBlank { readStateLabelRes(book.readState()) },
+                                    text = author,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -530,6 +554,70 @@ fun BookDetailPane(
         }
         Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Top action buttons row (right-aligned)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val isTimingThisBook = state.readingTimer?.bookId == book.id
+                    TextButton(onClick = {
+                        if (isTimingThisBook) {
+                            state.showReadingFinishDialog = true
+                        } else {
+                            state.startReadingTimer(book)
+                        }
+                    }) {
+                        Text(stringResource(if (isTimingThisBook) Res.string.bl_finish_reading else Res.string.bl_start_reading))
+                    }
+                    TextButton(onClick = {
+                        state.updateSelectedBook(
+                            title = book.title,
+                            rating = book.rating,
+                            favorite = !book.favorite,
+                            readState = book.readState(),
+                            bookshelfTokens = book.bookshelfTokens(),
+                            bookInfo = bookInfo,
+                        )
+                    }) {
+                        Text(if (book.favorite) stringResource(Res.string.bl_favorite_star) else "☆ ${stringResource(Res.string.bl_favorite)}")
+                    }
+                    val bookWebsiteUrl = bookInfo.bookItem?.link?.trim().orEmpty()
+                    if (bookWebsiteUrl.isNotBlank()) {
+                        TextButton(onClick = {
+                            runCatching {
+                                if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                                    Desktop.getDesktop().browse(URI(bookWebsiteUrl))
+                                }
+                            }
+                        }) {
+                            Text(stringResource(Res.string.bl_open_website))
+                        }
+                    }
+                    TextButton(onClick = { showEditBookMetaDialog = true }) {
+                        Text(stringResource(Res.string.bl_edit_info))
+                    }
+                    val exportTitle = stringResource(Res.string.bl_export_notes_dialog_title)
+                    TextButton(onClick = {
+                        val fd = FileDialog(null as Frame?, exportTitle, FileDialog.SAVE)
+                        val safeTitle = book.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
+                        fd.file = "$safeTitle.html"
+                        fd.isVisible = true
+                        val dir = fd.directory
+                        val fileName = fd.file
+                        if (dir != null && fileName != null) {
+                            val out = File(dir, if (fileName.endsWith(".html", true)) fileName else "$fileName.html")
+                            BookLifeExportUtils.exportBookNotesHtml(book, comments, out)
+                            runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(out.toURI()) }
+                        }
+                    }) {
+                        Text(stringResource(Res.string.bl_export))
+                    }
+                    TextButton(onClick = { showDeleteBookConfirm = true }) {
+                        Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+
                 Row(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -542,70 +630,12 @@ fun BookDetailPane(
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val displayBookTitle = bookInfo.bookItem?.title?.takeIf { it.isNotBlank() } ?: book.title.ifBlank { stringResource(Res.string.bl_untitled) }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = displayBookTitle,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                            )
-                            val isTimingThisBook = state.readingTimer?.bookId == book.id
-                            TextButton(onClick = {
-                                if (isTimingThisBook) {
-                                    state.showReadingFinishDialog = true
-                                } else {
-                                    state.startReadingTimer(book)
-                                }
-                            }) {
-                                Text(stringResource(if (isTimingThisBook) Res.string.bl_finish_reading else Res.string.bl_start_reading))
-                            }
-                            TextButton(onClick = {
-                                state.updateSelectedBook(
-                                    title = book.title,
-                                    rating = book.rating,
-                                    favorite = !book.favorite,
-                                    readState = book.readState(),
-                                    bookshelfTokens = book.bookshelfTokens(),
-                                    bookInfo = bookInfo,
-                                )
-                            }) {
-                                Text(if (book.favorite) stringResource(Res.string.bl_favorite_star) else "☆ ${stringResource(Res.string.bl_favorite)}")
-                            }
-                            val bookWebsiteUrl = bookInfo.bookItem?.link?.trim().orEmpty()
-                            if (bookWebsiteUrl.isNotBlank()) {
-                                TextButton(onClick = {
-                                    runCatching {
-                                        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                                            Desktop.getDesktop().browse(URI(bookWebsiteUrl))
-                                        }
-                                    }
-                                }) {
-                                    Text(stringResource(Res.string.bl_open_website))
-                                }
-                            }
-                            TextButton(onClick = { showEditBookMetaDialog = true }) {
-                                Text(stringResource(Res.string.bl_edit_info))
-                            }
-                            val exportTitle = stringResource(Res.string.bl_export_notes_dialog_title)
-                            TextButton(onClick = {
-                                val fd = FileDialog(null as Frame?, exportTitle, FileDialog.SAVE)
-                                val safeTitle = book.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
-                                fd.file = "$safeTitle.html"
-                                fd.isVisible = true
-                                val dir = fd.directory
-                                val fileName = fd.file
-                                if (dir != null && fileName != null) {
-                                    val out = File(dir, if (fileName.endsWith(".html", true)) fileName else "$fileName.html")
-                                    BookLifeExportUtils.exportBookNotesHtml(book, comments, out)
-                                    runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(out.toURI()) }
-                                }
-                            }) {
-                                Text(stringResource(Res.string.bl_export))
-                            }
-                            TextButton(onClick = { showDeleteBookConfirm = true }) {
-                                Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
-                            }
-                        }
+                        Text(
+                            text = displayBookTitle,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
 
                         val metaLine1 = listOfNotNull(
                             bookInfo.bookItem?.author?.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.bl_author_label, it) },
@@ -695,13 +725,11 @@ fun BookDetailPane(
                             progress = { ratio },
                             modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)),
                         )
-                        OutlinedTextField(
+                        CompactOutlinedInput(
                             value = progressDraft,
                             onValueChange = { v -> progressDraft = v.filter { it.isDigit() } },
-                            label = { Text(stringResource(Res.string.bl_page_short)) },
-                            singleLine = true,
-                            modifier = Modifier.width(80.dp),
-                            textStyle = MaterialTheme.typography.labelSmall,
+                            placeholder = stringResource(Res.string.bl_page_short),
+                            modifier = Modifier.width(72.dp),
                         )
                         Text("/ ${bookInfo.page}p (${(ratio * 100).toInt()}%)", style = MaterialTheme.typography.labelSmall)
                         TextButton(onClick = {
@@ -769,6 +797,13 @@ fun BookDetailPane(
                 onClick = { activeDetailTab = 1 },
                 label = { Text(stringResource(Res.string.bl_tab_book_memo), style = MaterialTheme.typography.labelSmall) },
             )
+            if (activeDetailTab == 0) {
+                Spacer(Modifier.weight(1f))
+                BookNoteSortIconButton(
+                    currentOrder = state.bookNoteSortOrder,
+                    onSelectOrder = { state.bookNoteSortOrder = it },
+                )
+            }
         }
         HorizontalDivider()
 
@@ -899,13 +934,11 @@ fun BookDetailPane(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedTextField(
+                        CompactOutlinedInput(
                             value = notePageDraft,
                             onValueChange = { v -> notePageDraft = v.filter { it.isDigit() } },
-                            placeholder = { Text(stringResource(Res.string.bl_page_short)) },
-                            singleLine = true,
-                            modifier = Modifier.width(96.dp),
-                            textStyle = MaterialTheme.typography.bodySmall,
+                            placeholder = stringResource(Res.string.bl_page_short),
+                            modifier = Modifier.width(84.dp),
                         )
                         NoteAttachmentControls(
                             attachedFile = pendingImageFile,
@@ -936,11 +969,16 @@ fun BookDetailPane(
             HorizontalDivider()
 
             // ==================== Notes Timeline (Markdown + Images) ====================
+            val sortedComments = remember(comments, state.bookNoteSortOrder) {
+                comments.sortedByBookNoteOrder(state.bookNoteSortOrder)
+            }
+            val notesListState = remember(book.id, state.bookNoteSortOrder) { LazyListState(0, 0) }
             LazyColumn(
+                state = notesListState,
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (comments.isEmpty()) {
+                if (sortedComments.isEmpty()) {
                     item {
                         Text(
                             stringResource(Res.string.bl_no_book_notes),
@@ -950,7 +988,7 @@ fun BookDetailPane(
                         )
                     }
                 } else {
-                    items(comments, key = { it.id }) { comment ->
+                    items(sortedComments, key = { it.id }) { comment ->
                         val noteInfo = comment.parsedBookNoteInfo()
                         val attachedFile = remember(comment.id, noteInfo?.filename, bookImagesDir) {
                             noteInfo?.filename?.takeIf { it.isNotBlank() }?.let { fn ->
@@ -965,7 +1003,7 @@ fun BookDetailPane(
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             tonalElevation = 1.dp,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth(),
                         ) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1157,12 +1195,11 @@ fun BookDetailPane(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedTextField(
+                        CompactOutlinedInput(
                             value = editPage,
                             onValueChange = { editPage = it.filter(Char::isDigit) },
-                            label = { Text(stringResource(Res.string.bl_page_short)) },
-                            singleLine = true,
-                            modifier = Modifier.width(100.dp),
+                            placeholder = stringResource(Res.string.bl_page_short),
+                            modifier = Modifier.width(88.dp),
                         )
                         NoteAttachmentControls(
                             attachedFile = currentAttachedFile,
@@ -1259,6 +1296,50 @@ fun BookDetailPane(
                 },
                 onDismiss = { pendingDeleteComment = null },
             )
+        }
+    }
+}
+
+@Composable
+private fun BookNoteSortIconButton(
+    currentOrder: BookNoteSortOrder,
+    onSelectOrder: (BookNoteSortOrder) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        Text(
+            text = "⇅",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { expanded = true }
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            listOf(
+                BookNoteSortOrder.OLDEST_CREATED to stringResource(Res.string.bl_sort_oldest),
+                BookNoteSortOrder.NEWEST_CREATED to stringResource(Res.string.bl_sort_newest),
+                BookNoteSortOrder.PAGE_ASC to stringResource(Res.string.bl_sort_page_asc),
+                BookNoteSortOrder.PAGE_DESC to stringResource(Res.string.bl_sort_page_desc),
+            ).forEach { (order, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = if (currentOrder == order) "✓ $label" else "   $label",
+                            fontWeight = if (currentOrder == order) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    },
+                    onClick = {
+                        onSelectOrder(order)
+                        expanded = false
+                    },
+                )
+            }
         }
     }
 }

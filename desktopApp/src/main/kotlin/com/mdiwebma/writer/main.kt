@@ -29,9 +29,11 @@ import com.mdiwebma.booklife.data.BookLifeRepository
 import com.mdiwebma.booklife.sync.DesktopSyncManager
 import com.mdiwebma.booklife.ui.BookLifeAppState
 import com.mdiwebma.booklife.ui.BookLifeDesktopApp
+import com.mdiwebma.booklife.ui.BookNoteSortOrder
 import com.mdiwebma.booklife.ui.CollectionSortOrder
 import com.mdiwebma.booklife.ui.LanguagePreference
 import com.mdiwebma.booklife.ui.NavSection
+import com.mdiwebma.booklife.ui.PlanTab
 import com.mdiwebma.booklife.ui.PostSortOrder
 import com.mdiwebma.writer.settings.WindowBounds
 import com.mdiwebma.writer.settings.WriterSettings
@@ -120,6 +122,14 @@ fun main(args: Array<String>) = application {
             PostSortOrder.entries.firstOrNull { it.name == savedWritingSort }?.let {
                 writingSortOrder = it
             }
+            val savedBookNoteSort = prefs.getStringOrNull("booklife_book_note_sort")
+            BookNoteSortOrder.entries.firstOrNull { it.name == savedBookNoteSort }?.let {
+                bookNoteSortOrder = it
+            }
+            val savedPlanTab = prefs.getStringOrNull("booklife_plan_tab")
+            PlanTab.entries.firstOrNull { it.name == savedPlanTab }?.let {
+                activePlanTab = it
+            }
             reloadBooks()
             reloadWritings()
             applyLanguageLocale(languagePreference)
@@ -159,6 +169,16 @@ fun main(args: Array<String>) = application {
     LaunchedEffect(appState) {
         snapshotFlow { appState.writingSortOrder }.collectLatest { order ->
             prefs.putString("booklife_writing_sort", order.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.bookNoteSortOrder }.collectLatest { order ->
+            prefs.putString("booklife_book_note_sort", order.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.activePlanTab }.collectLatest { tab ->
+            prefs.putString("booklife_plan_tab", tab.name)
         }
     }
     val syncManager = remember {

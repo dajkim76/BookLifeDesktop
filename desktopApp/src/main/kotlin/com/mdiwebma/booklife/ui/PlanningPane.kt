@@ -55,11 +55,18 @@ import writer.shared.generated.resources.bl_saved_check
 import writer.shared.generated.resources.bl_week_num_label
 import writer.shared.generated.resources.bl_year_label
 
-private enum class PlanTab(val labelRes: StringResource, val icon: String) {
-    MISSION(Res.string.bl_plan_mission, "📜"),
-    ANNUAL(Res.string.bl_plan_annual, "📅"),
-    MONTHLY(Res.string.bl_plan_monthly, "🗓"),
-    WEEKLY(Res.string.bl_plan_weekly, "✅"),
+private fun PlanTab.labelRes(): StringResource = when (this) {
+    PlanTab.MISSION -> Res.string.bl_plan_mission
+    PlanTab.ANNUAL -> Res.string.bl_plan_annual
+    PlanTab.MONTHLY -> Res.string.bl_plan_monthly
+    PlanTab.WEEKLY -> Res.string.bl_plan_weekly
+}
+
+private fun PlanTab.icon(): String = when (this) {
+    PlanTab.MISSION -> "📜"
+    PlanTab.ANNUAL -> "📅"
+    PlanTab.MONTHLY -> "🗓"
+    PlanTab.WEEKLY -> "✅"
 }
 
 @Composable
@@ -70,7 +77,7 @@ fun PlanningBoardPane(
     val today = remember { LocalDate.now() }
     val defaultWeek = remember(today) { today.get(WeekFields.of(Locale.getDefault()).weekOfYear()) }
 
-    var activeTab by remember { mutableStateOf(PlanTab.MISSION) }
+    val activeTab = state.activePlanTab
     var year by remember { mutableStateOf(today.year) }
     var month by remember { mutableStateOf(today.monthValue) }
     var week by remember { mutableStateOf(defaultWeek) }
@@ -198,8 +205,8 @@ fun PlanningBoardPane(
                     PlanTab.entries.forEach { tab ->
                         FilterChip(
                             selected = activeTab == tab,
-                            onClick = { activeTab = tab },
-                            label = { Text("${tab.icon} ${stringResource(tab.labelRes)}", style = MaterialTheme.typography.labelMedium) },
+                            onClick = { state.activePlanTab = tab },
+                            label = { Text("${tab.icon()} ${stringResource(tab.labelRes())}", style = MaterialTheme.typography.labelMedium) },
                         )
                     }
                 }

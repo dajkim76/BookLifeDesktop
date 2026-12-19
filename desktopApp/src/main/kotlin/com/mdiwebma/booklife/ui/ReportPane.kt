@@ -3,6 +3,7 @@ package com.mdiwebma.booklife.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,8 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -28,28 +31,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.time.LocalDate
-import java.time.Month
-import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle as JavaTextStyle
-import java.util.Locale
+import com.mdiwebma.booklife.data.PostRecord
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_book_fallback
 import writer.shared.generated.resources.bl_books_count_value
-import writer.shared.generated.resources.bl_category_distribution
+import writer.shared.generated.resources.bl_category_distribution_read
+import writer.shared.generated.resources.bl_category_drilldown_header
+import writer.shared.generated.resources.bl_category_empty
 import writer.shared.generated.resources.bl_chart_monthly_books
+import writer.shared.generated.resources.bl_chart_monthly_pages
 import writer.shared.generated.resources.bl_chart_monthly_time
 import writer.shared.generated.resources.bl_chart_recent_14
 import writer.shared.generated.resources.bl_days_value
+import writer.shared.generated.resources.bl_done_books_drilldown_header
 import writer.shared.generated.resources.bl_drilldown_header
 import writer.shared.generated.resources.bl_duration_hour
 import writer.shared.generated.resources.bl_duration_hour_min
@@ -63,9 +68,48 @@ import writer.shared.generated.resources.bl_kpi_total_library
 import writer.shared.generated.resources.bl_kpi_year_books_sub
 import writer.shared.generated.resources.bl_kpi_year_time_sub
 import writer.shared.generated.resources.bl_no_book_data
+import writer.shared.generated.resources.bl_no_done_books_month
 import writer.shared.generated.resources.bl_no_read_logs_month
+import writer.shared.generated.resources.bl_pages_drilldown_header
+import writer.shared.generated.resources.bl_pages_unit
 import writer.shared.generated.resources.bl_report_title
+import writer.shared.generated.resources.bl_untitled
 import writer.shared.generated.resources.bl_year_label
+import java.time.Instant
+import java.time.LocalDate
+import java.time.Month
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle as JavaTextStyle
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.hypot
+
+private enum class TopChartDrilldownMode {
+    TIME,
+    PAGES,
+}
+
+private data class CategoryPieSlice(
+    val token: String,
+    val label: String,
+    val books: List<PostRecord>,
+    val color: Color,
+)
+
+private val PIE_PALETTE = listOf(
+    Color(0xFF4285F4),
+    Color(0xFF34A853),
+    Color(0xFFFBBC05),
+    Color(0xFFEA4335),
+    Color(0xFF9C27B0),
+    Color(0xFF00ACC1),
+    Color(0xFFFF7043),
+    Color(0xFF5C6BC0),
+    Color(0xFF26A69A),
+    Color(0xFF8D6E63),
+)
 
 @Composable
 fun ReportDashboardPane(
@@ -74,18 +118,58 @@ fun ReportDashboardPane(
 ) {
     val today = remember { LocalDate.now() }
     var selectedYear by remember { mutableStateOf(today.year) }
-    var drilldownMonth by remember(selectedYear) { mutableStateOf<Int?>(today.monthValue) }
+    var topDrilldownMode by remember(selectedYear) { mutableStateOf(TopChartDrilldownMode.TIME) }
+    var topDrilldownMonth by remember(selectedYear) { mutableStateOf<Int?>(today.monthValue) }
+    var doneBooksDrilldownMonth by remember(selectedYear) { mutableStateOf<Int?>(null) }
+    var selectedCategoryToken by remember(selectedYear) { mutableStateOf<String?>(null) }
 
     val streakDays = remember(state.books, state.calendarMonthReadLogs) { state.repository.getReadingStreakDays(today) }
     val recent14 = remember(state.books, state.calendarMonthReadLogs) { state.repository.getRecent14DaysReadMinutes(today) }
     val monthlyMins = remember(selectedYear, state.calendarMonthReadLogs) { state.repository.getYearlyMonthlyReadMinutes(selectedYear) }
-    val monthlyBooks = remember(selectedYear, state.books) { state.repository.getYearlyMonthlyDoneBooksCount(selectedYear) }
-    val categoryCounts = remember(state.books) { state.repository.getCategoryBookCounts() }
+    val yearDoneBooks = remember(selectedYear, state.books) { state.repository.listDoneBooksForYear(selectedYear) }
+
+    val zone = remember { ZoneId.systemDefault() }
+    val doneBooksByMonth = remember(yearDoneBooks) {
+        yearDoneBooks.groupBy { book ->
+            Instant.ofEpochMilli(book.calendarTime).atZone(zone).toLocalDate().monthValue
+        }
+    }
+    val monthlyBooks = remember(doneBooksByMonth) {
+        IntArray(12) { idx -> doneBooksByMonth[idx + 1]?.size ?: 0 }
+    }
+    val monthlyPages = remember(doneBooksByMonth) {
+        IntArray(12) { idx ->
+            doneBooksByMonth[idx + 1]?.sumOf { it.parsedBookInfo()?.page ?: 0 } ?: 0
+        }
+    }
+
+    val emptyCategoryLabel = stringResource(Res.string.bl_category_empty)
+    val categoryNameMap = remember(state.categories) { state.categories.associate { it.value to it.name } }
+    val categorySlices = remember(yearDoneBooks, categoryNameMap, emptyCategoryLabel) {
+        yearDoneBooks
+            .groupBy { it.parsedBookInfo()?.category?.trim().orEmpty() }
+            .entries
+            .sortedByDescending { it.value.size }
+            .mapIndexed { idx, (token, books) ->
+                val label = if (token.isBlank()) emptyCategoryLabel else (categoryNameMap[token] ?: token)
+                CategoryPieSlice(
+                    token = token,
+                    label = label,
+                    books = books,
+                    color = PIE_PALETTE[idx % PIE_PALETTE.size],
+                )
+            }
+    }
 
     val thisMonthMins = if (selectedYear == today.year) monthlyMins[today.monthValue - 1] else monthlyMins.sum()
     val thisMonthBooks = if (selectedYear == today.year) monthlyBooks[today.monthValue - 1] else monthlyBooks.sum()
     val yearTotalMins = monthlyMins.sum()
     val yearTotalBooks = monthlyBooks.sum()
+
+    val monthLabels = remember {
+        val locale = Locale.getDefault()
+        (1..12).map { Month.of(it).getDisplayName(JavaTextStyle.SHORT, locale) }
+    }
 
     Column(
         modifier = modifier
@@ -129,7 +213,7 @@ fun ReportDashboardPane(
             )
             KpiCard(
                 stringResource(Res.string.bl_kpi_total_library),
-                stringResource(Res.string.bl_books_count_value, state.books.size),
+                stringResource(Res.string.bl_books_count_value, state.bookCountsSummary.totalCount),
                 stringResource(Res.string.bl_kpi_library_sub),
                 Modifier.weight(1f),
             )
@@ -149,11 +233,7 @@ fun ReportDashboardPane(
             }
         }
 
-        // Yearly monthly read minutes & done books
-        val monthLabels = remember {
-            val locale = Locale.getDefault()
-            (1..12).map { Month.of(it).getDisplayName(JavaTextStyle.SHORT, locale) }
-        }
+        // Yearly monthly read minutes & monthly read pages
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.weight(1f)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -162,102 +242,331 @@ fun ReportDashboardPane(
                         labels = monthLabels,
                         values = monthlyMins.toList(),
                         barColor = MaterialTheme.colorScheme.primary,
-                        selectedIndex = drilldownMonth?.minus(1),
-                        onBarClick = { idx -> drilldownMonth = idx + 1 },
+                        selectedIndex = if (topDrilldownMode == TopChartDrilldownMode.TIME) topDrilldownMonth?.minus(1) else null,
+                        onBarClick = { idx ->
+                            topDrilldownMode = TopChartDrilldownMode.TIME
+                            topDrilldownMonth = idx + 1
+                        },
                         modifier = Modifier.fillMaxWidth().height(170.dp),
                     )
                 }
             }
             Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.weight(1f)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(Res.string.bl_chart_monthly_books, selectedYear), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(Res.string.bl_chart_monthly_pages, selectedYear), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     SimpleBarChart(
                         labels = monthLabels,
-                        values = monthlyBooks.toList(),
+                        values = monthlyPages.toList(),
                         barColor = MaterialTheme.colorScheme.tertiary,
+                        selectedIndex = if (topDrilldownMode == TopChartDrilldownMode.PAGES) topDrilldownMonth?.minus(1) else null,
+                        onBarClick = { idx ->
+                            topDrilldownMode = TopChartDrilldownMode.PAGES
+                            topDrilldownMonth = idx + 1
+                        },
                         modifier = Modifier.fillMaxWidth().height(170.dp),
                     )
                 }
             }
         }
 
-        // Month Drilldown
-        drilldownMonth?.let { month ->
-            val monthLogs = remember(selectedYear, month, state.calendarMonthReadLogs) {
-                state.repository.getMonthlyReadLog(selectedYear, month)
-            }
-            val dayFmt = remember {
-                if (Locale.getDefault().language == "ko") DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
-                else DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
-            }
+        // Drilldown for Monthly Read Time OR Monthly Read Pages
+        topDrilldownMonth?.let { month ->
             Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        stringResource(
-                            Res.string.bl_drilldown_header,
-                            selectedYear,
-                            month,
-                            monthLogs.size,
-                            formatMinutesLabel(monthLogs.values.sumOf { it.totalMinutes }),
-                        ),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if (monthLogs.isEmpty()) {
-                        Text(stringResource(Res.string.bl_no_read_logs_month), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        monthLogs.entries.sortedByDescending { it.key }.forEach { (day, summary) ->
-                            val fallbackBookList = summary.bookMinutes.entries.map { (bId, mins) ->
-                                val title = state.repository.getPostById(bId)?.title ?: stringResource(Res.string.bl_book_fallback, bId)
-                                "$title (${stringResource(Res.string.bl_duration_min, mins)})"
-                            }
-                            val bookNames = fallbackBookList.joinToString(", ")
-                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                                Text(LocalDate.of(selectedYear, month, day).format(dayFmt), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(80.dp))
-                                Text(stringResource(Res.string.bl_duration_min, summary.totalMinutes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(64.dp))
-                                Text(bookNames, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (topDrilldownMode == TopChartDrilldownMode.TIME) {
+                        val monthLogs = remember(selectedYear, month, state.calendarMonthReadLogs) {
+                            state.repository.getMonthlyReadLog(selectedYear, month)
+                        }
+                        val dayFmt = remember {
+                            if (Locale.getDefault().language == "ko") DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
+                            else DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+                        }
+                        Text(
+                            stringResource(
+                                Res.string.bl_drilldown_header,
+                                selectedYear,
+                                month,
+                                monthLogs.size,
+                                formatMinutesLabel(monthLogs.values.sumOf { it.totalMinutes }),
+                            ),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (monthLogs.isEmpty()) {
+                            Text(stringResource(Res.string.bl_no_read_logs_month), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            monthLogs.entries.sortedByDescending { it.key }.forEach { (day, summary) ->
+                                val fallbackBookList = summary.bookMinutes.entries.map { (bId, mins) ->
+                                    val title = state.repository.getPostById(bId)?.title ?: stringResource(Res.string.bl_book_fallback, bId)
+                                    "$title (${stringResource(Res.string.bl_duration_min, mins)})"
+                                }
+                                val bookNames = fallbackBookList.joinToString(", ")
+                                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                    Text(LocalDate.of(selectedYear, month, day).format(dayFmt), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(80.dp))
+                                    Text(stringResource(Res.string.bl_duration_min, summary.totalMinutes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(64.dp))
+                                    Text(bookNames, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
+                    } else {
+                        val monthBooks = doneBooksByMonth[month].orEmpty()
+                        val totalPages = monthBooks.sumOf { it.parsedBookInfo()?.page ?: 0 }
+                        Text(
+                            stringResource(Res.string.bl_pages_drilldown_header, selectedYear, month, monthBooks.size, totalPages),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        ReportBookList(
+                            books = monthBooks,
+                            emptyMessage = stringResource(Res.string.bl_no_done_books_month),
+                            state = state,
+                        )
                     }
                 }
             }
         }
 
-        // Category Distribution
+        // Monthly Done Books Chart + Drilldown List
         Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(Res.string.bl_category_distribution), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(Res.string.bl_chart_monthly_books, selectedYear), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                SimpleBarChart(
+                    labels = monthLabels,
+                    values = monthlyBooks.toList(),
+                    barColor = MaterialTheme.colorScheme.secondary,
+                    selectedIndex = doneBooksDrilldownMonth?.minus(1),
+                    onBarClick = { idx ->
+                        val clickedMonth = idx + 1
+                        doneBooksDrilldownMonth = if (doneBooksDrilldownMonth == clickedMonth) null else clickedMonth
+                    },
+                    modifier = Modifier.fillMaxWidth().height(170.dp),
+                )
+                doneBooksDrilldownMonth?.let { month ->
+                    val monthBooks = doneBooksByMonth[month].orEmpty()
+                    HorizontalDivider()
+                    Text(
+                        stringResource(Res.string.bl_done_books_drilldown_header, selectedYear, month, monthBooks.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    ReportBookList(
+                        books = monthBooks,
+                        emptyMessage = stringResource(Res.string.bl_no_done_books_month),
+                        state = state,
+                    )
+                }
+            }
+        }
+
+        // Category Distribution of Read (Done) Books — Pie Chart + Drilldown
+        Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(Res.string.bl_category_distribution_read, selectedYear), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 HorizontalDivider()
-                if (categoryCounts.isEmpty()) {
+                if (categorySlices.isEmpty()) {
                     Text(stringResource(Res.string.bl_no_book_data), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    val maxCount = categoryCounts.maxOf { it.second }.coerceAtLeast(1)
-                    categoryCounts.take(10).forEach { (label, count) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                    val totalReadBooks = categorySlices.sumOf { it.books.size }.coerceAtLeast(1)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CategoryPieChart(
+                            slices = categorySlices,
+                            selectedToken = selectedCategoryToken,
+                            onSelectToken = { token ->
+                                selectedCategoryToken = if (selectedCategoryToken == token) null else token
+                            },
+                            modifier = Modifier.size(190.dp),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(label, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(120.dp))
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(14.dp)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp)),
-                            ) {
-                                Box(
+                            categorySlices.forEach { slice ->
+                                val isSelected = selectedCategoryToken == slice.token
+                                val pct = (slice.books.size * 100f / totalReadBooks).toInt()
+                                Row(
                                     modifier = Modifier
-                                        .fillMaxWidth(fraction = count.toFloat() / maxCount.toFloat())
-                                        .height(14.dp)
-                                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)),
-                                )
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                            else Color.Transparent,
+                                        )
+                                        .clickable {
+                                            selectedCategoryToken = if (isSelected) null else slice.token
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(slice.color),
+                                    )
+                                    Text(
+                                        text = slice.label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "${stringResource(Res.string.bl_books_count_value, slice.books.size)} ($pct%)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
-                            Text(stringResource(Res.string.bl_books_count_value, count), style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(44.dp), textAlign = TextAlign.End)
                         }
+                    }
+
+                    val selectedSlice = categorySlices.firstOrNull { it.token == selectedCategoryToken }
+                    if (selectedSlice != null) {
+                        HorizontalDivider()
+                        Text(
+                            stringResource(Res.string.bl_category_drilldown_header, selectedSlice.label, selectedSlice.books.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        ReportBookList(
+                            books = selectedSlice.books,
+                            emptyMessage = stringResource(Res.string.bl_no_book_data),
+                            state = state,
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReportBookList(
+    books: List<PostRecord>,
+    emptyMessage: String,
+    state: BookLifeAppState,
+) {
+    if (books.isEmpty()) {
+        Text(emptyMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        books.forEach { book ->
+            val info = book.parsedBookInfo()
+            val author = info?.bookItem?.author.orEmpty()
+            val pages = info?.page ?: 0
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable {
+                        state.activeSection = NavSection.BOOKSHELF
+                        state.selectBook(book)
+                    }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BookCoverThumbnail(
+                    book = book,
+                    imagesRootDir = state.repository.imagesRootDir,
+                    width = 30.dp,
+                    height = 42.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = book.title.ifBlank { stringResource(Res.string.bl_untitled) },
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (author.isNotBlank()) {
+                        Text(
+                            text = author,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (pages > 0) {
+                    Text(
+                        text = stringResource(Res.string.bl_pages_unit, pages),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryPieChart(
+    slices: List<CategoryPieSlice>,
+    selectedToken: String?,
+    onSelectToken: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val total = slices.sumOf { it.books.size }.coerceAtLeast(1).toFloat()
+    val holeColor = MaterialTheme.colorScheme.surface
+
+    Canvas(
+        modifier = modifier.pointerInput(slices) {
+            detectTapGestures { offset ->
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val dx = offset.x - cx
+                val dy = offset.y - cy
+                val radius = minOf(cx, cy)
+                val dist = hypot(dx, dy)
+                if (dist < radius * 0.35f || dist > radius) return@detectTapGestures
+                var angle = (atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat() + 90f
+                if (angle < 0f) angle += 360f
+                var acc = 0f
+                for (slice in slices) {
+                    val sweep = (slice.books.size / total) * 360f
+                    if (angle >= acc && angle < acc + sweep) {
+                        onSelectToken(slice.token)
+                        break
+                    }
+                    acc += sweep
+                }
+            }
+        },
+    ) {
+        val diameter = minOf(size.width, size.height)
+        val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
+        val arcSize = Size(diameter, diameter)
+        var startAngle = -90f
+        slices.forEach { slice ->
+            val sweep = (slice.books.size / total) * 360f
+            val isSelected = selectedToken == slice.token
+            val drawColor = if (selectedToken == null || isSelected) slice.color else slice.color.copy(alpha = 0.45f)
+            drawArc(
+                color = drawColor,
+                startAngle = startAngle,
+                sweepAngle = sweep,
+                useCenter = true,
+                topLeft = topLeft,
+                size = arcSize,
+            )
+            startAngle += sweep
+        }
+        // Donut inner hole for crisp readability
+        drawCircle(
+            color = holeColor,
+            radius = diameter * 0.28f,
+            center = Offset(size.width / 2f, size.height / 2f),
+        )
     }
 }
 
@@ -298,39 +607,46 @@ private fun SimpleBarChart(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
-                        .let { m -> if (onBarClick != null) m.clickable { onBarClick(idx) } else m },
+                        .then(if (onBarClick != null) Modifier.clickable { onBarClick(idx) } else Modifier),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Bottom,
                 ) {
                     if (v > 0) {
-                        Text(v.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = v.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
                     }
-                    Canvas(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                    Canvas(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 3.dp, vertical = 2.dp)) {
                         drawRoundRect(
                             color = trackColor,
                             topLeft = Offset.Zero,
                             size = size,
-                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                            cornerRadius = CornerRadius(4f, 4f),
                         )
-                        if (ratio > 0f) {
-                            val barH = (size.height * ratio).coerceAtLeast(4.dp.toPx())
+                        val barH = size.height * ratio
+                        if (barH > 0f) {
                             drawRoundRect(
                                 color = fill,
                                 topLeft = Offset(0f, size.height - barH),
                                 size = Size(size.width, barH),
-                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                                cornerRadius = CornerRadius(4f, 4f),
                             )
                         }
                     }
                 }
             }
         }
+        Spacer(Modifier.height(4.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            labels.forEach { label ->
+            labels.forEachIndexed { idx, label ->
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (selectedIndex == idx) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (selectedIndex == idx) FontWeight.Bold else FontWeight.Normal,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
@@ -342,9 +658,11 @@ private fun SimpleBarChart(
 
 @Composable
 private fun formatMinutesLabel(minutes: Int): String {
-    if (minutes < 60) return stringResource(Res.string.bl_duration_min, minutes)
     val h = minutes / 60
     val m = minutes % 60
-    return if (m == 0) stringResource(Res.string.bl_duration_hour, h)
-    else stringResource(Res.string.bl_duration_hour_min, h, m)
+    return when {
+        h > 0 && m > 0 -> stringResource(Res.string.bl_duration_hour_min, h, m)
+        h > 0 -> stringResource(Res.string.bl_duration_hour, h)
+        else -> stringResource(Res.string.bl_duration_min, m)
+    }
 }

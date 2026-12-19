@@ -92,8 +92,10 @@ class BookLifeRepository(
         val totalCount: Int = 0,
         val favoriteCount: Int = 0,
         val readStateCounts: Map<String, Int> = emptyMap(),
+        val noReadStateCount: Int = 0,
         val bookshelfCounts: Map<String, Int> = emptyMap(),
         val categoryCounts: Map<String, Int> = emptyMap(),
+        val noCategoryCount: Int = 0,
     )
 
     fun getBookCountsSummary(): BookCountsSummary {
@@ -108,6 +110,8 @@ class BookLifeRepository(
             )
         }
         var favoriteCount = 0
+        var noReadStateCount = 0
+        var noCategoryCount = 0
         val readStateCounts = mutableMapOf<String, Int>()
         val bookshelfCounts = mutableMapOf<String, Int>()
         val categoryCounts = mutableMapOf<String, Int>()
@@ -115,8 +119,12 @@ class BookLifeRepository(
         for ((appTag, infoRaw, isFav) in rows) {
             if (isFav) favoriteCount++
             val tokens = appTag.split(' ').filter { it.isNotBlank() }
-            val readState = BookLifeConst.ALL_READ_STATES.firstOrNull { it in tokens } ?: BookLifeConst.READ_STATE_READY
-            readStateCounts[readState] = (readStateCounts[readState] ?: 0) + 1
+            val readState = BookLifeConst.ALL_READ_STATES.firstOrNull { it in tokens }
+            if (readState != null) {
+                readStateCounts[readState] = (readStateCounts[readState] ?: 0) + 1
+            } else {
+                noReadStateCount++
+            }
             tokens.filter { it.startsWith(BookLifeConst.BOOKSHELF_PREFIX) }.distinct().forEach { token ->
                 bookshelfCounts[token] = (bookshelfCounts[token] ?: 0) + 1
             }
@@ -125,14 +133,18 @@ class BookLifeRepository(
             }?.takeIf { it.isNotBlank() }
             if (category != null) {
                 categoryCounts[category] = (categoryCounts[category] ?: 0) + 1
+            } else {
+                noCategoryCount++
             }
         }
         return BookCountsSummary(
             totalCount = rows.size,
             favoriteCount = favoriteCount,
             readStateCounts = readStateCounts,
+            noReadStateCount = noReadStateCount,
             bookshelfCounts = bookshelfCounts,
             categoryCounts = categoryCounts,
+            noCategoryCount = noCategoryCount,
         )
     }
 
@@ -153,11 +165,18 @@ class BookLifeRepository(
         if (favoriteOnly) {
             where.add("favorite != 0")
         }
-        if (!filterToken.isNullOrBlank()) {
+        if (filterToken == BookLifeConst.READ_STATE_NONE) {
+            BookLifeConst.ALL_READ_STATES.forEach { rs ->
+                where.add("(' ' || app_tag || ' ') NOT LIKE ?")
+                args.add("% $rs %")
+            }
+        } else if (!filterToken.isNullOrBlank()) {
             where.add("(' ' || app_tag || ' ') LIKE ?")
             args.add("% $filterToken %")
         }
-        if (!categoryToken.isNullOrBlank()) {
+        if (categoryToken == BookLifeConst.CATEGORY_NONE) {
+            where.add("(info IS NULL OR NOT json_valid(info) OR COALESCE(json_extract(info, '$.category'), '') = '')")
+        } else if (!categoryToken.isNullOrBlank()) {
             where.add("info IS NOT NULL AND json_valid(info) AND json_extract(info, '$.category') = ?")
             args.add(categoryToken)
         }
@@ -186,9 +205,17 @@ class BookLifeRepository(
             orderBy = "updated_time DESC, id DESC",
         )
         return candidates.filter { post ->
-            (!favoriteOnly || post.favorite) &&
-                (filterToken.isNullOrBlank() || filterToken in post.appTag.split(' ')) &&
-                (categoryToken.isNullOrBlank() || post.parsedBookInfo()?.category == categoryToken)
+            val matchesFilter = when {
+                filterToken.isNullOrBlank() -> true
+                filterToken == BookLifeConst.READ_STATE_NONE -> post.readStateOrNull() == null
+                else -> filterToken in post.appTag.split(' ')
+            }
+            val matchesCategory = when {
+                categoryToken.isNullOrBlank() -> true
+                categoryToken == BookLifeConst.CATEGORY_NONE -> post.parsedBookInfo()?.category.isNullOrBlank()
+                else -> post.parsedBookInfo()?.category == categoryToken
+            }
+            (!favoriteOnly || post.favorite) && matchesFilter && matchesCategory
         }
     }
 
@@ -367,10 +394,17 @@ class BookLifeRepository(
     }
 
     fun moveWritingToFolder(postId: Long, folderToken: String?) {
+        updateWritingFolders(postId, listOfNotNull(folderToken?.takeIf { it.isNotBlank() }))
+    }
+
+    fun updateWritingFolders(postId: Long, folderTokens: List<String>) {
         val existing = getPostById(postId) ?: return
         val nonFolderTokens = existing.appTag.split(' ')
             .filter { it.isNotBlank() && !it.startsWith(BookLifeConst.FOLDER_PREFIX) }
-        val newAppTag = (nonFolderTokens + listOfNotNull(folderToken?.takeIf { it.isNotBlank() })).joinToString(" ")
+        val cleanFolderTokens = folderTokens
+            .filter { it.isNotBlank() && it.startsWith(BookLifeConst.FOLDER_PREFIX) }
+            .distinct()
+        val newAppTag = (nonFolderTokens + cleanFolderTokens).joinToString(" ")
         driver.exec(
             "UPDATE post SET app_tag = ?, updated_time = ? WHERE id = ?",
             arrayOf(newAppTag, System.currentTimeMillis(), postId),
@@ -1139,6 +1173,13 @@ class BookLifeRepository(
             result[m - 1] = getMonthlyReadLog(year, m).values.sumOf { it.totalMinutes }
         }
         return result
+    }
+
+    fun listDoneBooksForYear(year: Int): List<PostRecord> {
+        val zone = ZoneId.systemDefault()
+        val fromMs = LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val toMs = LocalDate.of(year + 1, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        return listDoneBooksInRange(fromMs, toMs)
     }
 
     fun getYearlyMonthlyDoneBooksCount(year: Int): IntArray {

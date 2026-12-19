@@ -36,6 +36,7 @@ object BookLifeConst {
     const val READ_STATE_READING = "RS_READING"
     const val READ_STATE_DONE = "RS_DONE"
     const val READ_STATE_STOP = "RS_STOP"
+    const val READ_STATE_NONE = "RS_NONE"
 
     val ALL_READ_STATES = listOf(READ_STATE_READING, READ_STATE_DONE, READ_STATE_READY, READ_STATE_STOP)
 
@@ -43,6 +44,7 @@ object BookLifeConst {
     const val BOOKSHELF_PREFIX = "BS_"
     const val FOLDER_PREFIX = "FD_"
     const val CATEGORY_PREFIX = "CA_"
+    const val CATEGORY_NONE = "CA_NONE"
 
     fun planSyncId(year: Long): String = "plan_$year"
     fun readLogSyncId(year: Long, month: Long): String = "readlog_${year}_$month"
@@ -223,10 +225,12 @@ data class PostRecord(
         return runCatching { bookLifeJson.decodeFromString<DiaryInfoData>(raw) }.getOrNull()
     }
 
-    fun readState(): String {
+    fun readStateOrNull(): String? {
         val tokens = appTag.split(' ')
-        return BookLifeConst.ALL_READ_STATES.firstOrNull { it in tokens } ?: BookLifeConst.READ_STATE_READY
+        return BookLifeConst.ALL_READ_STATES.firstOrNull { it in tokens }
     }
+
+    fun readState(): String = readStateOrNull() ?: BookLifeConst.READ_STATE_READY
 
     fun bookshelfTokens(): List<String> =
         appTag.split(' ').filter { it.startsWith(BookLifeConst.BOOKSHELF_PREFIX) }

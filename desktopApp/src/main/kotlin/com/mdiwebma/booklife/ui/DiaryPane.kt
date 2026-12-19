@@ -162,25 +162,15 @@ fun DiaryListPane(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                OutlinedTextField(
+                CompactOutlinedInput(
                     value = state.diarySearchQuery,
                     onValueChange = {
                         state.diarySearchQuery = it
                         state.reloadDiaries()
                     },
-                    placeholder = { Text(stringResource(Res.string.bl_search_diaries_hint), style = MaterialTheme.typography.bodySmall) },
-                    trailingIcon = {
-                        SearchClearTrailingIcon(
-                            query = state.diarySearchQuery,
-                            onClear = {
-                                state.diarySearchQuery = ""
-                                state.reloadDiaries()
-                            },
-                        )
-                    },
-                    singleLine = true,
+                    placeholder = stringResource(Res.string.bl_search_diaries_hint),
+                    showClearButton = true,
                     modifier = Modifier.weight(1f),
-                    textStyle = MaterialTheme.typography.bodySmall,
                 )
                 TextButton(onClick = { state.openOrCreateDiary(LocalDate.now()) }) {
                     Text(stringResource(Res.string.bl_today_short), style = MaterialTheme.typography.labelSmall)

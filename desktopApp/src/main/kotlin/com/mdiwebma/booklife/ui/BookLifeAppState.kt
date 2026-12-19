@@ -59,6 +59,40 @@ enum class PostSortOrder {
     RECENT_UPDATED,
 }
 
+enum class BookNoteSortOrder {
+    OLDEST_CREATED,
+    NEWEST_CREATED,
+    PAGE_ASC,
+    PAGE_DESC,
+}
+
+enum class PlanTab {
+    MISSION,
+    ANNUAL,
+    MONTHLY,
+    WEEKLY,
+}
+
+fun List<CommentRecord>.sortedByBookNoteOrder(order: BookNoteSortOrder): List<CommentRecord> = when (order) {
+    BookNoteSortOrder.OLDEST_CREATED -> sortedWith(
+        compareBy<CommentRecord> { it.createdTime }.thenBy { it.id },
+    )
+    BookNoteSortOrder.NEWEST_CREATED -> sortedWith(
+        compareByDescending<CommentRecord> { it.createdTime }.thenByDescending { it.id },
+    )
+    BookNoteSortOrder.PAGE_ASC -> sortedWith(
+        compareBy<CommentRecord> {
+            val page = it.parsedBookNoteInfo()?.page ?: 0
+            if (page > 0) page else Int.MAX_VALUE
+        }.thenBy { it.createdTime }.thenBy { it.id },
+    )
+    BookNoteSortOrder.PAGE_DESC -> sortedWith(
+        compareByDescending<CommentRecord> { it.parsedBookNoteInfo()?.page ?: 0 }
+            .thenByDescending { it.createdTime }
+            .thenByDescending { it.id },
+    )
+}
+
 fun List<SettingRecord>.sortedByCollectionOrder(order: CollectionSortOrder): List<SettingRecord> = when (order) {
     CollectionSortOrder.OLDEST -> sortedWith(
         compareByDescending<SettingRecord> { it.isFavorite }
@@ -123,6 +157,8 @@ class BookLifeAppState(
     var folderSortOrder by mutableStateOf(CollectionSortOrder.OLDEST)
     var bookSortOrder by mutableStateOf(PostSortOrder.RECENT_UPDATED)
     var writingSortOrder by mutableStateOf(PostSortOrder.RECENT_UPDATED)
+    var bookNoteSortOrder by mutableStateOf(BookNoteSortOrder.NEWEST_CREATED)
+    var activePlanTab by mutableStateOf(PlanTab.MISSION)
     var showSettingsDialog by mutableStateOf(false)
     var showMarkdownEditorSettingsDialog by mutableStateOf(false)
     var showAddBookDialog by mutableStateOf(false)

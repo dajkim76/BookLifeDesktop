@@ -782,6 +782,8 @@ class HyphenTextState(
 
     val focusRequester = FocusRequester()
 
+    internal var homeEndHandledOnKeyDown: Boolean = false
+
     /**
      * Requests focus on the editor input area.
      */

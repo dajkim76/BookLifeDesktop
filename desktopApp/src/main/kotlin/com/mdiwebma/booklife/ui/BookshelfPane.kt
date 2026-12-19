@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -43,6 +44,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -553,82 +556,113 @@ fun BookDetailPane(
             cleanBookHtml(bookInfo.bookItem?.description.orEmpty())
         }
         Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Top action buttons row (right-aligned)
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    val isTimingThisBook = state.readingTimer?.bookId == book.id
-                    TextButton(onClick = {
-                        if (isTimingThisBook) {
-                            state.showReadingFinishDialog = true
-                        } else {
-                            state.startReadingTimer(book)
-                        }
-                    }) {
-                        Text(stringResource(if (isTimingThisBook) Res.string.bl_finish_reading else Res.string.bl_start_reading))
-                    }
-                    TextButton(onClick = {
-                        state.updateSelectedBook(
-                            title = book.title,
-                            rating = book.rating,
-                            favorite = !book.favorite,
-                            readState = book.readState(),
-                            bookshelfTokens = book.bookshelfTokens(),
-                            bookInfo = bookInfo,
-                        )
-                    }) {
-                        Text(if (book.favorite) stringResource(Res.string.bl_favorite_star) else "☆ ${stringResource(Res.string.bl_favorite)}")
-                    }
-                    val bookWebsiteUrl = bookInfo.bookItem?.link?.trim().orEmpty()
-                    if (bookWebsiteUrl.isNotBlank()) {
-                        TextButton(onClick = {
-                            runCatching {
-                                if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                                    Desktop.getDesktop().browse(URI(bookWebsiteUrl))
-                                }
-                            }
-                        }) {
-                            Text(stringResource(Res.string.bl_open_website))
-                        }
-                    }
-                    TextButton(onClick = { showEditBookMetaDialog = true }) {
-                        Text(stringResource(Res.string.bl_edit_info))
-                    }
-                    val exportTitle = stringResource(Res.string.bl_export_notes_dialog_title)
-                    TextButton(onClick = {
-                        val fd = FileDialog(null as Frame?, exportTitle, FileDialog.SAVE)
-                        val safeTitle = book.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
-                        fd.file = "$safeTitle.html"
-                        fd.isVisible = true
-                        val dir = fd.directory
-                        val fileName = fd.file
-                        if (dir != null && fileName != null) {
-                            val out = File(dir, if (fileName.endsWith(".html", true)) fileName else "$fileName.html")
-                            BookLifeExportUtils.exportBookNotesHtml(book, comments, out)
-                            runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(out.toURI()) }
-                        }
-                    }) {
-                        Text(stringResource(Res.string.bl_export))
-                    }
-                    TextButton(onClick = { showDeleteBookConfirm = true }) {
-                        Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
-                    }
-                }
-
+            Column(
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     BookCoverThumbnail(
                         book = book,
                         imagesRootDir = state.repository.imagesRootDir,
-                        width = 82.dp,
-                        height = 116.dp,
+                        width = 112.dp,
+                        height = 158.dp,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // Top action buttons row (right-aligned)
+                        val compactActionPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                val isTimingThisBook = state.readingTimer?.bookId == book.id
+                                TextButton(
+                                    onClick = {
+                                        if (isTimingThisBook) {
+                                            state.showReadingFinishDialog = true
+                                        } else {
+                                            state.startReadingTimer(book)
+                                        }
+                                    },
+                                    contentPadding = compactActionPadding,
+                                    modifier = Modifier.heightIn(min = 26.dp),
+                                ) {
+                                    Text(stringResource(if (isTimingThisBook) Res.string.bl_finish_reading else Res.string.bl_start_reading))
+                                }
+                                TextButton(
+                                    onClick = {
+                                        state.updateSelectedBook(
+                                            title = book.title,
+                                            rating = book.rating,
+                                            favorite = !book.favorite,
+                                            readState = book.readState(),
+                                            bookshelfTokens = book.bookshelfTokens(),
+                                            bookInfo = bookInfo,
+                                        )
+                                    },
+                                    contentPadding = compactActionPadding,
+                                    modifier = Modifier.heightIn(min = 26.dp),
+                                ) {
+                                    Text(if (book.favorite) stringResource(Res.string.bl_favorite_star) else "☆ ${stringResource(Res.string.bl_favorite)}")
+                                }
+                                val bookWebsiteUrl = bookInfo.bookItem?.link?.trim().orEmpty()
+                                if (bookWebsiteUrl.isNotBlank()) {
+                                    TextButton(
+                                        onClick = {
+                                            runCatching {
+                                                if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                                                    Desktop.getDesktop().browse(URI(bookWebsiteUrl))
+                                                }
+                                            }
+                                        },
+                                        contentPadding = compactActionPadding,
+                                        modifier = Modifier.heightIn(min = 26.dp),
+                                    ) {
+                                        Text(stringResource(Res.string.bl_open_website))
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { showEditBookMetaDialog = true },
+                                    contentPadding = compactActionPadding,
+                                    modifier = Modifier.heightIn(min = 26.dp),
+                                ) {
+                                    Text(stringResource(Res.string.bl_edit_info))
+                                }
+                                val exportTitle = stringResource(Res.string.bl_export_notes_dialog_title)
+                                TextButton(
+                                    onClick = {
+                                        val fd = FileDialog(null as Frame?, exportTitle, FileDialog.SAVE)
+                                        val safeTitle = book.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
+                                        fd.file = "$safeTitle.html"
+                                        fd.isVisible = true
+                                        val dir = fd.directory
+                                        val fileName = fd.file
+                                        if (dir != null && fileName != null) {
+                                            val out = File(dir, if (fileName.endsWith(".html", true)) fileName else "$fileName.html")
+                                            BookLifeExportUtils.exportBookNotesHtml(book, comments, out)
+                                            runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(out.toURI()) }
+                                        }
+                                    },
+                                    contentPadding = compactActionPadding,
+                                    modifier = Modifier.heightIn(min = 26.dp),
+                                ) {
+                                    Text(stringResource(Res.string.bl_export))
+                                }
+                                TextButton(
+                                    onClick = { showDeleteBookConfirm = true },
+                                    contentPadding = compactActionPadding,
+                                    modifier = Modifier.heightIn(min = 26.dp),
+                                ) {
+                                    Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+
                         val displayBookTitle = bookInfo.bookItem?.title?.takeIf { it.isNotBlank() } ?: book.title.ifBlank { stringResource(Res.string.bl_untitled) }
                         Text(
                             text = displayBookTitle,
@@ -683,6 +717,7 @@ fun BookDetailPane(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     val currentReadState = book.readState()
                     BookLifeConst.ALL_READ_STATES.forEach { rs ->

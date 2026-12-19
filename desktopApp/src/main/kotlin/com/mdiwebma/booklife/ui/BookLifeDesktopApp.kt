@@ -1,5 +1,6 @@
 package com.mdiwebma.booklife.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -242,7 +243,7 @@ fun BookLifeDesktopApp(
                                 } else {
                                     stringResource(Res.string.bl_sync_disconnected)
                                 },
-                                modifier = Modifier.width(256.dp),
+                                modifier = Modifier.width(280.dp),
                             )
                             VerticalDivider()
                         }
@@ -364,7 +365,7 @@ fun BookLifeDesktopApp(
                         }
                     }
 
-                    // Sidebar Overlay Layer (contained strictly within sidebar width: 42dp icon strip + 214dp = 256dp)
+                    // Sidebar Overlay Layer (contained strictly within sidebar width: 42dp icon strip + 234dp + 4dp end = 280dp)
                     val overlayLayer = if (state.showSidebar) state.activeSidebarLayer else null
                     if (overlayLayer != null) {
                         SidebarOverlayPanel(
@@ -378,8 +379,8 @@ fun BookLifeDesktopApp(
                             onDeleteSetting = { pendingDeleteSetting = it },
                             onDismiss = { state.activeSidebarLayer = null },
                             modifier = Modifier
-                                .padding(start = 42.dp)
-                                .width(214.dp)
+                                .padding(start = 42.dp, top = 6.dp, bottom = 6.dp)
+                                .width(234.dp)
                                 .fillMaxHeight(),
                         )
                     }
@@ -685,14 +686,17 @@ private fun SidebarOverlayPanel(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val panelBg = if (isDark) Color(0xEB15171D) else Color(0xE6222630)
+    val panelBg = if (isDark) Color(0xFF15171D) else Color(0xFF222630)
     val contentPrimary = Color(0xFFF3F5F9)
     val contentSecondary = Color(0xFFB7C0CE)
-    val selectedBg = Color(0xFF3A7AFE).copy(alpha = 0.34f)
+    val accentColor = MaterialTheme.colorScheme.primary
+    val selectedBg = accentColor.copy(alpha = 0.34f)
     val dividerColor = Color.White.copy(alpha = 0.14f)
 
     Surface(
         color = panelBg,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
         shadowElevation = 12.dp,
         modifier = modifier,
     ) {

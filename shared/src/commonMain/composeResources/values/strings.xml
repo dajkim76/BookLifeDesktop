@@ -154,7 +154,7 @@
     <string name="bl_all_count">All (%1$d)</string>
     <string name="bl_favorite">Favorite</string>
     <string name="bl_favorite_star">★ Favorite</string>
-    <string name="bl_search_cmd_k">🔍 Search / Commands (Cmd+K)</string>
+    <string name="bl_search_cmd_k">🔍 Search</string>
     <string name="bl_today_diary">+ Today's Diary</string>
     <string name="bl_new_writing">+ New Writing</string>
     <string name="bl_add_book">+ Add Book</string>

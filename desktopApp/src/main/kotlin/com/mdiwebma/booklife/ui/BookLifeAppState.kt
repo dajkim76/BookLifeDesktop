@@ -174,6 +174,7 @@ class BookLifeAppState(
     var showAddBookDialog by mutableStateOf(false)
     var showCommandPalette by mutableStateOf(false)
     var showSyncExitBlockedDialog by mutableStateOf(false)
+    var pendingSyncChangeCount by mutableStateOf(0)
     var themePreference by mutableStateOf(ThemePreference.SYSTEM)
     var languagePreference by mutableStateOf(LanguagePreference.SYSTEM)
     var uiFontScale by mutableStateOf(1.0f)
@@ -264,6 +265,10 @@ class BookLifeAppState(
         reloadAll()
     }
 
+    fun refreshPendingSyncCount() {
+        pendingSyncChangeCount = repository.getPendingSyncChangeCount()
+    }
+
     fun reloadAll() {
         bookshelves = repository.listBookshelves()
         categories = repository.listCategories()
@@ -274,6 +279,7 @@ class BookLifeAppState(
         reloadDiaries()
         reloadCalendarMonth()
         reloadAllBookNotes()
+        refreshPendingSyncCount()
     }
 
     fun reloadBooks() {
@@ -291,6 +297,7 @@ class BookLifeAppState(
             books.firstOrNull()
         }
         selectBook(refreshed)
+        refreshPendingSyncCount()
     }
 
     fun selectBook(book: PostRecord?) {
@@ -316,6 +323,7 @@ class BookLifeAppState(
             writings.firstOrNull()
         }
         selectWriting(refreshed)
+        refreshPendingSyncCount()
     }
 
     fun selectWriting(post: PostRecord?) {
@@ -421,6 +429,7 @@ class BookLifeAppState(
                 selectedWriting = updated
             }
         }
+        refreshPendingSyncCount()
     }
 
     // ==================== Diary & Routine ====================
@@ -437,6 +446,7 @@ class BookLifeAppState(
             diaries.firstOrNull()
         }
         selectDiary(refreshed)
+        refreshPendingSyncCount()
     }
 
     fun selectDiary(diary: PostRecord?) {
@@ -472,6 +482,7 @@ class BookLifeAppState(
             diaries = diaries.map { if (it.id == postId) updated else it }
             if (selectedDiary?.id == postId) selectedDiary = updated
         }
+        refreshPendingSyncCount()
     }
 
     // ==================== Calendar ====================
@@ -488,6 +499,7 @@ class BookLifeAppState(
             .groupBy { java.time.Instant.ofEpochMilli(it.first).atZone(zone).toLocalDate().dayOfMonth }
             .mapValues { (_, list) -> list.map { it.second }.distinctBy { it.id } }
         calendarMonthReadLogs = repository.getMonthlyReadLog(ym.year, ym.monthValue)
+        refreshPendingSyncCount()
     }
 
     // ==================== All Book Notes ====================

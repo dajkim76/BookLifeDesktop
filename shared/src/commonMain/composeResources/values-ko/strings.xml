@@ -154,7 +154,7 @@
     <string name="bl_all_count">전체 (%1$d)</string>
     <string name="bl_favorite">즐겨찾기</string>
     <string name="bl_favorite_star">★ 즐겨찾기</string>
-    <string name="bl_search_cmd_k">🔍 통합 검색 (Cmd+K)</string>
+    <string name="bl_search_cmd_k">🔍 통합 검색</string>
     <string name="bl_today_diary">+ 오늘 일기</string>
     <string name="bl_new_writing">+ 새 글</string>
     <string name="bl_add_book">+ 책 추가</string>

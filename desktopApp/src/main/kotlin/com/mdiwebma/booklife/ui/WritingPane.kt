@@ -47,12 +47,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.HyphenViewer
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.image.HyphenImageTarget
@@ -111,7 +113,6 @@ import java.util.Date
 import java.util.Locale
 
 private val BOOK_LINK_REGEX = Regex("book:([0-9a-zA-Z_]+)")
-private val HEADING_LINE_REGEX = Regex("^(#{1,6})\\s+(.+)$")
 
 @Composable
 fun WritingListPane(
@@ -180,9 +181,12 @@ fun WritingListPane(
                     ) {
                         Text(
                             text = post.title.ifBlank { stringResource(Res.string.bl_untitled) },
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = 26.sp,
+                                lineHeight = 32.sp,
+                            ),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (previewMarkdown.isNotBlank()) {
@@ -218,6 +222,7 @@ fun WritingEditorPane(
     post: PostRecord,
     state: BookLifeAppState,
     onMarkdownSnapshotChanged: (String) -> Unit,
+    jumpHeadingRequest: Pair<Int, Long>? = null,
     modifier: Modifier = Modifier,
 ) {
     var titleDraft by remember(post.id) { mutableStateOf(post.title) }
@@ -254,6 +259,22 @@ fun WritingEditorPane(
 
     LaunchedEffect(post.id) {
         onMarkdownSnapshotChanged(post.text)
+    }
+
+    LaunchedEffect(jumpHeadingRequest) {
+        val (headingIndex, _) = jumpHeadingRequest ?: return@LaunchedEffect
+        activeWritingTab = 0
+        if (isRawMode) {
+            val headings = HyphenTextState.extractMarkdownHeadingOutline(rawTextFieldState.text.toString())
+            val target = headings.getOrNull(headingIndex) ?: return@LaunchedEffect
+            rawTextFieldState.edit {
+                selection = TextRange(target.offset.coerceIn(0, length))
+            }
+        } else {
+            val headings = hyphenState.getHeadingOutline()
+            val target = headings.getOrNull(headingIndex) ?: return@LaunchedEffect
+            hyphenState.scrollToOffset(target.offset)
+        }
     }
 
     // 500ms 디바운스 자동 저장
@@ -834,13 +855,11 @@ fun WritingInspectorPane(
     post: PostRecord,
     markdownText: String,
     state: BookLifeAppState,
+    onSelectHeading: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val headings = remember(markdownText) {
-        markdownText.lineSequence().mapNotNull { line ->
-            val match = HEADING_LINE_REGEX.matchEntire(line.trim()) ?: return@mapNotNull null
-            match.groupValues[1].length to match.groupValues[2].trim()
-        }.toList()
+        HyphenTextState.extractMarkdownHeadingOutline(markdownText)
     }
     val linkedBookSyncIds = remember(markdownText) {
         BOOK_LINK_REGEX.findAll(markdownText).map { it.groupValues[1] }.distinct().toList()
@@ -883,11 +902,15 @@ fun WritingInspectorPane(
             if (headings.isEmpty()) {
                 Text(stringResource(Res.string.bl_no_headings), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                headings.forEach { (level, text) ->
+                headings.forEachIndexed { index, heading ->
                     Text(
-                        text = text,
+                        text = heading.title,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(start = ((level - 1) * 10).dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { onSelectHeading(index) }
+                            .padding(start = ((heading.level - 1) * 10 + 4).dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

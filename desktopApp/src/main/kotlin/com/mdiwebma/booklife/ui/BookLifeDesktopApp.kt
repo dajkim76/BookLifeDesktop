@@ -36,6 +36,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -153,8 +154,18 @@ fun BookLifeDesktopApp(
     }
 
     val syncState by syncManager.uiState.collectAsState()
+    LaunchedEffect(syncState.isSignedIn, syncState.isSyncing, state.activeSection) {
+        if (syncState.isSignedIn && !syncState.isSyncing) {
+            state.refreshPendingSyncCount()
+        } else if (!syncState.isSignedIn) {
+            state.pendingSyncChangeCount = 0
+        }
+    }
     val scope = rememberCoroutineScope()
     var liveWritingMarkdown by remember { mutableStateOf("") }
+    var writingHeadingJumpRequest by remember(state.selectedWriting?.id) {
+        mutableStateOf<Pair<Int, Long>?>(null)
+    }
     var newCollectionDialogType by remember { mutableStateOf<Int?>(null) } // TYPE_BOOKSHELF, TYPE_FOLDER, TYPE_CATEGORY
     var renamingSetting by remember { mutableStateOf<SettingRecord?>(null) }
     var pendingDeleteSetting by remember { mutableStateOf<SettingRecord?>(null) }
@@ -233,7 +244,21 @@ fun BookLifeDesktopApp(
                                 syncState.isSignedIn -> stringResource(Res.string.bl_sync_now)
                                 else -> stringResource(Res.string.bl_sign_in)
                             }
-                            Text(label, style = MaterialTheme.typography.labelMedium)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(label, style = MaterialTheme.typography.labelMedium)
+                                if (syncState.isSignedIn && !syncState.isSyncing && state.pendingSyncChangeCount > 0) {
+                                    val countText = if (state.pendingSyncChangeCount > 9) "9+" else state.pendingSyncChangeCount.toString()
+                                    Text(
+                                        text = "↑$countText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -327,6 +352,7 @@ fun BookLifeDesktopApp(
                                                 post = writing,
                                                 state = state,
                                                 onMarkdownSnapshotChanged = { liveWritingMarkdown = it },
+                                                jumpHeadingRequest = writingHeadingJumpRequest,
                                             )
                                         } else {
                                             EmptyWorkspaceState(
@@ -394,6 +420,9 @@ fun BookLifeDesktopApp(
                                     post = state.selectedWriting!!,
                                     markdownText = liveWritingMarkdown,
                                     state = state,
+                                    onSelectHeading = { idx ->
+                                        writingHeadingJumpRequest = idx to System.nanoTime()
+                                    },
                                     modifier = Modifier.width(250.dp),
                                 )
                             } else if (state.showInspector && state.activeSection == NavSection.DIARY && state.selectedDiary != null) {
@@ -997,6 +1026,9 @@ private fun SidebarOverlayPanel(
                     val sortedFolders = remember(state.folders, state.folderSortOrder) {
                         state.folders.sortedByCollectionOrder(state.folderSortOrder)
                     }
+                    val writingCounts = remember(state.writings, state.folders) {
+                        state.repository.getWritingCountsSummary()
+                    }
 
                     Column(
                         modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp),
@@ -1004,6 +1036,7 @@ private fun SidebarOverlayPanel(
                     ) {
                         OverlayItemRow(
                             label = "✍️ ${stringResource(Res.string.bl_all_writings)}",
+                            count = writingCounts.totalCount,
                             selected = state.selectedFolderFilter == null,
                             textColor = contentPrimary,
                             selectedBg = selectedBg,
@@ -1019,6 +1052,7 @@ private fun SidebarOverlayPanel(
                             OverlaySettingRow(
                                 setting = folder,
                                 icon = "#",
+                                count = writingCounts.folderCounts[folder.value] ?: 0,
                                 selected = state.selectedFolderFilter == folder.value,
                                 textColor = contentPrimary,
                                 selectedBg = selectedBg,

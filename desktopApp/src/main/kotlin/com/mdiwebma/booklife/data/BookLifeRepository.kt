@@ -25,6 +25,8 @@ class BookLifeRepository(
     private val driver: DesktopSqliteDriver get() = db.driver
     val imagesRootDir: File get() = db.imagesRootDir
 
+    fun getPendingSyncChangeCount(): Int = GSyncStore(driver).getPendingChangeCount()
+
     // ==================== Bookshelves & Folders ====================
 
     fun listBookshelves(): List<SettingRecord> = listSettingsByType(BookLifeConst.TYPE_BOOKSHELF)
@@ -145,6 +147,32 @@ class BookLifeRepository(
             bookshelfCounts = bookshelfCounts,
             categoryCounts = categoryCounts,
             noCategoryCount = noCategoryCount,
+        )
+    }
+
+    data class WritingCountsSummary(
+        val totalCount: Int = 0,
+        val folderCounts: Map<String, Int> = emptyMap(),
+    )
+
+    fun getWritingCountsSummary(): WritingCountsSummary {
+        val rows = driver.query(
+            "SELECT app_tag FROM post WHERE type = ?",
+            arrayOf(BookLifeConst.TYPE_WRITING),
+        ) { row -> row.getString(0) }
+        val folderCounts = mutableMapOf<String, Int>()
+        for (appTag in rows) {
+            appTag.split(' ')
+                .asSequence()
+                .filter { it.startsWith(BookLifeConst.FOLDER_PREFIX) }
+                .distinct()
+                .forEach { token ->
+                    folderCounts[token] = (folderCounts[token] ?: 0) + 1
+                }
+        }
+        return WritingCountsSummary(
+            totalCount = rows.size,
+            folderCounts = folderCounts,
         )
     }
 

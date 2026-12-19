@@ -127,6 +127,7 @@ class BookLifeAppState(
     var showMarkdownEditorSettingsDialog by mutableStateOf(false)
     var showAddBookDialog by mutableStateOf(false)
     var showCommandPalette by mutableStateOf(false)
+    var showSyncExitBlockedDialog by mutableStateOf(false)
     var themePreference by mutableStateOf(ThemePreference.SYSTEM)
     var languagePreference by mutableStateOf(LanguagePreference.SYSTEM)
     var uiFontScale by mutableStateOf(1.0f)

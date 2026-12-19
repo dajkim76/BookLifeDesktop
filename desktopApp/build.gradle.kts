@@ -37,15 +37,25 @@ val proxyHmacSecret: String = run {
     }
 }
 
+val appVersion = "1.0.2"
+val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+val releaseBuildTime: String = if (isReleaseBuild) {
+    ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
+} else {
+    ""
+}
+
 val generatedConfigDir = layout.buildDirectory.dir("generated/source/booklifeConfig/main/kotlin")
 val generateBookLifeConfig by tasks.registering {
     val outDir = generatedConfigDir
     val clientId = googleOAuthClientId
     val clientSecret = googleOAuthClientSecret
     val hmacSecret = proxyHmacSecret
+    val releaseFlag = isReleaseBuild
     inputs.property("clientId", clientId)
     inputs.property("clientSecret", clientSecret)
     inputs.property("hmacSecret", hmacSecret)
+    inputs.property("isReleaseBuild", releaseFlag)
     outputs.dir(outDir)
     doLast {
         val dir = outDir.get().asFile.resolve("com/mdiwebma/booklife/config")
@@ -58,6 +68,24 @@ val generateBookLifeConfig by tasks.registering {
             internal object BookLifeOAuthConfig {
                 const val GOOGLE_CLIENT_ID: String = "${esc(clientId)}"
                 const val GOOGLE_CLIENT_SECRET: String = "${esc(clientSecret)}"
+            }
+            """.trimIndent() + "\n"
+        )
+
+        val appName = if (releaseFlag) "BookLife" else "BookLife(DEBUG)"
+        val dataDirName = if (releaseFlag) "BookLife" else "BookLife-Debug"
+        val keychainService = if (releaseFlag) "com.mdiwebma.booklife.desktop.oauth" else "com.mdiwebma.booklife.desktop.debug.oauth"
+        val prefsNodeName = if (releaseFlag) "com.mdiwebma.booklife.desktop" else "com.mdiwebma.booklife.desktop.debug"
+        dir.resolve("BookLifeBuildConfig.kt").writeText(
+            """
+            package com.mdiwebma.booklife.config
+
+            internal object BookLifeBuildConfig {
+                const val IS_RELEASE: Boolean = $releaseFlag
+                const val APP_NAME: String = "$appName"
+                const val DATA_DIR_NAME: String = "$dataDirName"
+                const val KEYCHAIN_SERVICE: String = "$keychainService"
+                const val PREFS_NODE_NAME: String = "$prefsNodeName"
             }
             """.trimIndent() + "\n"
         )
@@ -108,14 +136,6 @@ sourceSets {
     }
 }
 
-val appVersion = "1.0.2"
-val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
-val releaseBuildTime: String = if (isReleaseBuild) {
-    ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
-} else {
-    ""
-}
-
 dependencies {
     implementation(project(":shared"))
     implementation(project(":gsync-core"))
@@ -149,14 +169,14 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             modules("java.sql", "jdk.httpserver", "java.naming", "jdk.crypto.ec")
-            packageName = "BookLife Desktop"
+            packageName = if (isReleaseBuild) "BookLife" else "BookLife(DEBUG)"
             packageVersion = appVersion
             if (isReleaseBuild) {
                 copyright = "Release · $releaseBuildTime"
             }
 
             macOS {
-                bundleID = "com.mdiwebma.booklife.desktop"
+                bundleID = if (isReleaseBuild) "com.mdiwebma.booklife.desktop" else "com.mdiwebma.booklife.desktop.debug"
                 iconFile.set(project.file("src/main/resources/app_icon.icns"))
                 infoPlist {
                     extraKeysRawXml = """

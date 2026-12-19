@@ -59,6 +59,8 @@ internal fun showSaveMarkdownDialog(
 internal fun registerDesktopAppHandlers(
     onOpenFiles: (List<String>) -> Unit,
     onOpenPreferences: () -> Unit,
+    canQuit: () -> Boolean = { true },
+    onQuitBlocked: () -> Unit = {},
 ) {
     if (!Desktop.isDesktopSupported()) return
     val desktop = Desktop.getDesktop()
@@ -76,6 +78,18 @@ internal fun registerDesktopAppHandlers(
         if (desktop.isSupported(Desktop.Action.APP_PREFERENCES)) {
             desktop.setPreferencesHandler {
                 onOpenPreferences()
+            }
+        }
+    }
+    runCatching {
+        if (desktop.isSupported(Desktop.Action.APP_QUIT_HANDLER)) {
+            desktop.setQuitHandler { _, response ->
+                if (canQuit()) {
+                    response.performQuit()
+                } else {
+                    response.cancelQuit()
+                    onQuitBlocked()
+                }
             }
         }
     }

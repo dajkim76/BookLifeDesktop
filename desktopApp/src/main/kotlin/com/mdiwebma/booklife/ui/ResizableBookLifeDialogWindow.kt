@@ -27,12 +27,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindow
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberDialogState
+import com.mdiwebma.booklife.data.BookLifePaths
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import java.awt.Dimension
 
-private val dialogSizePrefs: Settings by lazy { Settings() }
+private val dialogSizePrefs: Settings by lazy { BookLifePaths.createAppSettings() }
 
 internal fun loadSavedDialogSize(
     prefKeyPrefix: String,

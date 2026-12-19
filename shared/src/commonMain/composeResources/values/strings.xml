@@ -501,4 +501,6 @@
     <string name="bl_sync_error_sign_in_failed">Sign-in failed</string>
     <string name="bl_sync_error_generic">Sync error</string>
     <string name="bl_open_website">Open Website</string>
+    <string name="bl_sync_exit_blocked_title">Sync in Progress</string>
+    <string name="bl_sync_exit_blocked_msg">Google Drive sync is currently in progress. Please wait until sync finishes before quitting.</string>
 </resources>

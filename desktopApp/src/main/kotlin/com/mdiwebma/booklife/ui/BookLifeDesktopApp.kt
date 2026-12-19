@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import coil3.compose.setSingletonImageLoaderFactory
+import com.mdiwebma.booklife.config.BookLifeBuildConfig
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.SettingRecord
 import com.mdiwebma.writer.image.createWriterImageLoader
@@ -64,7 +65,6 @@ import writer.shared.generated.resources.bl_add_book
 import writer.shared.generated.resources.bl_add_category_title
 import writer.shared.generated.resources.bl_all_books
 import writer.shared.generated.resources.bl_all_writings
-import writer.shared.generated.resources.bl_app_title
 import writer.shared.generated.resources.bl_bookshelf_tab
 import writer.shared.generated.resources.bl_cancel
 import writer.shared.generated.resources.bl_category_tab
@@ -109,8 +109,11 @@ import writer.shared.generated.resources.bl_sort_oldest
 import writer.shared.generated.resources.bl_sort_updated
 import writer.shared.generated.resources.bl_sync_connected
 import writer.shared.generated.resources.bl_sync_disconnected
+import writer.shared.generated.resources.bl_sync_exit_blocked_msg
+import writer.shared.generated.resources.bl_sync_exit_blocked_title
 import writer.shared.generated.resources.bl_sync_now
 import writer.shared.generated.resources.bl_syncing
+import writer.shared.generated.resources.bl_close
 import writer.shared.generated.resources.bl_unfavorite
 import writer.shared.generated.resources.bl_write_today_diary
 
@@ -178,7 +181,7 @@ fun BookLifeDesktopApp(
                             Text(if (state.showSidebar) "◧" else "☰", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            text = stringResource(Res.string.bl_app_title),
+                            text = BookLifeBuildConfig.APP_NAME,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                         )
@@ -376,6 +379,23 @@ fun BookLifeDesktopApp(
                         )
                     }
                 }
+            }
+        }
+
+        if (state.showSyncExitBlockedDialog) {
+            if (!syncState.isSyncing) {
+                state.showSyncExitBlockedDialog = false
+            } else {
+                AlertDialog(
+                    onDismissRequest = { state.showSyncExitBlockedDialog = false },
+                    title = { Text(stringResource(Res.string.bl_sync_exit_blocked_title)) },
+                    text = { Text(stringResource(Res.string.bl_sync_exit_blocked_msg)) },
+                    confirmButton = {
+                        Button(onClick = { state.showSyncExitBlockedDialog = false }) {
+                            Text(stringResource(Res.string.bl_close))
+                        }
+                    },
+                )
             }
         }
 

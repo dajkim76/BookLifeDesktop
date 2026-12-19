@@ -22,7 +22,9 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.mdiwebma.booklife.config.BookLifeBuildConfig
 import com.mdiwebma.booklife.data.BookLifeDatabase
+import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.booklife.data.BookLifeRepository
 import com.mdiwebma.booklife.sync.DesktopSyncManager
 import com.mdiwebma.booklife.ui.BookLifeAppState
@@ -32,13 +34,13 @@ import com.mdiwebma.booklife.ui.LanguagePreference
 import com.mdiwebma.booklife.ui.NavSection
 import com.mdiwebma.booklife.ui.PostSortOrder
 import com.mdiwebma.writer.settings.WindowBounds
+import com.mdiwebma.writer.settings.WriterSettings
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
-import writer.shared.generated.resources.bl_app_title
 import writer.shared.generated.resources.bl_menu_add_book
 import writer.shared.generated.resources.bl_menu_command_palette
 import writer.shared.generated.resources.bl_menu_focus_mode
@@ -79,16 +81,18 @@ private fun applyLanguageLocale(preference: LanguagePreference) {
 }
 
 fun main(args: Array<String>) = application {
+    System.setProperty("booklife.dataDirName", BookLifeBuildConfig.DATA_DIR_NAME)
+
     val isMac = remember {
         System.getProperty("os.name").orEmpty().lowercase().contains("mac")
     }
 
     // BookLife Desktop DB & Sync (외부 편집기 로직과 완전 분리)
-    val prefs = remember { Settings() }
+    val prefs = remember { BookLifePaths.createAppSettings() }
     val bookLifeDb = remember { BookLifeDatabase.open() }
     val repository = remember { BookLifeRepository(bookLifeDb) }
     val appState = remember {
-        BookLifeAppState(repository).apply {
+        BookLifeAppState(repository, WriterSettings(prefs)).apply {
             val savedSectionName = prefs.getStringOrNull("booklife_last_section")
             NavSection.entries.firstOrNull { it.name == savedSectionName }?.let {
                 activeSection = it
@@ -190,6 +194,12 @@ fun main(args: Array<String>) = application {
                     appState.showSettingsDialog = true
                 }
             },
+            canQuit = { !syncManager.uiState.value.isSyncing },
+            onQuitBlocked = {
+                SwingUtilities.invokeLater {
+                    appState.showSyncExitBlockedDialog = true
+                }
+            },
         )
         onDispose {}
     }
@@ -263,12 +273,14 @@ fun main(args: Array<String>) = application {
         }
 
         applyLanguageLocale(appState.languagePreference)
-        val appTitle = key(appState.languagePreference) {
-            stringResource(Res.string.bl_app_title)
-        }
+        val appTitle = BookLifeBuildConfig.APP_NAME
 
         Window(
             onCloseRequest = {
+                if (syncManager.uiState.value.isSyncing) {
+                    appState.showSyncExitBlockedDialog = true
+                    return@Window
+                }
                 persistMainWindowBounds()
                 showBookLifeMainWindow = false
                 checkExitIfNoWindows()

@@ -18,6 +18,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.rememberWindowState
 import com.mdiwebma.writer.document.WriterTabManager
 import com.mdiwebma.writer.document.createPlatformDocumentStorage
+import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.writer.settings.WriterSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -54,7 +55,7 @@ fun ExternalEditorWindow(
     onPendingFilesConsumed: () -> Unit,
     onCloseWindow: () -> Unit,
 ) {
-    val writerSettings = remember { WriterSettings() }
+    val writerSettings = remember { WriterSettings(BookLifePaths.createAppSettings()) }
     val documentStorage = remember { createPlatformDocumentStorage() }
     val tabManager = remember {
         WriterTabManager(writerSettings, documentStorage, EXTERNAL_EDITOR_SAMPLE)

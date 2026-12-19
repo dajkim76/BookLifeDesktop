@@ -1,5 +1,6 @@
 package com.mdiwebma.booklife.sync
 
+import com.mdiwebma.booklife.config.BookLifeBuildConfig
 import com.mdiwebma.booklife.config.BookLifeOAuthConfig
 import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.gsync.storage.AccessTokenProvider
@@ -139,7 +140,7 @@ class DesktopGoogleDriveAuth(
                 else -> {
                     codeDeferred.complete(code)
                     200 to "<html><body style='font-family:sans-serif;text-align:center;padding:48px'><h2>${
-                        tr("BookLife Desktop 로그인 완료", "BookLife Desktop Sign-in Complete")
+                        tr("${BookLifeBuildConfig.APP_NAME} 로그인 완료", "${BookLifeBuildConfig.APP_NAME} Sign-in Complete")
                     }</h2><p>${
                         tr("이 브라우저 창을 닫고 앱으로 돌아가 주세요.", "Please close this browser window and return to the app.")
                     }</p></body></html>"
@@ -364,7 +365,7 @@ class DesktopGoogleDriveAuth(
     }
 
     companion object {
-        private const val KEYCHAIN_SERVICE = "com.mdiwebma.booklife.desktop.oauth"
+        private val KEYCHAIN_SERVICE: String get() = BookLifeBuildConfig.KEYCHAIN_SERVICE
         private const val KEYCHAIN_ACCOUNT = "google_drive"
     }
 }

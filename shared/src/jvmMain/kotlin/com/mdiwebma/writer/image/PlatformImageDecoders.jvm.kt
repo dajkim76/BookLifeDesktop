@@ -148,9 +148,10 @@ actual fun platformAvifHeifDecoderFactory(): Decoder.Factory? = MacOsAvifHeifDec
 actual fun platformImageDiskCache(): DiskCache? {
     val userHome = System.getProperty("user.home").orEmpty()
     val os = System.getProperty("os.name").orEmpty().lowercase()
+    val dirName = System.getProperty("booklife.dataDirName")?.takeIf { it.isNotBlank() } ?: "BookLife"
     val cacheDir = when {
-        os.contains("mac") && userHome.isNotBlank() -> File(userHome, "Library/Caches/BookLife/coil_cache")
-        else -> File(System.getProperty("java.io.tmpdir"), "booklife_coil_cache")
+        os.contains("mac") && userHome.isNotBlank() -> File(userHome, "Library/Caches/$dirName/coil_cache")
+        else -> File(System.getProperty("java.io.tmpdir"), "${dirName.lowercase()}_coil_cache")
     }
     if (!cacheDir.exists()) cacheDir.mkdirs()
     return DiskCache.Builder()

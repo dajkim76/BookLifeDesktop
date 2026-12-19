@@ -741,19 +741,21 @@ fun DiaryDetailPane(
             }
         }
 
+        var imageRefreshTick by remember(diary.id) { mutableStateOf(0) }
         lightboxImageFile?.let { imgFile ->
-            AlertDialog(
-                onDismissRequest = { lightboxImageFile = null },
-                title = { Text(imgFile.name) },
-                text = {
-                    AsyncImage(
-                        model = imgFile,
-                        contentDescription = imgFile.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(8.dp)),
-                    )
+            val entries = remember(postImagesDir, diary.title, imgFile, imageRefreshTick) {
+                listPostImageEntries(postImagesDir, diary.title.ifBlank { diaryLocalDate(diary).format(DIARY_FULL_FMT) }, fallbackFile = imgFile)
+            }
+            ImageLightboxWindow(
+                entries = entries,
+                currentFile = imgFile,
+                onSelectFile = { lightboxImageFile = it },
+                onClose = { lightboxImageFile = null },
+                onDeleteFile = { fileToDelete ->
+                    runCatching { fileToDelete.delete() }
+                    imageRefreshTick++
+                    state.reloadDiaries()
                 },
-                confirmButton = { TextButton(onClick = { lightboxImageFile = null }) { Text(stringResource(Res.string.bl_close)) } },
             )
         }
 

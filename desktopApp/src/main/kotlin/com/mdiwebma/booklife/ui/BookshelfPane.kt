@@ -1185,23 +1185,23 @@ fun BookDetailPane(
             }
         }
 
-        // Note Image Lightbox
+        // Note & Memo Image Lightbox
+        var imageRefreshTick by remember(book.id) { mutableStateOf(0) }
         lightboxImageFile?.let { imgFile ->
-            AlertDialog(
-                onDismissRequest = { lightboxImageFile = null },
-                title = { Text(imgFile.name) },
-                text = {
-                    AsyncImage(
-                        model = imgFile,
-                        contentDescription = imgFile.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 520.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                    )
+            val entries = remember(bookImagesDir, book.title, imgFile, imageRefreshTick) {
+                listPostImageEntries(bookImagesDir, book.title, fallbackFile = imgFile)
+            }
+            ImageLightboxWindow(
+                entries = entries,
+                currentFile = imgFile,
+                onSelectFile = { lightboxImageFile = it },
+                onClose = { lightboxImageFile = null },
+                onDeleteFile = { fileToDelete ->
+                    runCatching { fileToDelete.delete() }
+                    imageRefreshTick++
+                    state.reloadAllBookNotes()
+                    state.selectBook(book)
                 },
-                confirmButton = { TextButton(onClick = { lightboxImageFile = null }) { Text(stringResource(Res.string.bl_close)) } },
             )
         }
 

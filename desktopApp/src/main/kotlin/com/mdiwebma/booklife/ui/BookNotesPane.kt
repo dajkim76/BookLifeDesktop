@@ -85,6 +85,8 @@ fun BookNotesFeedPane(
     var editingItem by remember { mutableStateOf<BookNoteWithBook?>(null) }
     var cardItem by remember { mutableStateOf<BookNoteWithBook?>(null) }
     var pendingDeleteItem by remember { mutableStateOf<BookNoteWithBook?>(null) }
+    var lightboxTarget by remember { mutableStateOf<Triple<File, File, String>?>(null) } // (imagesDir, file, title)
+    var imageRefreshTick by remember { mutableStateOf(0) }
 
     Column(modifier = modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
         Column(
@@ -287,7 +289,15 @@ fun BookNotesFeedPane(
                                     color = MaterialTheme.colorScheme.onSurface,
                                 ),
                                 styleConfig = bookLineViewerStyleConfig(),
-                                imageConfig = HyphenImageConfig(baseDir = bookImagesDir),
+                                imageConfig = HyphenImageConfig(
+                                    baseDir = bookImagesDir,
+                                    onImageClick = { url ->
+                                        val resolved = BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, item.book.type, item.book.id, url)
+                                        if (resolved.exists()) {
+                                            lightboxTarget = Triple(bookImagesDir, resolved, item.book.title)
+                                        }
+                                    },
+                                ),
                                 linkConfig = HyphenLinkConfig(
                                     onFollowLink = { url ->
                                         if (url.startsWith("book:")) {
@@ -313,7 +323,10 @@ fun BookNotesFeedPane(
                                 contentScale = ContentScale.FillWidth,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(6.dp)),
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        lightboxTarget = Triple(bookImagesDir, attachedFile, item.book.title)
+                                    },
                             )
                         }
                         val meta = buildList {
@@ -326,6 +339,24 @@ fun BookNotesFeedPane(
                 }
             }
         }
+    }
+
+    // Image Lightbox
+    lightboxTarget?.let { (imagesDir, imgFile, title) ->
+        val entries = remember(imagesDir, title, imgFile, imageRefreshTick) {
+            listPostImageEntries(imagesDir, title, fallbackFile = imgFile)
+        }
+        ImageLightboxWindow(
+            entries = entries,
+            currentFile = imgFile,
+            onSelectFile = { lightboxTarget = Triple(imagesDir, it, title) },
+            onClose = { lightboxTarget = null },
+            onDeleteFile = { fileToDelete ->
+                runCatching { fileToDelete.delete() }
+                imageRefreshTick++
+                state.reloadAllBookNotes()
+            },
+        )
     }
 
     // Resizable Book Note Edit Dialog

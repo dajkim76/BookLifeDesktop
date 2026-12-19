@@ -195,6 +195,7 @@
 
     <!-- Menus -->
     <string name="bl_menu_view">View</string>
+    <string name="bl_menu_today_diary">Today's Diary</string>
     <string name="bl_menu_new_writing">New Writing</string>
     <string name="bl_menu_add_book">Add Book</string>
     <string name="bl_menu_open_external_editor">Open External Editor</string>
@@ -538,4 +539,6 @@
     <string name="bl_category_distribution_read">Read Books by Category (%1$d)</string>
     <string name="bl_read_log_color_title">Reading Log Color</string>
     <string name="bl_reset_default">Default</string>
+    <string name="bl_delete_image_title">Delete Image</string>
+    <string name="bl_delete_image_msg">Delete '%1$s'?</string>
 </resources>

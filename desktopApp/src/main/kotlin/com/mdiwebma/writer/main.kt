@@ -51,7 +51,7 @@ import writer.shared.generated.resources.bl_menu_new_writing
 import writer.shared.generated.resources.bl_menu_open_external_editor
 import writer.shared.generated.resources.bl_menu_preferences
 import writer.shared.generated.resources.bl_menu_sync_now
-import writer.shared.generated.resources.bl_menu_toggle_inspector
+import writer.shared.generated.resources.bl_menu_today_diary
 import writer.shared.generated.resources.bl_menu_view
 import writer.shared.generated.resources.bl_nav_book_notes
 import writer.shared.generated.resources.bl_nav_bookshelf
@@ -367,6 +367,11 @@ fun main(args: Array<String>) = application {
                 MenuBar {
                 Menu(stringResource(Res.string.menu_file)) {
                     Item(
+                        text = stringResource(Res.string.bl_menu_today_diary),
+                        shortcut = KeyShortcut(Key.D, shift = true, meta = isMac, ctrl = !isMac),
+                        onClick = { appState.openOrCreateDiary() },
+                    )
+                    Item(
                         text = stringResource(Res.string.bl_menu_new_writing),
                         shortcut = KeyShortcut(Key.N, meta = isMac, ctrl = !isMac),
                         onClick = { appState.createNewWriting() },
@@ -388,7 +393,7 @@ fun main(args: Array<String>) = application {
                         shortcut = KeyShortcut(Key.R, meta = isMac, ctrl = !isMac),
                         onClick = {
                             if (syncManager.auth.isSignedIn()) {
-                                scope.launch { syncManager.syncNow() }
+                                syncManager.startSyncInBackground()
                             } else {
                                 appState.showSettingsDialog = true
                             }
@@ -447,11 +452,6 @@ fun main(args: Array<String>) = application {
                         text = stringResource(Res.string.bl_menu_focus_mode),
                         shortcut = KeyShortcut(Key.Backslash, meta = isMac, ctrl = !isMac),
                         onClick = { appState.toggleFocusMode() },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_menu_toggle_inspector),
-                        shortcut = KeyShortcut(Key.I, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.showInspector = !appState.showInspector },
                     )
                 }
                 Menu(stringResource(Res.string.menu_settings)) {

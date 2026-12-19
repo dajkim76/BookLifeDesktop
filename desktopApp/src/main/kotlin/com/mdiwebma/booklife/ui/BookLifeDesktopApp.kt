@@ -219,7 +219,7 @@ fun BookLifeDesktopApp(
                             enabled = !syncState.isSyncing,
                             onClick = {
                                 if (syncState.isSignedIn) {
-                                    scope.launch { syncManager.syncNow() }
+                                    syncManager.startSyncInBackground()
                                 } else {
                                     state.showSettingsDialog = true
                                 }

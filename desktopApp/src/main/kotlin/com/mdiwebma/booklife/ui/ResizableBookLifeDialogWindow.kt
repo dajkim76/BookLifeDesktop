@@ -16,10 +16,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -70,6 +73,7 @@ fun ResizableBookLifeDialogWindow(
     defaultHeight: Dp = 520.dp,
     minWidth: Dp = 440.dp,
     minHeight: Dp = 360.dp,
+    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
     onCloseRequest: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit,
@@ -111,6 +115,8 @@ fun ResizableBookLifeDialogWindow(
         onDispose { persistCurrentSize() }
     }
 
+    val currentOnPreviewKeyEvent by rememberUpdatedState(onPreviewKeyEvent)
+
     DialogWindow(
         onCloseRequest = {
             persistCurrentSize()
@@ -119,6 +125,7 @@ fun ResizableBookLifeDialogWindow(
         state = dialogState,
         title = title,
         resizable = true,
+        onPreviewKeyEvent = { currentOnPreviewKeyEvent(it) },
     ) {
         LaunchedEffect(window, minWidth, minHeight) {
             window.minimumSize = Dimension(minWidth.value.toInt(), minHeight.value.toInt())

@@ -195,6 +195,7 @@
 
     <!-- Menus -->
     <string name="bl_menu_view">보기</string>
+    <string name="bl_menu_today_diary">오늘 일기</string>
     <string name="bl_menu_new_writing">새 글</string>
     <string name="bl_menu_add_book">책 추가</string>
     <string name="bl_menu_open_external_editor">외부 편집기 열기</string>
@@ -538,4 +539,6 @@
     <string name="bl_category_distribution_read">읽은 책 분류 분포 (%1$d년)</string>
     <string name="bl_read_log_color_title">읽기 로그 색상</string>
     <string name="bl_reset_default">기본값</string>
+    <string name="bl_delete_image_title">이미지 삭제</string>
+    <string name="bl_delete_image_msg">'%1$s' 이미지를 삭제하시겠습니까?</string>
 </resources>

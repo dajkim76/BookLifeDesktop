@@ -9,10 +9,13 @@ import com.mdiwebma.gsync.model.SyncStorageProvider
 import com.mdiwebma.gsync.sql.GSyncStore
 import com.mdiwebma.gsync.sql.SyncAccountMismatchException
 import com.mdiwebma.gsync.storage.GoogleDriveStorageProvider
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
@@ -49,6 +52,8 @@ class DesktopSyncManager(
     dataDir: File = BookLifePaths.defaultDataDir(),
     private val onDataChanged: () -> Unit = {},
 ) {
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -140,6 +145,13 @@ class DesktopSyncManager(
             accountEmail = "",
             lastSummary = SyncSummary.SignedOut,
         )
+    }
+
+    fun startSyncInBackground() {
+        if (_uiState.value.isSyncing) return
+        syncScope.launch {
+            syncNow()
+        }
     }
 
     suspend fun syncNow(): Result<SyncResult> = withContext(Dispatchers.IO) {

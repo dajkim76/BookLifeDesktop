@@ -115,7 +115,7 @@ fun BookLifeSettingsDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             enabled = !syncState.isSyncing,
-                            onClick = { scope.launch { syncManager.syncNow() } },
+                            onClick = { syncManager.startSyncInBackground() },
                         ) {
                             val syncLabel = if (syncState.isSyncing) {
                                 val base = stringResource(Res.string.bl_sync_in_progress)

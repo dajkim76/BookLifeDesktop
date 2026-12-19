@@ -92,6 +92,8 @@ import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.code.SyntaxHighlighter
+import com.denser.hyphen.ui.internal.addStyleWithSeamlessBackground
+import com.denser.hyphen.ui.internal.drawSeamlessViewerHighlights
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.internal.FootnoteScrollState
 import com.denser.hyphen.ui.internal.rememberFootnoteScrollState
@@ -245,6 +247,7 @@ fun HyphenViewer(
                 text = annotatedString,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .drawSeamlessViewerHighlights(annotatedString) { textLayoutResult }
                     .bringIntoViewRequester(fastPathRequester),
                 style = textStyle,
                 maxLines = effectiveMaxLines,
@@ -515,6 +518,7 @@ private fun ViewerText(
         text = annotatedString,
         modifier = Modifier
             .fillMaxWidth()
+            .drawSeamlessViewerHighlights(annotatedString) { textLayoutResult }
             .bringIntoViewRequester(textRequester),
         style = textStyle,
         maxLines = segMaxLines,
@@ -675,15 +679,18 @@ private fun ViewerBlockquote(
                             bottom = 0.dp
                         )
                 ) {
+                    var bqItemTextLayoutResult by remember(item.text, segMaxLines) { mutableStateOf<TextLayoutResult?>(null) }
                     Text(
                         text = annotatedString,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .drawSeamlessViewerHighlights(annotatedString) { bqItemTextLayoutResult }
                             .bringIntoViewRequester(itemRequester),
                         style = bqTextStyle,
                         maxLines = segMaxLines,
                         overflow = if (segMaxLines < Int.MAX_VALUE && !expandable) TextOverflow.Ellipsis else TextOverflow.Clip,
                         onTextLayout = { result: TextLayoutResult ->
+                            bqItemTextLayoutResult = result
                             if (itemFootnoteOffsets.isNotEmpty() && footnoteScrollState != null) {
                                 itemFootnoteOffsets.forEach { (id, visualOffset) ->
                                     val safeOffset = visualOffset.coerceIn(0, result.layoutInput.text.length)
@@ -1230,13 +1237,13 @@ internal fun buildViewerAnnotatedString(
                 is MarkupStyle.Italic -> addStyle(styleConfig.italicStyle, start, end)
                 is MarkupStyle.Underline -> addStyle(styleConfig.underlineStyle, start, end)
                 is MarkupStyle.Strikethrough -> addStyle(styleConfig.strikethroughStyle, start, end)
-                is MarkupStyle.Highlight -> addStyle(styleConfig.highlightStyle, start, end)
+                is MarkupStyle.Highlight -> addStyleWithSeamlessBackground(styleConfig.highlightStyle, start, end)
                 is MarkupStyle.Superscript -> addStyle(styleConfig.superscriptStyle, start, end)
                 is MarkupStyle.Subscript -> addStyle(styleConfig.subscriptStyle, start, end)
-                is MarkupStyle.InlineCode -> addStyle(styleConfig.inlineCodeStyle, start, end)
+                is MarkupStyle.InlineCode -> addStyleWithSeamlessBackground(styleConfig.inlineCodeStyle, start, end)
                 is MarkupStyle.CustomColor -> {
                     styleConfig.customColorStyleResolver?.invoke(s.colorCode)?.let {
-                        addStyle(it, start, end)
+                        addStyleWithSeamlessBackground(it, start, end)
                     }
                 }
                 is MarkupStyle.H1 -> addStyle(styleConfig.h1Style, start, end)

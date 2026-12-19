@@ -437,10 +437,18 @@ internal fun applyMarkdownStyles(
                 is MarkupStyle.Italic -> safeAddStyle(styleConfig.italicStyle, visualStart, visualEnd)
                 is MarkupStyle.Underline -> safeAddStyle(styleConfig.underlineStyle, visualStart, visualEnd)
                 is MarkupStyle.Strikethrough -> safeAddStyle(styleConfig.strikethroughStyle, visualStart, visualEnd)
-                is MarkupStyle.Highlight -> safeAddStyle(styleConfig.highlightStyle, visualStart, visualEnd)
+                is MarkupStyle.Highlight -> safeAddStyle(
+                    styleConfig.highlightStyle.copy(background = Color.Unspecified),
+                    visualStart,
+                    visualEnd
+                )
                 is MarkupStyle.Superscript -> safeAddStyle(styleConfig.superscriptStyle, visualStart, visualEnd)
                 is MarkupStyle.Subscript -> safeAddStyle(styleConfig.subscriptStyle, visualStart, visualEnd)
-                is MarkupStyle.InlineCode -> safeAddStyle(styleConfig.inlineCodeStyle, visualStart, visualEnd)
+                is MarkupStyle.InlineCode -> safeAddStyle(
+                    styleConfig.inlineCodeStyle.copy(background = Color.Unspecified),
+                    visualStart,
+                    visualEnd
+                )
                 is MarkupStyle.Link -> safeAddStyle(styleConfig.linkStyle, visualStart, visualEnd)
                 is MarkupStyle.Mention -> {
                     val customStyle = styleConfig.mentionStyles[span.style.scheme]
@@ -449,7 +457,11 @@ internal fun applyMarkdownStyles(
 
                 is MarkupStyle.CustomColor -> {
                     styleConfig.customColorStyleResolver?.invoke(span.style.colorCode)?.let { customSpanStyle ->
-                        safeAddStyle(customSpanStyle, visualStart, visualEnd)
+                        safeAddStyle(
+                            customSpanStyle.copy(background = Color.Unspecified),
+                            visualStart,
+                            visualEnd
+                        )
                     }
                 }
 
@@ -600,18 +612,8 @@ internal fun applyMarkdownStyles(
             highlights.forEachIndexed { index, range ->
                 val visualStart = cachedToVisual(range.start).coerceIn(0, length)
                 val visualEnd = cachedToVisual(range.end).coerceIn(0, length)
-                if (visualStart < visualEnd) {
-                    val style = if (index == activeIdx) {
-                        SpanStyle(
-                            background = Color(0xCCFFA726),
-                            color = Color.Black
-                        )
-                    } else {
-                        SpanStyle(
-                            background = Color(0x55FFE082)
-                        )
-                    }
-                    safeAddStyle(style, visualStart, visualEnd)
+                if (visualStart < visualEnd && index == activeIdx) {
+                    safeAddStyle(SpanStyle(color = Color.Black), visualStart, visualEnd)
                 }
             }
         }

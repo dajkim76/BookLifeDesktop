@@ -64,6 +64,7 @@ import com.denser.hyphen.ui.internal.HyphenOffsetMapper
 import com.denser.hyphen.ui.internal.InlineContentHost
 import com.denser.hyphen.ui.internal.applyMarkdownStyles
 import com.denser.hyphen.ui.internal.drawBlockquotes
+import com.denser.hyphen.ui.internal.drawEditorHighlights
 import com.denser.hyphen.ui.internal.handleHardwareKeyEvent
 import com.denser.hyphen.ui.internal.interceptLineEndTap
 import com.denser.hyphen.ui.internal.processMarkdownInput
@@ -350,6 +351,12 @@ fun HyphenBasicTextEditor(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .drawEditorHighlights(
+                                    state = state,
+                                    styleConfig = styleConfig,
+                                    textLayoutResult = { textLayoutResult },
+                                    scrollY = { scrollState.value.toFloat() },
+                                )
                                 .drawWithContent {
                                     drawContent()
                                     val layout = textLayoutResult

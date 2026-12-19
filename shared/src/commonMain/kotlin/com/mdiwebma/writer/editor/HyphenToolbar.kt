@@ -91,6 +91,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.state.HyphenTextState
+import com.mdiwebma.writer.getPlatform
 import kotlin.math.roundToInt
 import kotlinx.coroutines.channels.Channel
 import org.jetbrains.compose.resources.DrawableResource
@@ -343,6 +344,7 @@ fun HyphenToolbar(
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_h1,
                         contentDescription = stringResource(Res.string.fmt_heading_1),
+                        shortcut = formatPrimaryShortcut("1"),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.H1),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -355,6 +357,7 @@ fun HyphenToolbar(
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_h2,
                         contentDescription = stringResource(Res.string.fmt_heading_2),
+                        shortcut = formatPrimaryShortcut("2"),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.H2),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -367,6 +370,7 @@ fun HyphenToolbar(
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_h3,
                         contentDescription = stringResource(Res.string.fmt_heading_3),
+                        shortcut = formatPrimaryShortcut("3"),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.H3),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -388,6 +392,7 @@ fun HyphenToolbar(
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_list_unordered,
                         contentDescription = stringResource(Res.string.fmt_bullet_list),
+                        shortcut = formatPrimaryShortcut("L", shift = true),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.BulletList),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -400,6 +405,7 @@ fun HyphenToolbar(
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_list_ordered,
                         contentDescription = stringResource(Res.string.fmt_ordered_list),
+                        shortcut = formatPrimaryShortcut("N", shift = true),
                         isActive = !isRawMode && state.hasStyle(MarkupStyle.OrderedList),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -412,6 +418,7 @@ fun HyphenToolbar(
                     ToolbarToggleButton(
                         iconRes = Res.drawable.fmt_checkbox,
                         contentDescription = stringResource(Res.string.fmt_checkbox),
+                        shortcut = formatPrimaryShortcut("C", shift = true),
                         isActive = !isRawMode && (state.hasStyle(MarkupStyle.CheckboxUnchecked) || state.hasStyle(MarkupStyle.CheckboxChecked)),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -426,6 +433,7 @@ fun HyphenToolbar(
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_indent_decre,
                         contentDescription = stringResource(Res.string.fmt_outdent),
+                        shortcut = if (getPlatform().isMac) "⇧Tab" else "Shift+Tab",
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit { outdentRaw(this) }
@@ -438,6 +446,7 @@ fun HyphenToolbar(
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_indent_incre,
                         contentDescription = stringResource(Res.string.fmt_indent),
+                        shortcut = "Tab",
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit { insertRawMarkdown(this, "    ", isLineStart = true) }
@@ -451,6 +460,7 @@ fun HyphenToolbar(
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_image,
                         contentDescription = stringResource(Res.string.fmt_insert_image),
+                        shortcut = formatPrimaryShortcut("I", shift = true),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit {
@@ -466,6 +476,7 @@ fun HyphenToolbar(
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_link,
                         contentDescription = stringResource(Res.string.fmt_insert_link),
+                        shortcut = formatPrimaryShortcut("L"),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit {
@@ -480,6 +491,7 @@ fun HyphenToolbar(
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_delete_line,
                         contentDescription = stringResource(Res.string.fmt_delete_line),
+                        shortcut = formatPrimaryShortcut("D"),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit { deleteLineRaw(this) }
@@ -506,6 +518,7 @@ fun HyphenToolbar(
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_code_block,
                         contentDescription = stringResource(Res.string.fmt_code_block),
+                        shortcut = formatPrimaryShortcut("J", shift = true),
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
                                 rawTextFieldState.edit {
@@ -568,6 +581,7 @@ fun HyphenToolbar(
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_undo,
                         contentDescription = stringResource(Res.string.fmt_undo),
+                        shortcut = formatPrimaryShortcut("Z"),
                         enabled = if (isRawMode && rawTextFieldState != null) rawTextFieldState.undoState.canUndo else state.canUndo,
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -581,6 +595,7 @@ fun HyphenToolbar(
                     ToolbarIconButton(
                         iconRes = Res.drawable.fmt_redo,
                         contentDescription = stringResource(Res.string.fmt_redo),
+                        shortcut = if (getPlatform().isMac) "⌘⇧Z" else "Ctrl+Y",
                         enabled = if (isRawMode && rawTextFieldState != null) rawTextFieldState.undoState.canRedo else state.canRedo,
                         onClick = {
                             if (isRawMode && rawTextFieldState != null) {
@@ -599,7 +614,10 @@ fun HyphenToolbar(
                     )
 
                     if (showFindReplaceButton) {
-                        ToolbarTooltip(tooltipText = stringResource(Res.string.find_and_replace)) {
+                        ToolbarTooltip(
+                            tooltipText = stringResource(Res.string.find_and_replace),
+                            shortcut = formatPrimaryShortcut("F"),
+                        ) {
                             IconToggleButton(
                                 checked = isFindReplaceVisible,
                                 onCheckedChange = { onToggleFindReplace() },
@@ -627,6 +645,7 @@ fun HyphenToolbar(
                         ToolbarIconButton(
                             iconRes = Res.drawable.fmt_outline,
                             contentDescription = stringResource(Res.string.heading_outline),
+                            shortcut = formatPrimaryShortcut("O", shift = true),
                             onClick = onOpenOutline
                         )
                     }
@@ -688,6 +707,7 @@ internal fun HyphenTextStyleButtons(
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_bold,
         contentDescription = stringResource(Res.string.fmt_bold),
+        shortcut = formatPrimaryShortcut("B"),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.Bold),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -700,6 +720,7 @@ internal fun HyphenTextStyleButtons(
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_italic,
         contentDescription = stringResource(Res.string.fmt_italic),
+        shortcut = formatPrimaryShortcut("I"),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.Italic),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -712,6 +733,7 @@ internal fun HyphenTextStyleButtons(
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_under,
         contentDescription = stringResource(Res.string.fmt_underline),
+        shortcut = formatPrimaryShortcut("U"),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.Underline),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -724,6 +746,7 @@ internal fun HyphenTextStyleButtons(
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_strike,
         contentDescription = stringResource(Res.string.fmt_strikethrough),
+        shortcut = formatPrimaryShortcut("X", shift = true),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.Strikethrough),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -736,6 +759,7 @@ internal fun HyphenTextStyleButtons(
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_highlight,
         contentDescription = stringResource(Res.string.fmt_highlight),
+        shortcut = formatPrimaryShortcut("H", shift = true),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.Highlight),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -748,6 +772,7 @@ internal fun HyphenTextStyleButtons(
     ToolbarToggleButton(
         iconRes = Res.drawable.fmt_code,
         contentDescription = stringResource(Res.string.fmt_inline_code),
+        shortcut = formatPrimaryShortcut("J"),
         isActive = !isRawMode && state.hasStyle(MarkupStyle.InlineCode),
         onClick = {
             if (isRawMode && rawTextFieldState != null) {
@@ -1129,17 +1154,27 @@ private fun HyphenFloatingSelectionMenu(
     }
 }
 
+private fun formatPrimaryShortcut(key: String, shift: Boolean = false): String {
+    return if (getPlatform().isMac) {
+        if (shift) "⌘⇧$key" else "⌘$key"
+    } else {
+        if (shift) "Ctrl+Shift+$key" else "Ctrl+$key"
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ToolbarTooltip(
     tooltipText: String,
+    shortcut: String? = null,
     content: @Composable () -> Unit
 ) {
+    val label = if (shortcut.isNullOrBlank()) tooltipText else "$tooltipText ($shortcut)"
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = {
             PlainTooltip {
-                Text(tooltipText)
+                Text(label)
             }
         },
         state = rememberTooltipState()
@@ -1153,9 +1188,10 @@ private fun ToolbarIconButton(
     iconRes: DrawableResource,
     contentDescription: String,
     onClick: () -> Unit,
+    shortcut: String? = null,
     enabled: Boolean = true
 ) {
-    ToolbarTooltip(tooltipText = contentDescription) {
+    ToolbarTooltip(tooltipText = contentDescription, shortcut = shortcut) {
         IconButton(
             onClick = onClick,
             enabled = enabled,
@@ -1182,9 +1218,10 @@ private fun ToolbarToggleButton(
     contentDescription: String,
     isActive: Boolean,
     onClick: () -> Unit,
+    shortcut: String? = null,
     enabled: Boolean = true
 ) {
-    ToolbarTooltip(tooltipText = contentDescription) {
+    ToolbarTooltip(tooltipText = contentDescription, shortcut = shortcut) {
         IconToggleButton(
             checked = isActive,
             onCheckedChange = { onClick() },

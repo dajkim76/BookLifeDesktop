@@ -144,6 +144,7 @@ import writer.shared.generated.resources.bl_no_books
 import writer.shared.generated.resources.bl_no_bookshelves
 import writer.shared.generated.resources.bl_no_search_results
 import writer.shared.generated.resources.bl_open_library_query_too_short
+import writer.shared.generated.resources.bl_open_website
 import writer.shared.generated.resources.bl_page_short
 import writer.shared.generated.resources.bl_pages_unit
 import writer.shared.generated.resources.bl_pubdate
@@ -169,6 +170,7 @@ import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -568,6 +570,18 @@ fun BookDetailPane(
                                 )
                             }) {
                                 Text(if (book.favorite) stringResource(Res.string.bl_favorite_star) else "☆ ${stringResource(Res.string.bl_favorite)}")
+                            }
+                            val bookWebsiteUrl = bookInfo.bookItem?.link?.trim().orEmpty()
+                            if (bookWebsiteUrl.isNotBlank()) {
+                                TextButton(onClick = {
+                                    runCatching {
+                                        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                                            Desktop.getDesktop().browse(URI(bookWebsiteUrl))
+                                        }
+                                    }
+                                }) {
+                                    Text(stringResource(Res.string.bl_open_website))
+                                }
                             }
                             TextButton(onClick = { showEditBookMetaDialog = true }) {
                                 Text(stringResource(Res.string.bl_edit_info))

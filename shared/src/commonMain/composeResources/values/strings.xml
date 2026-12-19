@@ -500,4 +500,5 @@
     <string name="bl_sync_error_not_signed_in">Please sign in to Google Drive first.</string>
     <string name="bl_sync_error_sign_in_failed">Sign-in failed</string>
     <string name="bl_sync_error_generic">Sync error</string>
+    <string name="bl_open_website">Open Website</string>
 </resources>

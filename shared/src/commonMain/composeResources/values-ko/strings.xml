@@ -500,4 +500,5 @@
     <string name="bl_sync_error_not_signed_in">먼저 Google Drive에 로그인해 주세요.</string>
     <string name="bl_sync_error_sign_in_failed">로그인 실패</string>
     <string name="bl_sync_error_generic">동기화 오류</string>
+    <string name="bl_open_website">웹사이트 열기</string>
 </resources>

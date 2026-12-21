@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -36,12 +37,16 @@ import com.mdiwebma.booklife.config.BookLifeBuildConfig
 import com.mdiwebma.booklife.data.BookLifeExportUtils
 import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.booklife.sync.DesktopSyncManager
+import com.mdiwebma.gsync.model.SyncInfo
 import com.mdiwebma.writer.editor.PlatformVerticalScrollbar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,6 +72,19 @@ import writer.shared.generated.resources.bl_settings_dialog_title
 import writer.shared.generated.resources.bl_sign_out
 import writer.shared.generated.resources.bl_sync_guide_msg
 import writer.shared.generated.resources.bl_sync_in_progress
+import writer.shared.generated.resources.bl_sync_info_blobs_empty
+import writer.shared.generated.resources.bl_sync_info_blobs_fmt
+import writer.shared.generated.resources.bl_sync_info_blobs_label
+import writer.shared.generated.resources.bl_sync_info_blobs_with_time_fmt
+import writer.shared.generated.resources.bl_sync_info_btn
+import writer.shared.generated.resources.bl_sync_info_device_id
+import writer.shared.generated.resources.bl_sync_info_none
+import writer.shared.generated.resources.bl_sync_info_snapshot_device_id
+import writer.shared.generated.resources.bl_sync_info_snapshot_header
+import writer.shared.generated.resources.bl_sync_info_snapshot_revision
+import writer.shared.generated.resources.bl_sync_info_snapshot_size
+import writer.shared.generated.resources.bl_sync_info_snapshot_time
+import writer.shared.generated.resources.bl_sync_info_title
 import writer.shared.generated.resources.bl_sync_now_btn
 import writer.shared.generated.resources.bl_sync_section_title
 import writer.shared.generated.resources.bl_text_size_larger
@@ -94,6 +112,15 @@ fun BookLifeSettingsDialog(
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
     var viewportHeightPx by remember { mutableStateOf(0) }
+    var syncInfoForDialog by remember { mutableStateOf<SyncInfo?>(null) }
+
+    val openSyncInfo: () -> Unit = {
+        scope.launch {
+            syncInfoForDialog = withContext(Dispatchers.IO) {
+                runCatching { syncManager.getSyncInfo() }.getOrNull()
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -144,6 +171,9 @@ fun BookLifeSettingsDialog(
                             }
                             Text(syncLabel)
                         }
+                        OutlinedButton(onClick = openSyncInfo) {
+                            Text(stringResource(Res.string.bl_sync_info_btn))
+                        }
                         OutlinedButton(
                             enabled = !syncState.isSyncing,
                             onClick = { syncManager.signOut() },
@@ -157,11 +187,16 @@ fun BookLifeSettingsDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(
-                        enabled = !syncState.isSyncing,
-                        onClick = { scope.launch { syncManager.signIn() } },
-                    ) {
-                        Text(if (syncState.isSyncing) stringResource(Res.string.bl_waiting_browser_auth) else stringResource(Res.string.bl_google_drive_sign_in))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !syncState.isSyncing,
+                            onClick = { scope.launch { syncManager.signIn() } },
+                        ) {
+                            Text(if (syncState.isSyncing) stringResource(Res.string.bl_waiting_browser_auth) else stringResource(Res.string.bl_google_drive_sign_in))
+                        }
+                        OutlinedButton(onClick = openSyncInfo) {
+                            Text(stringResource(Res.string.bl_sync_info_btn))
+                        }
                     }
                 }
                 syncState.lastError?.let { err ->
@@ -324,4 +359,113 @@ fun BookLifeSettingsDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_close)) }
         },
     )
+
+    syncInfoForDialog?.let { info ->
+        DesktopSyncInfoDialog(
+            info = info,
+            onDismiss = { syncInfoForDialog = null },
+        )
+    }
+}
+
+@Composable
+private fun DesktopSyncInfoDialog(
+    info: SyncInfo,
+    onDismiss: () -> Unit,
+) {
+    val dateFormat = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()) }
+    val none = stringResource(Res.string.bl_sync_info_none)
+    val deviceId = info.deviceId ?: none
+    val hasSnapshot = !info.lastSnapshotId.isNullOrBlank() || info.lastSnapshotRevision > 0L
+    val snapRevision = if (info.lastSnapshotRevision > 0L) "#${info.lastSnapshotRevision}" else none
+    val snapDeviceId = info.lastSnapshotDeviceId ?: none
+    val snapSize = if (info.lastSnapshotSizeBytes > 0L) formatSyncByteSize(info.lastSnapshotSizeBytes) else none
+    val snapTime = if (info.lastSnapshotTimeMs > 0L) dateFormat.format(Date(info.lastSnapshotTimeMs)) else none
+    val blobsText = if (info.remoteBlobsCount != null && info.remoteBlobsTotalBytes != null) {
+        val sizeStr = formatSyncByteSize(info.remoteBlobsTotalBytes!!)
+        if (info.remoteBlobsUpdatedAtMs > 0L) {
+            stringResource(
+                Res.string.bl_sync_info_blobs_with_time_fmt,
+                info.remoteBlobsCount!!,
+                sizeStr,
+                dateFormat.format(Date(info.remoteBlobsUpdatedAtMs)),
+            )
+        } else {
+            stringResource(Res.string.bl_sync_info_blobs_fmt, info.remoteBlobsCount!!, sizeStr)
+        }
+    } else {
+        stringResource(Res.string.bl_sync_info_blobs_empty)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.bl_sync_info_title), fontWeight = FontWeight.Bold) },
+        text = {
+            SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        stringResource(Res.string.bl_sync_info_device_id, deviceId),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(Res.string.bl_sync_info_snapshot_header),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (hasSnapshot) {
+                        Text(
+                            stringResource(Res.string.bl_sync_info_snapshot_revision, snapRevision),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            stringResource(Res.string.bl_sync_info_snapshot_device_id, snapDeviceId),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            stringResource(Res.string.bl_sync_info_snapshot_size, snapSize),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text(
+                            stringResource(Res.string.bl_sync_info_snapshot_time, snapTime),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        Text(
+                            none,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(Res.string.bl_sync_info_blobs_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        blobsText,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_close)) }
+        },
+    )
+}
+
+private fun formatSyncByteSize(bytes: Long): String {
+    if (bytes < 0L) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var idx = 0
+    while (value >= 1024.0 && idx < units.lastIndex) {
+        value /= 1024.0
+        idx++
+    }
+    val readable = if (idx == 0) "$bytes B" else "${DecimalFormat("#.##").format(value)} ${units[idx]}"
+    val exact = DecimalFormat("###,###").format(bytes)
+    return if (idx == 0) readable else "$readable ($exact B)"
 }

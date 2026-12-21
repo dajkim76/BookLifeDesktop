@@ -4,6 +4,7 @@ import com.mdiwebma.booklife.data.BookLifeDatabase
 import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.gsync.engine.SyncEngine
 import com.mdiwebma.gsync.engine.SyncEngineConfig
+import com.mdiwebma.gsync.model.SyncInfo
 import com.mdiwebma.gsync.model.SyncResult
 import com.mdiwebma.gsync.model.SyncStorageProvider
 import com.mdiwebma.gsync.sql.GSyncStore
@@ -78,6 +79,13 @@ class DesktopSyncManager(
             store.initSchema()
             store.hasRemoteChanges()
         }.getOrDefault(false)
+
+    fun getSyncInfo(): SyncInfo {
+        val store = GSyncStore(db.driver)
+        store.initSchema()
+        store.getOrCreateDeviceId()
+        return store.getSyncInfo()
+    }
 
     private val deviceLabel: String by lazy {
         runCatching { InetAddress.getLocalHost().hostName }.getOrNull()

@@ -43,6 +43,7 @@ data class DesktopSyncUiState(
     val completedFiles: Int = 0,
     val totalFiles: Int = 0,
     val lastSyncTimeMs: Long = 0L,
+    val hasRemoteChanges: Boolean = false,
     val lastSummary: SyncSummary? = null,
     val lastError: SyncError? = null,
 )
@@ -66,9 +67,17 @@ class DesktopSyncManager(
         DesktopSyncUiState(
             isSignedIn = auth.isSignedIn(),
             accountEmail = auth.currentAccountEmail(),
+            hasRemoteChanges = if (auth.isSignedIn()) readHasRemoteChangesSafe() else false,
         ),
     )
     val uiState: StateFlow<DesktopSyncUiState> = _uiState.asStateFlow()
+
+    private fun readHasRemoteChangesSafe(): Boolean =
+        runCatching {
+            val store = GSyncStore(db.driver)
+            store.initSchema()
+            store.hasRemoteChanges()
+        }.getOrDefault(false)
 
     private val deviceLabel: String by lazy {
         runCatching { InetAddress.getLocalHost().hostName }.getOrNull()
@@ -117,9 +126,11 @@ class DesktopSyncManager(
             isSignedIn = true,
             accountEmail = token.accountEmail,
             isSyncing = false,
+            hasRemoteChanges = store.hasRemoteChanges(),
             lastSummary = SyncSummary.SignedIn,
             lastError = null,
         )
+        checkRemoteChangesInBackground()
     }.onFailure { err ->
         if (err is SyncAccountMismatchException) {
             auth.signOut()
@@ -154,6 +165,43 @@ class DesktopSyncManager(
         }
     }
 
+    fun checkRemoteChangesInBackground() {
+        syncScope.launch {
+            checkRemoteChangesIfNeeded()
+        }
+    }
+
+    suspend fun checkRemoteChangesIfNeeded(): Boolean = withContext(Dispatchers.IO) {
+        if (!auth.isSignedIn()) return@withContext false
+        if (_uiState.value.isSyncing) return@withContext _uiState.value.hasRemoteChanges
+
+        val store = GSyncStore(db.driver)
+        val alreadyFlagged = runCatching {
+            store.initSchema()
+            store.hasRemoteChanges()
+        }.getOrDefault(false)
+        if (alreadyFlagged) {
+            if (!_uiState.value.hasRemoteChanges) {
+                _uiState.value = _uiState.value.copy(hasRemoteChanges = true)
+            }
+            return@withContext true
+        }
+
+        runCatching {
+            val storage = GoogleDriveStorageProvider(
+                tokenProvider = auth,
+                client = httpClient,
+                rootDir = getDriveRootDir(),
+            )
+            val engine = createEngine(storage = storage)
+            engine.checkRemoteChanges()
+        }.onSuccess { hasChanges ->
+            if (hasChanges) {
+                _uiState.value = _uiState.value.copy(hasRemoteChanges = true)
+            }
+        }.getOrDefault(false)
+    }
+
     suspend fun syncNow(): Result<SyncResult> = withContext(Dispatchers.IO) {
         if (!auth.isSignedIn()) {
             val err = IllegalStateException("Not signed in to Google Drive.")
@@ -171,7 +219,11 @@ class DesktopSyncManager(
             val store = GSyncStore(db.driver)
             store.initSchema()
             store.verifySyncedAccountOrThrow(accountEmail)
-            val storage = GoogleDriveStorageProvider(tokenProvider = auth, client = httpClient)
+            val storage = GoogleDriveStorageProvider(
+                tokenProvider = auth,
+                client = httpClient,
+                rootDir = getDriveRootDir(),
+            )
             val engine = createEngine(storage = storage)
             val onProgress: (Int, Int) -> Unit = { completed, total ->
                 _uiState.value = _uiState.value.copy(
@@ -193,6 +245,7 @@ class DesktopSyncManager(
                 completedFiles = 0,
                 totalFiles = 0,
                 lastSyncTimeMs = System.currentTimeMillis(),
+                hasRemoteChanges = false,
                 lastSummary = SyncSummary.Synced(
                     pushed = res.pushedRecordsCount,
                     pulled = res.pulledOpsCount,
@@ -210,6 +263,7 @@ class DesktopSyncManager(
                     isSyncing = false,
                     completedFiles = 0,
                     totalFiles = 0,
+                    hasRemoteChanges = false,
                     lastError = SyncError.AccountMismatch(err.expectedEmail, err.actualEmail),
                 )
             } else {
@@ -226,5 +280,34 @@ class DesktopSyncManager(
 
     companion object {
         const val BOOKLINE_SYNC_SCHEMA_VERSION = 1
+        const val REMOTE_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
+        const val DEFAULT_DRIVE_ROOT_DIR = GoogleDriveStorageProvider.DEFAULT_ROOT_DIR
+
+        private val _remoteCheckIntervalMs = MutableStateFlow(REMOTE_CHECK_INTERVAL_MS)
+        val remoteCheckIntervalMs: StateFlow<Long> = _remoteCheckIntervalMs.asStateFlow()
+
+        @Volatile
+        private var driveRootDir: String = DEFAULT_DRIVE_ROOT_DIR
+
+        fun getRemoteCheckIntervalMs(): Long = _remoteCheckIntervalMs.value
+
+        fun setRemoteCheckIntervalMs(intervalMs: Long) {
+            require(intervalMs > 0L) { "intervalMs must be positive: $intervalMs" }
+            _remoteCheckIntervalMs.value = intervalMs
+        }
+
+        fun resetRemoteCheckIntervalMs() {
+            _remoteCheckIntervalMs.value = REMOTE_CHECK_INTERVAL_MS
+        }
+
+        fun getDriveRootDir(): String = driveRootDir
+
+        fun setDriveRootDir(rootDir: String) {
+            driveRootDir = rootDir.trim().trimStart('/').trimEnd('/')
+        }
+
+        fun resetDriveRootDir() {
+            driveRootDir = DEFAULT_DRIVE_ROOT_DIR
+        }
     }
 }

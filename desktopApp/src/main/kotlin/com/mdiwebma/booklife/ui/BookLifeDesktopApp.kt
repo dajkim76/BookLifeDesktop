@@ -263,14 +263,28 @@ fun BookLifeDesktopApp(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Text(label, style = MaterialTheme.typography.labelMedium)
-                                if (syncState.isSignedIn && !syncState.isSyncing && state.pendingSyncChangeCount > 0) {
-                                    val countText = if (state.pendingSyncChangeCount > 9) "9+" else state.pendingSyncChangeCount.toString()
-                                    Text(
-                                        text = "↑$countText",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
+                                if (syncState.isSignedIn && !syncState.isSyncing) {
+                                    val badgeParts = buildList {
+                                        if (syncState.hasRemoteChanges) add("↓")
+                                        if (state.pendingSyncChangeCount > 0) {
+                                            val countText = if (state.pendingSyncChangeCount > 9) "9+" else state.pendingSyncChangeCount.toString()
+                                            add("↑$countText")
+                                        }
+                                    }
+                                    if (badgeParts.isNotEmpty()) {
+                                        Text(
+                                            text = badgeParts.joinToString(" "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            modifier = Modifier
+                                                .background(
+                                                    color = Color(0xFFD93025),
+                                                    shape = RoundedCornerShape(50),
+                                                )
+                                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

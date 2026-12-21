@@ -301,6 +301,15 @@ fun main(args: Array<String>) = application {
         }
     }
 
+    LaunchedEffect(syncManager) {
+        DesktopSyncManager.remoteCheckIntervalMs.collectLatest { intervalMs ->
+            while (true) {
+                syncManager.checkRemoteChangesIfNeeded()
+                delay(intervalMs)
+            }
+        }
+    }
+
     DisposableEffect(bookLifeDb) {
         onDispose { bookLifeDb.close() }
     }

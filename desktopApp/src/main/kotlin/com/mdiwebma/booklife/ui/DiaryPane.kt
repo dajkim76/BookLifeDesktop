@@ -5,6 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -67,13 +71,17 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.denser.hyphen.ui.HyphenViewer
 import com.denser.hyphen.ui.image.HyphenImageConfig
@@ -1527,17 +1535,148 @@ fun DiaryRoutineInspectorPane(
             onAdd = { name, tags, colorInt ->
                 state.repository.createRoutine(name, tags, colorInt)
                 state.routines = state.repository.listRoutines()
+                state.refreshPendingSyncCount()
             },
             onUpdate = { id, name, tags, colorInt ->
                 state.repository.updateRoutine(id, name, tags, colorInt)
                 state.routines = state.repository.listRoutines()
+                state.refreshPendingSyncCount()
             },
             onDelete = { id ->
                 state.repository.deleteRoutine(id)
                 state.routines = state.repository.listRoutines()
+                state.refreshPendingSyncCount()
+            },
+            onMove = { id, targetIndex ->
+                state.routines = state.repository.moveRoutine(id, targetIndex)
+                state.refreshPendingSyncCount()
             },
             onDismiss = { showManageRoutinesDialog = false },
         )
+    }
+}
+
+private data class EditableDiaryItem(val rowId: Long, val data: DiaryItemData)
+private data class EditableCheckItem(val rowId: Long, val data: DiaryCheckItemData)
+
+@Composable
+private fun DragHandleDots(modifier: Modifier = Modifier) {
+    val dotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+    Column(
+        modifier = modifier
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        repeat(3) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                Box(modifier = Modifier.size(3.dp).background(dotColor, CircleShape))
+                Box(modifier = Modifier.size(3.dp).background(dotColor, CircleShape))
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> DragReorderColumn(
+    items: List<T>,
+    itemKey: (T) -> Any,
+    spacing: Dp = 6.dp,
+    modifier: Modifier = Modifier,
+    onMove: (from: Int, to: Int) -> Unit,
+    onDragEnd: ((movedKey: Any, startIndex: Int, finalIndex: Int) -> Unit)? = null,
+    rowContent: @Composable (index: Int, item: T, isDragging: Boolean, dragHandleModifier: Modifier) -> Unit,
+) {
+    val density = LocalDensity.current
+    val spacingPx = with(density) { spacing.toPx() }
+    val latestItems by rememberUpdatedState(items)
+    val latestOnMove by rememberUpdatedState(onMove)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
+    val itemHeights = remember { mutableStateMapOf<Any, Int>() }
+    var draggingKey by remember { mutableStateOf<Any?>(null) }
+    var dragOffsetY by remember { mutableStateOf(0f) }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(spacing),
+    ) {
+        items.forEachIndexed { idx, item ->
+            val currentKey = itemKey(item)
+            key(currentKey) {
+                val isDragging = draggingKey == currentKey
+                val handleModifier = Modifier.pointerInput(currentKey) {
+                    var activeStartIndex = -1
+                    var activeIndex = -1
+                    detectDragGestures(
+                        onDragStart = {
+                            val start = latestItems.indexOfFirst { itemKey(it) == currentKey }
+                            if (start >= 0) {
+                                activeStartIndex = start
+                                activeIndex = start
+                                draggingKey = currentKey
+                                dragOffsetY = 0f
+                            }
+                        },
+                        onDrag = { change, dragAmount ->
+                            if (activeIndex < 0) return@detectDragGestures
+                            change.consume()
+                            dragOffsetY += dragAmount.y
+                            val curList = latestItems
+                            if (activeIndex + 1 in curList.indices) {
+                                val nextKey = itemKey(curList[activeIndex + 1])
+                                val threshold = ((itemHeights[nextKey] ?: 40) + spacingPx) / 2f
+                                if (dragOffsetY > threshold) {
+                                    latestOnMove(activeIndex, activeIndex + 1)
+                                    dragOffsetY -= (itemHeights[nextKey] ?: 40) + spacingPx
+                                    activeIndex += 1
+                                    return@detectDragGestures
+                                }
+                            }
+                            if (activeIndex - 1 in curList.indices) {
+                                val prevKey = itemKey(curList[activeIndex - 1])
+                                val threshold = ((itemHeights[prevKey] ?: 40) + spacingPx) / 2f
+                                if (dragOffsetY < -threshold) {
+                                    latestOnMove(activeIndex, activeIndex - 1)
+                                    dragOffsetY += (itemHeights[prevKey] ?: 40) + spacingPx
+                                    activeIndex -= 1
+                                }
+                            }
+                        },
+                        onDragEnd = {
+                            val start = activeStartIndex
+                            val end = activeIndex
+                            activeStartIndex = -1
+                            activeIndex = -1
+                            draggingKey = null
+                            dragOffsetY = 0f
+                            if (start >= 0 && end >= 0 && start != end) {
+                                latestOnDragEnd?.invoke(currentKey, start, end)
+                            }
+                        },
+                        onDragCancel = {
+                            activeStartIndex = -1
+                            activeIndex = -1
+                            draggingKey = null
+                            dragOffsetY = 0f
+                        },
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .graphicsLayer {
+                            translationY = if (isDragging) dragOffsetY else 0f
+                            shadowElevation = if (isDragging) 6f else 0f
+                            alpha = if (isDragging) 0.92f else 1f
+                        }
+                        .onSizeChanged { itemHeights[currentKey] = it.height },
+                ) {
+                    rowContent(idx, item, isDragging, handleModifier)
+                }
+            }
+        }
     }
 }
 
@@ -1564,8 +1703,10 @@ private fun RoutineManageDialog(
     onAdd: (name: String, tags: String, colorInt: Int) -> Unit,
     onUpdate: (id: Long, name: String, tags: String, colorInt: Int) -> Unit,
     onDelete: (id: Long) -> Unit,
+    onMove: (id: Long, targetIndex: Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var orderedRoutines by remember(routines) { mutableStateOf(routines) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingRoutine by remember { mutableStateOf<SettingRecord?>(null) }
     var deletingRoutine by remember { mutableStateOf<SettingRecord?>(null) }
@@ -1599,69 +1740,79 @@ private fun RoutineManageDialog(
                     )
                 }
             } else {
-                Column(
+                DragReorderColumn(
+                    items = orderedRoutines,
+                    itemKey = { it.id },
+                    spacing = 6.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 360.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    routines.forEach { routine ->
-                        val colorInt = routine.updatedTime.toInt()
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            tonalElevation = 1.dp,
-                            modifier = Modifier.fillMaxWidth(),
+                    onMove = { from, to ->
+                        orderedRoutines = orderedRoutines.toMutableList().also { list ->
+                            val moved = list.removeAt(from)
+                            list.add(to, moved)
+                        }
+                    },
+                    onDragEnd = { movedKey, _, finalIndex ->
+                        onMove(movedKey as Long, finalIndex)
+                    },
+                ) { _, routine, isDragging, dragHandleModifier ->
+                    val colorInt = routine.updatedTime.toInt()
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        tonalElevation = if (isDragging) 4.dp else 1.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
+                            DragHandleDots(modifier = dragHandleModifier)
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(if (colorInt != 0) Color(colorInt) else Color.Transparent)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (colorInt != 0) Color.Black.copy(alpha = 0.15f) else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = CircleShape,
+                                    ),
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(if (colorInt != 0) Color(colorInt) else Color.Transparent)
-                                        .border(
-                                            width = 1.dp,
-                                            color = if (colorInt != 0) Color.Black.copy(alpha = 0.15f) else MaterialTheme.colorScheme.outlineVariant,
-                                            shape = CircleShape,
-                                        ),
+                                Text(
+                                    text = routine.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
+                                if (routine.value.isNotBlank()) {
                                     Text(
-                                        text = routine.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
+                                        text = routine.value,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    if (routine.value.isNotBlank()) {
-                                        Text(
-                                            text = routine.value,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
                                 }
-                                TextButton(onClick = { editingRoutine = routine }) {
-                                    Text(stringResource(Res.string.bl_edit), style = MaterialTheme.typography.labelSmall)
-                                }
-                                TextButton(onClick = { deletingRoutine = routine }) {
-                                    Text(
-                                        stringResource(Res.string.bl_delete),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
+                            }
+                            TextButton(onClick = { editingRoutine = routine }) {
+                                Text(stringResource(Res.string.bl_edit), style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(onClick = { deletingRoutine = routine }) {
+                                Text(
+                                    stringResource(Res.string.bl_delete),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
                             }
                         }
                     }
@@ -1837,11 +1988,25 @@ private fun DiaryTemplateManageDialog(
     onSave: (updatedInfo: DiaryInfoData, applyToNewDiaries: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var nextRowId by remember(initialInfo) {
+        mutableStateOf(
+            (initialInfo.itemList?.size ?: 0).toLong() + (initialInfo.checkList?.size ?: 0).toLong() + 1L,
+        )
+    }
     var items by remember(initialInfo) {
-        mutableStateOf(initialInfo.itemList.orEmpty())
+        mutableStateOf(
+            initialInfo.itemList.orEmpty().mapIndexed { idx, data ->
+                EditableDiaryItem(rowId = idx + 1L, data = data)
+            },
+        )
     }
     var checks by remember(initialInfo) {
-        mutableStateOf(initialInfo.checkList.orEmpty())
+        val offset = (initialInfo.itemList?.size ?: 0).toLong()
+        mutableStateOf(
+            initialInfo.checkList.orEmpty().mapIndexed { idx, data ->
+                EditableCheckItem(rowId = offset + idx + 1L, data = data)
+            },
+        )
     }
     var applyToNewDiaries by remember { mutableStateOf(true) }
 
@@ -1874,10 +2039,10 @@ private fun DiaryTemplateManageDialog(
             Button(
                 onClick = {
                     val cleanedItems = items
-                        .map { it.copy(name = it.name.trim(), value = it.value.trim(), size = it.size.coerceIn(1, 50)) }
+                        .map { it.data.copy(name = it.data.name.trim(), value = it.data.value.trim(), size = it.data.size.coerceIn(1, 50)) }
                         .filter { it.name.isNotEmpty() }
                     val cleanedChecks = checks
-                        .map { it.copy(name = it.name.trim()) }
+                        .map { it.data.copy(name = it.data.name.trim()) }
                         .filter { it.name.isNotEmpty() }
                     onSave(
                         DiaryInfoData(
@@ -1912,7 +2077,8 @@ private fun DiaryTemplateManageDialog(
                 )
                 TextButton(
                     onClick = {
-                        items = items + DiaryItemData(name = "", value = "", size = 5)
+                        val rowId = nextRowId++
+                        items = items + EditableDiaryItem(rowId, DiaryItemData(name = "", value = "", size = 5))
                     },
                 ) {
                     Text(stringResource(Res.string.bl_add_custom_item), style = MaterialTheme.typography.labelSmall)
@@ -1925,16 +2091,29 @@ private fun DiaryTemplateManageDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                items.forEachIndexed { idx, item ->
+                DragReorderColumn(
+                    items = items,
+                    itemKey = { it.rowId },
+                    spacing = 8.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    onMove = { from, to ->
+                        items = items.toMutableList().also { list ->
+                            val moved = list.removeAt(from)
+                            list.add(to, moved)
+                        }
+                    },
+                ) { idx, entry, _, dragHandleModifier ->
+                    val item = entry.data
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        DragHandleDots(modifier = dragHandleModifier)
                         CompactOutlinedInput(
                             value = item.name,
                             onValueChange = { next ->
-                                items = items.toMutableList().also { it[idx] = item.copy(name = next) }
+                                items = items.toMutableList().also { it[idx] = entry.copy(data = item.copy(name = next)) }
                             },
                             placeholder = stringResource(Res.string.bl_item_name_hint),
                             modifier = Modifier.weight(1.3f),
@@ -1942,7 +2121,7 @@ private fun DiaryTemplateManageDialog(
                         CompactOutlinedInput(
                             value = item.value,
                             onValueChange = { next ->
-                                items = items.toMutableList().also { it[idx] = item.copy(value = next) }
+                                items = items.toMutableList().also { it[idx] = entry.copy(data = item.copy(value = next)) }
                             },
                             placeholder = stringResource(Res.string.bl_item_value_hint),
                             modifier = Modifier.weight(1.2f),
@@ -1951,14 +2130,14 @@ private fun DiaryTemplateManageDialog(
                             value = item.size.toString(),
                             onValueChange = { next ->
                                 val parsed = next.filter(Char::isDigit).toIntOrNull() ?: 5
-                                items = items.toMutableList().also { it[idx] = item.copy(size = parsed) }
+                                items = items.toMutableList().also { it[idx] = entry.copy(data = item.copy(size = parsed)) }
                             },
                             placeholder = stringResource(Res.string.bl_item_size_hint),
                             modifier = Modifier.width(56.dp),
                         )
                         TextButton(
                             onClick = {
-                                items = items.toMutableList().also { it.removeAt(idx) }
+                                items = items.toMutableList().also { list -> list.removeAll { it.rowId == entry.rowId } }
                             },
                         ) {
                             Text(
@@ -1986,7 +2165,8 @@ private fun DiaryTemplateManageDialog(
                 )
                 TextButton(
                     onClick = {
-                        checks = checks + DiaryCheckItemData(name = "", done = false)
+                        val rowId = nextRowId++
+                        checks = checks + EditableCheckItem(rowId, DiaryCheckItemData(name = "", done = false))
                     },
                 ) {
                     Text(stringResource(Res.string.bl_add_checklist_item), style = MaterialTheme.typography.labelSmall)
@@ -1999,29 +2179,42 @@ private fun DiaryTemplateManageDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                checks.forEachIndexed { idx, item ->
+                DragReorderColumn(
+                    items = checks,
+                    itemKey = { it.rowId },
+                    spacing = 8.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    onMove = { from, to ->
+                        checks = checks.toMutableList().also { list ->
+                            val moved = list.removeAt(from)
+                            list.add(to, moved)
+                        }
+                    },
+                ) { idx, entry, _, dragHandleModifier ->
+                    val item = entry.data
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        DragHandleDots(modifier = dragHandleModifier)
                         Checkbox(
                             checked = item.done,
                             onCheckedChange = { checked ->
-                                checks = checks.toMutableList().also { it[idx] = item.copy(done = checked) }
+                                checks = checks.toMutableList().also { it[idx] = entry.copy(data = item.copy(done = checked)) }
                             },
                         )
                         CompactOutlinedInput(
                             value = item.name,
                             onValueChange = { next ->
-                                checks = checks.toMutableList().also { it[idx] = item.copy(name = next) }
+                                checks = checks.toMutableList().also { it[idx] = entry.copy(data = item.copy(name = next)) }
                             },
                             placeholder = stringResource(Res.string.bl_add_item_hint),
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(
                             onClick = {
-                                checks = checks.toMutableList().also { it.removeAt(idx) }
+                                checks = checks.toMutableList().also { list -> list.removeAll { it.rowId == entry.rowId } }
                             },
                         ) {
                             Text(

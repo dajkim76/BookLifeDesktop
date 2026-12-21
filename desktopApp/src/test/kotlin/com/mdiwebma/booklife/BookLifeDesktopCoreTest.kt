@@ -293,6 +293,45 @@ class BookLifeDesktopCoreTest {
         }
     }
 
+    @Test
+    fun `routine ordering supports zero negative single-row fractional move and rebalance on exhaustion`() {
+        val dir = tempFolder.newFolder("routine_order")
+        BookLifeDatabase.open(dir).use { db ->
+            val repo = BookLifeRepository(db)
+            val gap = com.mdiwebma.gsync.FractionalIndex.DEFAULT_GAP
+
+            val r1 = repo.createRoutine("첫째", "t1")
+            val r2 = repo.createRoutine("둘째", "t2")
+            val r3 = repo.createRoutine("셋째", "t3")
+            assertEquals(listOf(0L, gap, gap * 2), listOf(r1.favoriteValue, r2.favoriteValue, r3.favoriteValue))
+
+            // gsync trigger 활성화 후 '셋째'를 맨 앞으로 이동 -> 음수(-gap)로 단일 레코드만 기록
+            val store = com.mdiwebma.gsync.sql.GSyncStore(db.driver)
+            store.resetTriggerSuppress()
+            val afterHeadMove = repo.moveRoutine(r3.id, targetIndex = 0)
+            assertEquals(listOf("셋째", "첫째", "둘째"), afterHeadMove.map { it.name })
+            assertEquals(listOf(-gap, 0L, gap), afterHeadMove.map { it.favoriteValue })
+            assertEquals(listOf(r3.syncId), store.getPendingChanges().map { it.syncId })
+
+            // '둘째'를 음수(-gap)와 0 사이로 이동 -> -gap/2
+            val afterMidMove = repo.moveRoutine(r2.id, targetIndex = 1)
+            assertEquals(listOf("셋째", "둘째", "첫째"), afterMidMove.map { it.name })
+            assertEquals(listOf(-gap, -gap / 2, 0L), afterMidMove.map { it.favoriteValue })
+
+            // 인접 간격이 1(-1, 0)인 상태에서 사이 이동 시 전체 리밸런싱
+            db.driver.exec("UPDATE main_settings SET favorite = -1 WHERE id = ?", arrayOf(r3.id))
+            db.driver.exec("UPDATE main_settings SET favorite = 0 WHERE id = ?", arrayOf(r2.id))
+            db.driver.exec("UPDATE main_settings SET favorite = 10 WHERE id = ?", arrayOf(r1.id))
+            val rebalanced = repo.moveRoutine(r1.id, targetIndex = 1)
+            assertEquals(listOf("셋째", "첫째", "둘째"), rebalanced.map { it.name })
+            assertEquals(listOf(0L, gap, gap * 2), rebalanced.map { it.favoriteValue })
+
+            // 신규 루틴 추가 시 max + gap
+            val added = repo.createRoutine("넷째", "t4")
+            assertEquals(gap * 3, added.favoriteValue)
+        }
+    }
+
     private class InMemorySyncStorage : SyncStorageProvider {
         private val files = LinkedHashMap<String, ByteArray>()
 

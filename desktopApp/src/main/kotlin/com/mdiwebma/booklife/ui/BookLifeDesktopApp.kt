@@ -124,6 +124,8 @@ import writer.shared.generated.resources.bl_sync_disconnected
 import writer.shared.generated.resources.bl_sync_exit_blocked_msg
 import writer.shared.generated.resources.bl_sync_exit_blocked_title
 import writer.shared.generated.resources.bl_sync_now
+import writer.shared.generated.resources.bl_reauth_confirm
+import writer.shared.generated.resources.bl_reauth_title
 import writer.shared.generated.resources.bl_syncing
 import writer.shared.generated.resources.bl_close
 import writer.shared.generated.resources.bl_discard_changes
@@ -619,6 +621,24 @@ fun BookLifeDesktopApp(
                 },
                 onOpenExternalEditor = onOpenExternalEditor,
                 onDismiss = { state.showCommandPalette = false },
+            )
+        }
+
+        syncState.reauthPromptMessage?.let { reauthMessage ->
+            AlertDialog(
+                onDismissRequest = { syncManager.dismissReauthPrompt() },
+                title = { Text(stringResource(Res.string.bl_reauth_title)) },
+                text = { Text(reauthMessage) },
+                confirmButton = {
+                    Button(onClick = { syncManager.startReauthAndSyncInBackground() }) {
+                        Text(stringResource(Res.string.bl_reauth_confirm))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { syncManager.dismissReauthPrompt() }) {
+                        Text(stringResource(Res.string.bl_cancel))
+                    }
+                },
             )
         }
 

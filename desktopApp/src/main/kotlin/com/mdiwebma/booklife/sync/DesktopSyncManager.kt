@@ -4,14 +4,17 @@ import com.mdiwebma.booklife.data.BookLifeDatabase
 import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.gsync.engine.SyncEngine
 import com.mdiwebma.gsync.engine.SyncEngineConfig
+import com.mdiwebma.gsync.model.SyncAuthException
 import com.mdiwebma.gsync.model.SyncInfo
 import com.mdiwebma.gsync.model.SyncResult
 import com.mdiwebma.gsync.model.SyncStorageProvider
 import com.mdiwebma.gsync.sql.GSyncStore
 import com.mdiwebma.gsync.sql.SyncAccountMismatchException
 import com.mdiwebma.gsync.storage.GoogleDriveStorageProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +50,7 @@ data class DesktopSyncUiState(
     val hasRemoteChanges: Boolean = false,
     val lastSummary: SyncSummary? = null,
     val lastError: SyncError? = null,
+    val reauthPromptMessage: String? = null,
 )
 
 class DesktopSyncManager(
@@ -55,6 +59,9 @@ class DesktopSyncManager(
     private val onDataChanged: () -> Unit = {},
 ) {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var reauthJob: Job? = null
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -158,6 +165,8 @@ class DesktopSyncManager(
     }
 
     fun signOut() {
+        reauthJob?.cancel()
+        reauthJob = null
         auth.signOut()
         _uiState.value = DesktopSyncUiState(
             isSignedIn = false,
@@ -166,8 +175,66 @@ class DesktopSyncManager(
         )
     }
 
+    fun dismissReauthPrompt() {
+        _uiState.value = _uiState.value.copy(reauthPromptMessage = null)
+    }
+
+    /**
+     * 재인증 얼럿 확인 시 연결을 해제하지 않고 브라우저 인증 페이지를 연다.
+     * 브라우저 대기 중에도 `isSyncing`을 false로 유지해 앱 종료나 동기화 재시도가 막히지 않는다.
+     */
+    fun startReauthAndSyncInBackground() {
+        reauthJob?.cancel()
+        auth.cancelPendingSignIn()
+        val expectedEmail = auth.currentAccountEmail()
+        _uiState.value = _uiState.value.copy(
+            reauthPromptMessage = null,
+            lastError = null,
+            isSyncing = false,
+        )
+        reauthJob = syncScope.launch {
+            runCatching {
+                val token = auth.signInInteractive(loginHint = expectedEmail.ifBlank { null })
+                val store = GSyncStore(db.driver)
+                store.initSchema()
+                store.verifySyncedAccountOrThrow(token.accountEmail)
+                _uiState.value = _uiState.value.copy(
+                    isSignedIn = true,
+                    accountEmail = token.accountEmail,
+                    lastError = null,
+                    reauthPromptMessage = null,
+                )
+                syncNow()
+            }.onFailure { err ->
+                when (err) {
+                    is CancellationException -> Unit
+                    is SyncAccountMismatchException -> {
+                        auth.signOut()
+                        _uiState.value = _uiState.value.copy(
+                            isSignedIn = false,
+                            accountEmail = "",
+                            isSyncing = false,
+                            lastError = SyncError.AccountMismatch(err.expectedEmail, err.actualEmail),
+                        )
+                    }
+                    else -> {
+                        val detail = err.message?.takeIf { it.isNotBlank() }
+                        _uiState.value = _uiState.value.copy(
+                            isSyncing = false,
+                            lastError = if (detail != null) SyncError.Message(detail) else SyncError.SignInFailed,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun startSyncInBackground() {
         if (_uiState.value.isSyncing) return
+        reauthJob?.cancel()
+        reauthJob = null
+        auth.cancelPendingSignIn()
+        _uiState.value = _uiState.value.copy(reauthPromptMessage = null)
         syncScope.launch {
             syncNow()
         }
@@ -221,32 +288,20 @@ class DesktopSyncManager(
             completedFiles = 0,
             totalFiles = 0,
             lastError = null,
+            reauthPromptMessage = null,
         )
         runCatching {
             val accountEmail = auth.currentAccountEmail()
             val store = GSyncStore(db.driver)
             store.initSchema()
             store.verifySyncedAccountOrThrow(accountEmail)
-            val storage = GoogleDriveStorageProvider(
-                tokenProvider = auth,
-                client = httpClient,
-                rootDir = getDriveRootDir(),
-            )
-            val engine = createEngine(storage = storage)
             val onProgress: (Int, Int) -> Unit = { completed, total ->
                 _uiState.value = _uiState.value.copy(
                     completedFiles = completed,
                     totalFiles = total,
                 )
             }
-            val res = engine.sync(
-                onMediaDownloadProgress = onProgress,
-                onMediaUploadProgress = onProgress,
-                onRemoteOpsDownloadProgress = onProgress,
-                onMediaScanProgress = onProgress,
-            )
-            store.setSyncedAccountEmail(accountEmail)
-            res
+            runSyncOnce(accountEmail = accountEmail, onProgress = onProgress)
         }.onSuccess { res ->
             _uiState.value = _uiState.value.copy(
                 isSyncing = false,
@@ -260,30 +315,69 @@ class DesktopSyncManager(
                     conflicts = res.conflictsCount,
                 ),
                 lastError = null,
+                reauthPromptMessage = null,
             )
             onDataChanged()
         }.onFailure { err ->
-            if (err is SyncAccountMismatchException) {
-                auth.signOut()
-                _uiState.value = _uiState.value.copy(
-                    isSignedIn = false,
-                    accountEmail = "",
-                    isSyncing = false,
-                    completedFiles = 0,
-                    totalFiles = 0,
-                    hasRemoteChanges = false,
-                    lastError = SyncError.AccountMismatch(err.expectedEmail, err.actualEmail),
-                )
-            } else {
-                val detail = err.message?.takeIf { it.isNotBlank() }
-                _uiState.value = _uiState.value.copy(
-                    isSyncing = false,
-                    completedFiles = 0,
-                    totalFiles = 0,
-                    lastError = if (detail != null) SyncError.Message(detail) else SyncError.SyncFailed,
-                )
+            when (err) {
+                is SyncAuthException -> {
+                    // 연결은 유지한 채 싱크 버튼을 즉시 다시 누를 수 있게 풀고, 에러 얼럿 후 재인증 페이지를 연다.
+                    val detail = err.message?.takeIf { it.isNotBlank() }
+                        ?: "OAuth token expired. Please re-authenticate."
+                    _uiState.value = _uiState.value.copy(
+                        isSyncing = false,
+                        completedFiles = 0,
+                        totalFiles = 0,
+                        lastError = SyncError.Message(detail),
+                        reauthPromptMessage = detail,
+                    )
+                }
+                is SyncAccountMismatchException -> {
+                    auth.signOut()
+                    _uiState.value = _uiState.value.copy(
+                        isSignedIn = false,
+                        accountEmail = "",
+                        isSyncing = false,
+                        completedFiles = 0,
+                        totalFiles = 0,
+                        hasRemoteChanges = false,
+                        lastError = SyncError.AccountMismatch(err.expectedEmail, err.actualEmail),
+                        reauthPromptMessage = null,
+                    )
+                }
+                else -> {
+                    val detail = err.message?.takeIf { it.isNotBlank() }
+                    _uiState.value = _uiState.value.copy(
+                        isSyncing = false,
+                        completedFiles = 0,
+                        totalFiles = 0,
+                        lastError = if (detail != null) SyncError.Message(detail) else SyncError.SyncFailed,
+                        reauthPromptMessage = null,
+                    )
+                }
             }
         }
+    }
+
+    private suspend fun runSyncOnce(
+        accountEmail: String,
+        onProgress: (Int, Int) -> Unit,
+    ): SyncResult {
+        val storage = GoogleDriveStorageProvider(
+            tokenProvider = auth,
+            client = httpClient,
+            rootDir = getDriveRootDir(),
+        )
+        val engine = createEngine(storage = storage)
+        val res = engine.sync(
+            onMediaDownloadProgress = onProgress,
+            onMediaUploadProgress = onProgress,
+            onRemoteOpsDownloadProgress = onProgress,
+            onMediaScanProgress = onProgress,
+        )
+        val store = GSyncStore(db.driver)
+        store.setSyncedAccountEmail(accountEmail)
+        return res
     }
 
     companion object {

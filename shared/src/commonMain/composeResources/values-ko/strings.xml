@@ -169,6 +169,8 @@
     <string name="bl_focus_off">집중 해제</string>
     <string name="bl_external_editor">외부 편집기</string>
     <string name="bl_sync_now">☁ 동기화</string>
+    <string name="bl_reauth_title">Google Drive 재인증 필요</string>
+    <string name="bl_reauth_confirm">다시 인증</string>
     <string name="bl_syncing">☁ 동기화 중...</string>
     <string name="bl_sign_in">☁ 로그인</string>
     <string name="bl_sync_connected">Google Drive 연결됨</string>

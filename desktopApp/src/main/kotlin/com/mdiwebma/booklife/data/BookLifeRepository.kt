@@ -1,5 +1,6 @@
 package com.mdiwebma.booklife.data
 
+import com.mdiwebma.gsync.FractionalIndex
 import com.mdiwebma.gsync.SyncIdGenerator
 import com.mdiwebma.gsync.sql.GSyncRow
 import com.mdiwebma.gsync.sql.GSyncStore
@@ -766,19 +767,64 @@ class BookLifeRepository(
         )
     }
 
-    fun listRoutines(): List<SettingRecord> = listSettingsByType(BookLifeConst.TYPE_ROUTINE)
+    fun listRoutines(): List<SettingRecord> = driver.query(
+        """
+        SELECT id, sync_id, created_time, updated_time, type, name, `key`, value, info, favorite
+        FROM main_settings
+        WHERE type = ?
+        ORDER BY favorite ASC, created_time ASC, sync_id ASC
+        """.trimIndent(),
+        arrayOf(BookLifeConst.TYPE_ROUTINE),
+        ::mapSetting,
+    )
 
     fun createRoutine(name: String, tags: String = "", colorInt: Int = 0xFF4A90E2.toInt()): SettingRecord {
         val now = System.currentTimeMillis()
         val syncId = SyncIdGenerator.newId(now)
+        val order = FractionalIndex.nextOrder(listRoutines().map { it.favoriteValue })
         val id = driver.insertAndReturnId(
             """
             INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
-            VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, 0)
+            VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, ?)
             """.trimIndent(),
-            arrayOf(syncId, now, colorInt.toLong(), BookLifeConst.TYPE_ROUTINE, name.trim(), tags.trim()),
+            arrayOf(syncId, now, colorInt.toLong(), BookLifeConst.TYPE_ROUTINE, name.trim(), tags.trim(), order),
         )
-        return SettingRecord(id, syncId, now, colorInt.toLong(), BookLifeConst.TYPE_ROUTINE, name.trim(), null, tags.trim(), null, 0L)
+        return SettingRecord(id, syncId, now, colorInt.toLong(), BookLifeConst.TYPE_ROUTINE, name.trim(), null, tags.trim(), null, order)
+    }
+
+    /**
+     * 루틴 순서를 [targetIndex] 위치로 이동한다.
+     * 평소에는 이동한 단일 레코드의 `favorite`만 갱신하고, 인접 간격 고갈(<= 1) 시에만 전체를 재할당한다.
+     */
+    fun moveRoutine(routineId: Long, targetIndex: Int): List<SettingRecord> {
+        val current = listRoutines()
+        val fromIndex = current.indexOfFirst { it.id == routineId }
+        if (fromIndex < 0 || current.size <= 1) return current
+        val clampedTo = targetIndex.coerceIn(0, current.lastIndex)
+        val reordered = current.toMutableList()
+        val moved = reordered.removeAt(fromIndex)
+        reordered.add(clampedTo, moved)
+
+        when (val plan = FractionalIndex.planMove(reordered.map { it.favoriteValue }, movedIndex = clampedTo)) {
+            FractionalIndex.MovePlan.NoOp -> return reordered
+            is FractionalIndex.MovePlan.UpdateSingle -> {
+                driver.exec(
+                    "UPDATE main_settings SET favorite = ? WHERE id = ? AND type = ?",
+                    arrayOf(plan.newOrder, moved.id, BookLifeConst.TYPE_ROUTINE),
+                )
+            }
+            is FractionalIndex.MovePlan.RebalanceAll -> {
+                driver.inTransaction {
+                    reordered.forEachIndexed { index, record ->
+                        driver.exec(
+                            "UPDATE main_settings SET favorite = ? WHERE id = ? AND type = ?",
+                            arrayOf(plan.newOrders[index], record.id, BookLifeConst.TYPE_ROUTINE),
+                        )
+                    }
+                }
+            }
+        }
+        return listRoutines()
     }
 
     fun updateRoutine(id: Long, name: String, tags: String, colorInt: Int) {

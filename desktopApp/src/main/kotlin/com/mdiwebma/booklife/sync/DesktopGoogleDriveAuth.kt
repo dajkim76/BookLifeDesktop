@@ -3,10 +3,13 @@ package com.mdiwebma.booklife.sync
 import com.mdiwebma.booklife.config.BookLifeBuildConfig
 import com.mdiwebma.booklife.config.BookLifeOAuthConfig
 import com.mdiwebma.booklife.data.BookLifePaths
+import com.mdiwebma.gsync.model.SyncAuthException
 import com.mdiwebma.gsync.storage.AccessTokenProvider
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
@@ -55,6 +58,10 @@ class DesktopGoogleDriveAuth(
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val tokenLock = Any()
+    private val refreshMutex = Mutex()
+    private val signInLock = Any()
+    private var activeSignInServer: HttpServer? = null
+    private var activeSignInDeferred: CompletableDeferred<String>? = null
 
     @Volatile
     private var cachedToken: OAuthTokenState? = loadTokenFromStore()
@@ -69,10 +76,25 @@ class DesktopGoogleDriveAuth(
     fun currentAccountEmail(): String = cachedToken?.accountEmail.orEmpty()
 
     fun signOut() {
+        cancelPendingSignIn()
         synchronized(tokenLock) {
             cachedToken = null
             deleteTokenFromStore()
         }
+    }
+
+    /** 대기 중인 브라우저 OAuth 콜백 서버를 즉시 닫아 재시도 및 앱 종료가 막히지 않게 한다. */
+    fun cancelPendingSignIn() {
+        val server: HttpServer?
+        val deferred: CompletableDeferred<String>?
+        synchronized(signInLock) {
+            server = activeSignInServer
+            deferred = activeSignInDeferred
+            activeSignInServer = null
+            activeSignInDeferred = null
+        }
+        deferred?.cancel()
+        runCatching { server?.stop(0) }
     }
 
     private fun tr(ko: String, en: String): String =
@@ -81,7 +103,10 @@ class DesktopGoogleDriveAuth(
     /**
      * 시스템 브라우저를 열어 Google 로그인/권한 동의를 수행하고 토큰을 저장한다.
      */
-    suspend fun signInInteractive(timeoutMs: Long = 180_000L): OAuthTokenState = withContext(Dispatchers.IO) {
+    suspend fun signInInteractive(
+        timeoutMs: Long = 180_000L,
+        loginHint: String? = null,
+    ): OAuthTokenState = withContext(Dispatchers.IO) {
         if (!isConfigured()) {
             throw IOException(
                 tr(
@@ -91,6 +116,7 @@ class DesktopGoogleDriveAuth(
             )
         }
 
+        cancelPendingSignIn()
         val codeVerifier = randomUrlSafe(64)
         val codeChallenge = sha256Base64Url(codeVerifier)
         val state = randomUrlSafe(24)
@@ -99,8 +125,14 @@ class DesktopGoogleDriveAuth(
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val port = server.address.port
         val redirectUri = "http://127.0.0.1:$port/callback"
-        val executor = Executors.newSingleThreadExecutor()
+        val executor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "desktop-oauth-callback").apply { isDaemon = true }
+        }
         server.executor = executor
+        synchronized(signInLock) {
+            activeSignInServer = server
+            activeSignInDeferred = codeDeferred
+        }
 
         server.createContext("/callback") { exchange ->
             val query = parseQuery(exchange.requestURI.rawQuery.orEmpty())
@@ -166,6 +198,9 @@ class DesktopGoogleDriveAuth(
                 append("&state=").append(urlEncode(state))
                 append("&code_challenge=").append(urlEncode(codeChallenge))
                 append("&code_challenge_method=S256")
+                if (!loginHint.isNullOrBlank()) {
+                    append("&login_hint=").append(urlEncode(loginHint))
+                }
             }
 
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
@@ -184,30 +219,52 @@ class DesktopGoogleDriveAuth(
             }
             finalState
         } finally {
+            synchronized(signInLock) {
+                if (activeSignInServer === server) {
+                    activeSignInServer = null
+                }
+                if (activeSignInDeferred === codeDeferred) {
+                    activeSignInDeferred = null
+                }
+            }
             server.stop(0)
             executor.shutdownNow()
         }
     }
 
     override suspend fun getAccessToken(forceRefresh: Boolean): String = withContext(Dispatchers.IO) {
-        val current = cachedToken ?: throw IOException(
+        val current = cachedToken ?: throw SyncAuthException(
             tr("Google Drive에 로그인되어 있지 않습니다.", "Not signed in to Google Drive."),
         )
         val now = System.currentTimeMillis()
         if (!forceRefresh && current.accessToken.isNotBlank() && current.expiresAtMs - now > 60_000L) {
             return@withContext current.accessToken
         }
-        if (current.refreshToken.isBlank()) {
-            throw IOException(
-                tr("세션이 만료되었습니다. 설정에서 다시 로그인해 주세요.", "Session expired. Please sign in again in Settings."),
+
+        // 병렬 업로드/다운로드 중 동시에 만료되어도 refresh 요청은 1회만 수행한다.
+        refreshMutex.withLock {
+            val latest = cachedToken ?: throw SyncAuthException(
+                tr("Google Drive에 로그인되어 있지 않습니다.", "Not signed in to Google Drive."),
             )
+            val checkNow = System.currentTimeMillis()
+            if (!forceRefresh && latest.accessToken.isNotBlank() && latest.expiresAtMs - checkNow > 60_000L) {
+                return@withLock latest.accessToken
+            }
+            if (latest.accessToken != current.accessToken && latest.expiresAtMs - checkNow > 60_000L) {
+                return@withLock latest.accessToken
+            }
+            if (latest.refreshToken.isBlank()) {
+                throw SyncAuthException(
+                    tr("세션이 만료되었습니다. 다시 인증해 주세요.", "Session expired. Please re-authenticate."),
+                )
+            }
+            val refreshed = refreshAccessToken(latest)
+            synchronized(tokenLock) {
+                cachedToken = refreshed
+                saveTokenToStore(refreshed)
+            }
+            refreshed.accessToken
         }
-        val refreshed = refreshAccessToken(current)
-        synchronized(tokenLock) {
-            cachedToken = refreshed
-            saveTokenToStore(refreshed)
-        }
-        refreshed.accessToken
     }
 
     private fun exchangeCodeForToken(code: String, redirectUri: String, codeVerifier: String): OAuthTokenState {
@@ -250,9 +307,14 @@ class DesktopGoogleDriveAuth(
         httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body.string()
             if (!resp.isSuccessful) {
-                throw IOException(
-                    tr("OAuth 토큰 갱신 실패 (${resp.code}): $raw", "OAuth token refresh failed (${resp.code}): $raw"),
-                )
+                val msg = tr("OAuth 토큰 갱신 실패 (${resp.code}): $raw", "OAuth token refresh failed (${resp.code}): $raw")
+                if (resp.code == 400 && raw.contains("invalid_grant")) {
+                    throw SyncAuthException(msg)
+                }
+                if (resp.code == 401) {
+                    throw SyncAuthException(msg)
+                }
+                throw IOException(msg)
             }
             val obj = json.parseToJsonElement(raw).jsonObject
             val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()

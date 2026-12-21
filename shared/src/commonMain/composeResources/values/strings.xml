@@ -169,6 +169,8 @@
     <string name="bl_focus_off">Exit Focus</string>
     <string name="bl_external_editor">External Editor</string>
     <string name="bl_sync_now">☁ Sync</string>
+    <string name="bl_reauth_title">Google Drive Re-authentication Required</string>
+    <string name="bl_reauth_confirm">Re-authenticate</string>
     <string name="bl_syncing">☁ Syncing...</string>
     <string name="bl_sign_in">☁ Sign In</string>
     <string name="bl_sync_connected">Google Drive Connected</string>

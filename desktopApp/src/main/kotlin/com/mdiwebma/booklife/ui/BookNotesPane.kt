@@ -258,6 +258,7 @@ fun BookNotesFeedPane(
                                             menuExpanded = false
                                             state.repository.toggleCommentFavorite(item.comment.id, !item.comment.isFavorite)
                                             state.reloadAllBookNotes()
+                                            state.reloadBooksIfSortedByUpdated()
                                             if (state.selectedBook?.id == item.book.id) {
                                                 state.selectBook(item.book)
                                             }
@@ -413,6 +414,7 @@ fun BookNotesFeedPane(
                             filename = finalFilename,
                         )
                         state.reloadAllBookNotes()
+                        state.reloadBooksIfSortedByUpdated()
                         if (state.selectedBook?.id == targetBook.id) {
                             state.selectBook(targetBook)
                         }
@@ -500,6 +502,7 @@ fun BookNotesFeedPane(
                 pendingDeleteItem = null
                 state.repository.deleteComment(target.comment.id)
                 state.reloadAllBookNotes()
+                state.reloadBooksIfSortedByUpdated()
                 if (state.selectedBook?.id == target.book.id) {
                     state.selectBook(target.book)
                 }

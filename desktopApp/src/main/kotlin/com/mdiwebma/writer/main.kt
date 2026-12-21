@@ -65,6 +65,7 @@ import writer.shared.generated.resources.bl_nav_images
 import writer.shared.generated.resources.bl_nav_planning
 import writer.shared.generated.resources.bl_nav_report
 import writer.shared.generated.resources.bl_nav_writing
+import writer.shared.generated.resources.bl_save
 import writer.shared.generated.resources.menu_file
 import writer.shared.generated.resources.menu_settings
 import java.awt.GraphicsEnvironment
@@ -329,10 +330,14 @@ fun main(args: Array<String>) = application {
                     appState.showSettingsDialog = true
                 }
             },
-            canQuit = { !syncManager.uiState.value.isSyncing },
+            canQuit = { !syncManager.uiState.value.isSyncing && !appState.hasUnsavedPostChanges },
             onQuitBlocked = {
                 SwingUtilities.invokeLater {
-                    appState.showSyncExitBlockedDialog = true
+                    if (syncManager.uiState.value.isSyncing) {
+                        appState.showSyncExitBlockedDialog = true
+                    } else if (appState.hasUnsavedPostChanges) {
+                        appState.requestLeaveIfDirty { exitApplication() }
+                    }
                 }
             },
         )
@@ -423,9 +428,11 @@ fun main(args: Array<String>) = application {
                     appState.showSyncExitBlockedDialog = true
                     return@Window
                 }
-                persistMainWindowBounds()
-                showBookLifeMainWindow = false
-                checkExitIfNoWindows()
+                appState.requestLeaveIfDirty {
+                    persistMainWindowBounds()
+                    showBookLifeMainWindow = false
+                    checkExitIfNoWindows()
+                }
             },
             state = mainWindowState,
             title = appTitle,
@@ -457,11 +464,18 @@ fun main(args: Array<String>) = application {
                     )
                     Separator()
                     Item(
+                        text = stringResource(Res.string.bl_save),
+                        shortcut = KeyShortcut(Key.S, meta = isMac, ctrl = !isMac),
+                        enabled = appState.hasUnsavedPostChanges,
+                        onClick = { appState.saveCurrentEditor() },
+                    )
+                    Separator()
+                    Item(
                         text = stringResource(Res.string.bl_menu_sync_now),
                         shortcut = KeyShortcut(Key.R, meta = isMac, ctrl = !isMac),
                         onClick = {
                             if (syncManager.auth.isSignedIn()) {
-                                syncManager.startSyncInBackground()
+                                appState.requestLeaveIfDirty { syncManager.startSyncInBackground() }
                             } else {
                                 appState.showSettingsDialog = true
                             }
@@ -478,42 +492,42 @@ fun main(args: Array<String>) = application {
                     Item(
                         text = stringResource(Res.string.bl_nav_bookshelf),
                         shortcut = KeyShortcut(Key.One, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.activeSection = NavSection.BOOKSHELF },
+                        onClick = { appState.navigateToSection(NavSection.BOOKSHELF) },
                     )
                     Item(
                         text = stringResource(Res.string.bl_nav_calendar),
                         shortcut = KeyShortcut(Key.Two, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.activeSection = NavSection.CALENDAR },
+                        onClick = { appState.navigateToSection(NavSection.CALENDAR) },
                     )
                     Item(
                         text = stringResource(Res.string.bl_nav_diary),
                         shortcut = KeyShortcut(Key.Three, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.activeSection = NavSection.DIARY },
+                        onClick = { appState.navigateToSection(NavSection.DIARY) },
                     )
                     Item(
                         text = stringResource(Res.string.bl_nav_writing),
                         shortcut = KeyShortcut(Key.Four, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.activeSection = NavSection.WRITING },
+                        onClick = { appState.navigateToSection(NavSection.WRITING) },
                     )
                     Item(
                         text = stringResource(Res.string.bl_nav_book_notes),
                         shortcut = KeyShortcut(Key.Five, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.activeSection = NavSection.BOOK_NOTES },
+                        onClick = { appState.navigateToSection(NavSection.BOOK_NOTES) },
                     )
                     Item(
                         text = stringResource(Res.string.bl_nav_report),
                         shortcut = KeyShortcut(Key.Six, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.activeSection = NavSection.REPORT },
+                        onClick = { appState.navigateToSection(NavSection.REPORT) },
                     )
                     Item(
                         text = stringResource(Res.string.bl_nav_planning),
                         shortcut = KeyShortcut(Key.Seven, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.activeSection = NavSection.PLANNING },
+                        onClick = { appState.navigateToSection(NavSection.PLANNING) },
                     )
                     Item(
                         text = stringResource(Res.string.bl_nav_images),
                         shortcut = KeyShortcut(Key.Eight, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.activeSection = NavSection.IMAGES },
+                        onClick = { appState.navigateToSection(NavSection.IMAGES) },
                     )
                     Separator()
                     Item(

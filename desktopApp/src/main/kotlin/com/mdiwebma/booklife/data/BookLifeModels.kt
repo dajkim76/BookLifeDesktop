@@ -210,7 +210,7 @@ data class PostRecord(
     val rating: Int,
     val favorite: Boolean,
     val calendarTime: Long,
-    val isMarkDown: Boolean,
+    val lastActivityTime: Long = updatedTime,
 ) {
     val postDir: String get() = BookLifeConst.postDirOf(type, id)
 

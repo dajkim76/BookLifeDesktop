@@ -113,8 +113,10 @@ fun CommandPaletteDialog(
                 title = book.title.ifBlank { untitledLabel },
                 subtitle = book.parsedBookInfo()?.bookItem?.author.orEmpty(),
             ) {
-                state.activeSection = NavSection.BOOKSHELF
-                state.selectBook(book)
+                state.requestLeaveIfDirty {
+                    state.activeSection = NavSection.BOOKSHELF
+                    state.selectBook(book, force = true)
+                }
             }
         }
 
@@ -127,8 +129,10 @@ fun CommandPaletteDialog(
                 title = w.title.ifBlank { untitledLabel },
                 subtitle = w.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(60).orEmpty(),
             ) {
-                state.activeSection = NavSection.WRITING
-                state.selectWriting(w)
+                state.requestLeaveIfDirty {
+                    state.activeSection = NavSection.WRITING
+                    state.selectWriting(w, force = true)
+                }
             }
         }
 
@@ -141,8 +145,10 @@ fun CommandPaletteDialog(
                 title = d.title.ifBlank { d.text.take(40).ifBlank { emptyLabel } },
                 subtitle = d.text.take(60),
             ) {
-                state.activeSection = NavSection.DIARY
-                state.selectDiary(d)
+                state.requestLeaveIfDirty {
+                    state.activeSection = NavSection.DIARY
+                    state.selectDiary(d, force = true)
+                }
             }
         }
 

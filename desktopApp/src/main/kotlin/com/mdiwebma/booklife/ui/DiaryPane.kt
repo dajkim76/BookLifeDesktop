@@ -52,6 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -657,24 +665,52 @@ fun DiaryDetailPane(
         )
     }
 
-    LaunchedEffect(diary.id, titleDraft, dirtyCounter) {
-        val currentMd = hyphenState.toMarkdownClean()
-        if (currentMd == lastSavedMarkdown && titleDraft == lastSavedTitle) return@LaunchedEffect
-        delay(500)
-        val mdToSave = hyphenState.toMarkdownClean()
+    val currentMarkdown = remember(diary.id, dirtyCounter, isRawMode) {
+        if (isRawMode) rawTextFieldState.text.toString() else hyphenState.toMarkdownClean()
+    }
+    val isDirty = titleDraft != lastSavedTitle || currentMarkdown != lastSavedMarkdown
+
+    val saveNow: () -> Unit = {
+        val mdToSave = if (isRawMode) rawTextFieldState.text.toString() else hyphenState.toMarkdownClean()
         if (mdToSave != lastSavedMarkdown || titleDraft != lastSavedTitle) {
             state.saveDiary(diary.id, titleDraft, mdToSave)
             lastSavedTitle = titleDraft
             lastSavedMarkdown = mdToSave
+            if (isRawMode) {
+                hyphenState.rawInitialMarkdown = mdToSave
+            }
+        }
+    }
+    val discardNow: () -> Unit = {
+        titleDraft = lastSavedTitle
+        if (isRawMode) {
+            rawTextFieldState.edit { replace(0, length, lastSavedMarkdown) }
+            hyphenState.rawInitialMarkdown = lastSavedMarkdown
+            hyphenState.currentRawMarkdown = lastSavedMarkdown
+        } else {
+            hyphenState.setMarkdown(lastSavedMarkdown)
+        }
+        dirtyCounter++
+    }
+    val currentSaveNow by rememberUpdatedState(saveNow)
+    val currentDiscardNow by rememberUpdatedState(discardNow)
+
+    LaunchedEffect(diary.id, activeDiaryTab, isDirty) {
+        if (activeDiaryTab == 0) {
+            state.hasUnsavedPostChanges = isDirty
         }
     }
 
-    DisposableEffect(diary.id) {
-        val diaryIdAtMount = diary.id
+    DisposableEffect(diary.id, activeDiaryTab) {
+        if (activeDiaryTab == 0) {
+            state.registerEditorDirtyHandlers(
+                onSave = { currentSaveNow() },
+                onDiscard = { currentDiscardNow() },
+            )
+        }
         onDispose {
-            val md = hyphenState.toMarkdownClean()
-            if (md != lastSavedMarkdown || titleDraft != lastSavedTitle) {
-                state.saveDiary(diaryIdAtMount, titleDraft, md)
+            if (activeDiaryTab == 0) {
+                state.clearEditorDirtyHandlers()
             }
         }
     }
@@ -682,7 +718,22 @@ fun DiaryDetailPane(
     val currentIndex = state.diaries.indexOfFirst { it.id == diary.id }
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
-    Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown &&
+                    (event.isMetaPressed || event.isCtrlPressed) &&
+                    event.key == Key.S
+                ) {
+                    state.saveCurrentEditor()
+                    true
+                } else {
+                    false
+                }
+            },
+    ) {
         // Header with top-right compact actions + date + title
         val compactActionPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
         Surface(tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
@@ -720,6 +771,17 @@ fun DiaryDetailPane(
                         modifier = Modifier.heightIn(min = 26.dp),
                     ) {
                         Text(if (diary.favorite) "★" else "☆")
+                    }
+                    Button(
+                        enabled = isDirty,
+                        onClick = { saveNow() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.heightIn(min = 26.dp),
+                    ) {
+                        Text(
+                            text = if (isDirty) "${stringResource(Res.string.bl_save)} *" else stringResource(Res.string.bl_save),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
                     }
                     TextButton(
                         onClick = { showDeleteDiaryConfirm = true },
@@ -779,12 +841,20 @@ fun DiaryDetailPane(
         ) {
             FilterChip(
                 selected = activeDiaryTab == 0,
-                onClick = { activeDiaryTab = 0 },
+                onClick = {
+                    if (activeDiaryTab != 0) {
+                        state.requestLeaveIfDirty { activeDiaryTab = 0 }
+                    }
+                },
                 label = { Text(stringResource(Res.string.bl_tab_diary_body), style = MaterialTheme.typography.labelSmall) },
             )
             FilterChip(
                 selected = activeDiaryTab == 1,
-                onClick = { activeDiaryTab = 1 },
+                onClick = {
+                    if (activeDiaryTab != 1) {
+                        state.requestLeaveIfDirty { activeDiaryTab = 1 }
+                    }
+                },
                 label = { Text(stringResource(Res.string.bl_tab_diary_notes, comments.size), style = MaterialTheme.typography.labelSmall) },
             )
             if (activeDiaryTab == 1) {
@@ -855,6 +925,38 @@ fun DiaryDetailPane(
             var pendingImageFile by remember(diary.id, composerResetKey) { mutableStateOf<File?>(null) }
             val composerScroll = rememberScrollState()
 
+            val currentNoteMd = remember(noteComposerDirty, composerResetKey) { noteEditorState.toMarkdownClean() }
+            val isNoteDirty = currentNoteMd.isNotBlank() || pendingImageFile != null
+            val saveNoteNow: () -> Unit = {
+                val mdToSave = noteEditorState.toMarkdownClean().trim()
+                val savedFilename = pendingImageFile?.let {
+                    state.repository.copyImageToPostDir(diary.type, diary.id, it)
+                }
+                if (mdToSave.isNotBlank() || savedFilename != null) {
+                    state.repository.createDiaryNote(diary, mdToSave, savedFilename)
+                    state.selectDiary(diary, force = true)
+                    composerResetKey++
+                }
+            }
+            val discardNoteNow: () -> Unit = {
+                composerResetKey++
+            }
+            val currentSaveNoteNow by rememberUpdatedState(saveNoteNow)
+            val currentDiscardNoteNow by rememberUpdatedState(discardNoteNow)
+
+            LaunchedEffect(diary.id, isNoteDirty) {
+                state.hasUnsavedPostChanges = isNoteDirty
+            }
+            DisposableEffect(diary.id) {
+                state.registerEditorDirtyHandlers(
+                    onSave = { currentSaveNoteNow() },
+                    onDiscard = { currentDiscardNoteNow() },
+                )
+                onDispose {
+                    state.clearEditorDirtyHandlers()
+                }
+            }
+
             Surface(tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
@@ -883,20 +985,9 @@ fun DiaryDetailPane(
                             onClearAttachment = { pendingImageFile = null },
                         )
                         Spacer(Modifier.weight(1f))
-                        val currentMd = remember(noteComposerDirty, composerResetKey) { noteEditorState.toMarkdownClean() }
                         Button(
-                            enabled = currentMd.isNotBlank() || pendingImageFile != null,
-                            onClick = {
-                                val mdToSave = noteEditorState.toMarkdownClean().trim()
-                                val savedFilename = pendingImageFile?.let {
-                                    state.repository.copyImageToPostDir(diary.type, diary.id, it)
-                                }
-                                if (mdToSave.isNotBlank() || savedFilename != null) {
-                                    state.repository.createDiaryNote(diary, mdToSave, savedFilename)
-                                    state.selectDiary(diary)
-                                    composerResetKey++
-                                }
-                            },
+                            enabled = isNoteDirty,
+                            onClick = { saveNoteNow() },
                         ) { Text(stringResource(Res.string.bl_save_note)) }
                     }
                 }
@@ -1131,6 +1222,7 @@ fun DiaryDetailPane(
                 message = stringResource(Res.string.bl_delete_diary_msg, diaryLocalDate(diary).format(DIARY_FULL_FMT)),
                 onConfirm = {
                     showDeleteDiaryConfirm = false
+                    state.clearEditorDirtyHandlers()
                     state.repository.deletePost(diary.id)
                     state.reloadDiaries()
                     state.reloadCalendarMonth()

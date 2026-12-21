@@ -37,7 +37,7 @@ class DesktopPostSyncAdapter(
     override fun readRecord(syncId: String): JsonObject? {
         return driver.query(
             """
-            SELECT sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down
+            SELECT sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time
             FROM post WHERE sync_id = ?
             """.trimIndent(),
             arrayOf(syncId),
@@ -47,7 +47,7 @@ class DesktopPostSyncAdapter(
     override fun readAllRecords(): Map<String, JsonObject> {
         val rows = driver.query(
             """
-            SELECT sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down
+            SELECT sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time
             FROM post WHERE sync_id != ''
             """.trimIndent(),
         ) { row -> mapPostRow(row) }
@@ -71,7 +71,6 @@ class DesktopPostSyncAdapter(
             put("rating", row.getInt(9))
             put("favorite", row.getInt(10) != 0)
             put("calendarTime", row.getLong(11))
-            put("isMarkDown", row.getInt(12) != 0)
         }
         return syncId to obj
     }
@@ -88,7 +87,6 @@ class DesktopPostSyncAdapter(
         val rating = data["rating"]?.jsonPrimitive?.intOrNull ?: 0
         val favorite = if (data["favorite"]?.jsonPrimitive?.booleanOrNull == true) 1 else 0
         val calendarTime = data["calendarTime"]?.jsonPrimitive?.longOrNull ?: 0L
-        val isMarkDown = if (data["isMarkDown"]?.jsonPrimitive?.booleanOrNull == true) 1 else 0
 
         val existingId = driver.query(
             "SELECT id FROM post WHERE sync_id = ?",
@@ -101,25 +99,25 @@ class DesktopPostSyncAdapter(
                 UPDATE post
                 SET created_time = ?, updated_time = ?, type = ?, title = ?, text = ?,
                     info = ?, tag = ?, app_tag = ?, rating = ?, favorite = ?,
-                    calendar_time = ?, is_mark_down = ?
+                    calendar_time = ?
                 WHERE id = ?
                 """.trimIndent(),
                 arrayOf(
                     createdTime, updatedTime, type, title, text,
                     info, tag, appTag, rating, favorite,
-                    calendarTime, isMarkDown, existingId,
+                    calendarTime, existingId,
                 ),
             )
         } else {
             driver.exec(
                 """
                 INSERT INTO post
-                (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
                 arrayOf(
                     syncId, createdTime, updatedTime, type, title, text,
-                    info, tag, appTag, rating, favorite, calendarTime, isMarkDown,
+                    info, tag, appTag, rating, favorite, calendarTime,
                 ),
             )
         }
@@ -185,7 +183,6 @@ class DesktopPostSyncAdapter(
             put("rating", localData["rating"]?.jsonPrimitive?.intOrNull ?: 0)
             put("favorite", localData["favorite"]?.jsonPrimitive?.booleanOrNull ?: false)
             put("calendarTime", localData["calendarTime"]?.jsonPrimitive?.longOrNull ?: 0L)
-            put("isMarkDown", localData["isMarkDown"]?.jsonPrimitive?.booleanOrNull ?: false)
         }
         val origRow = driver.query("SELECT id, type FROM post WHERE sync_id = ?", arrayOf(syncId)) {
             it.getLong(0) to it.getInt(1)

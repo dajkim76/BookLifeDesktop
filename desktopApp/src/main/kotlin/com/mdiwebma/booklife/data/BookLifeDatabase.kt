@@ -50,8 +50,7 @@ class BookLifeDatabase(
                         app_tag TEXT NOT NULL,
                         rating INTEGER NOT NULL,
                         favorite INTEGER NOT NULL,
-                        calendar_time INTEGER NOT NULL,
-                        is_mark_down INTEGER NOT NULL
+                        calendar_time INTEGER NOT NULL
                     )
                     """.trimIndent(),
                 )
@@ -77,6 +76,7 @@ class BookLifeDatabase(
                 )
                 driver.exec("CREATE UNIQUE INDEX IF NOT EXISTS index_comment_sync_id ON comment (sync_id)")
                 driver.exec("CREATE INDEX IF NOT EXISTS index_comment_post_sync_id ON comment (post_sync_id)")
+                driver.exec("CREATE INDEX IF NOT EXISTS index_comment_post_id_updated_time ON comment (post_id, updated_time)")
 
                 driver.exec(
                     """

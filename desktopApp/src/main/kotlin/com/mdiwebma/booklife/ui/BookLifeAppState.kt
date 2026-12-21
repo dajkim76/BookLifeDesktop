@@ -125,7 +125,7 @@ fun List<PostRecord>.sortedByPostOrder(
         PostSortOrder.NEWEST_CREATED -> compareByDescending<PostRecord> { it.createdTime }.thenByDescending { it.id }
         PostSortOrder.NAME -> compareBy<PostRecord, String>(String.CASE_INSENSITIVE_ORDER) { it.title.trim() }
             .thenByDescending { it.updatedTime }
-        PostSortOrder.RECENT_UPDATED -> compareByDescending<PostRecord> { it.updatedTime }.thenByDescending { it.id }
+        PostSortOrder.RECENT_UPDATED -> compareByDescending<PostRecord> { it.lastActivityTime }.thenByDescending { it.id }
     }
     return if (favoritesFirst) {
         sortedWith(compareByDescending<PostRecord> { it.favorite }.then(baseComparator))
@@ -183,6 +183,62 @@ class BookLifeAppState(
     var isCheckingForUpdates by mutableStateOf(false)
     var updateCheckResult by mutableStateOf<UpdateCheckResult?>(null)
     var pendingSyncChangeCount by mutableStateOf(0)
+
+    // Explicit-save dirty guard for active Diary / Writing editor
+    var hasUnsavedPostChanges by mutableStateOf(false)
+    var pendingLeaveAction by mutableStateOf<(() -> Unit)?>(null)
+    private var activeEditorSaveAction: (() -> Unit)? = null
+    private var activeEditorDiscardAction: (() -> Unit)? = null
+
+    fun registerEditorDirtyHandlers(onSave: () -> Unit, onDiscard: () -> Unit) {
+        activeEditorSaveAction = onSave
+        activeEditorDiscardAction = onDiscard
+    }
+
+    fun clearEditorDirtyHandlers() {
+        activeEditorSaveAction = null
+        activeEditorDiscardAction = null
+        hasUnsavedPostChanges = false
+    }
+
+    fun saveCurrentEditor() {
+        activeEditorSaveAction?.invoke()
+    }
+
+    fun requestLeaveIfDirty(action: () -> Unit) {
+        if (hasUnsavedPostChanges) {
+            pendingLeaveAction = action
+        } else {
+            action()
+        }
+    }
+
+    fun confirmLeaveWithSave() {
+        val next = pendingLeaveAction
+        pendingLeaveAction = null
+        activeEditorSaveAction?.invoke()
+        hasUnsavedPostChanges = false
+        next?.invoke()
+    }
+
+    fun confirmLeaveWithoutSave() {
+        val next = pendingLeaveAction
+        pendingLeaveAction = null
+        activeEditorDiscardAction?.invoke()
+        hasUnsavedPostChanges = false
+        next?.invoke()
+    }
+
+    fun cancelLeave() {
+        pendingLeaveAction = null
+    }
+
+    fun navigateToSection(target: NavSection) {
+        if (target == activeSection) return
+        requestLeaveIfDirty {
+            activeSection = target
+        }
+    }
     var themePreference by mutableStateOf(ThemePreference.SYSTEM)
     var languagePreference by mutableStateOf(LanguagePreference.SYSTEM)
     var uiFontScale by mutableStateOf(1.0f)
@@ -307,11 +363,14 @@ class BookLifeAppState(
         } else {
             books.firstOrNull()
         }
-        selectBook(refreshed)
-        refreshPendingSyncCount()
+        selectBook(refreshed, force = true)
     }
 
-    fun selectBook(book: PostRecord?) {
+    fun selectBook(book: PostRecord?, force: Boolean = false) {
+        if (!force && activeSection == NavSection.BOOKSHELF && book?.id != selectedBook?.id && hasUnsavedPostChanges) {
+            pendingLeaveAction = { selectBook(book, force = true) }
+            return
+        }
         selectedBook = book
         if (book != null) {
             selectedBookComments = repository.listCommentsForPost(book.id)
@@ -320,6 +379,7 @@ class BookLifeAppState(
             selectedBookComments = emptyList()
             selectedBookBacklinks = emptyList()
         }
+        refreshPendingSyncCount()
     }
 
     fun reloadWritings() {
@@ -333,13 +393,17 @@ class BookLifeAppState(
         } else {
             writings.firstOrNull()
         }
-        selectWriting(refreshed)
-        refreshPendingSyncCount()
+        selectWriting(refreshed, force = true)
     }
 
-    fun selectWriting(post: PostRecord?) {
+    fun selectWriting(post: PostRecord?, force: Boolean = false) {
+        if (!force && activeSection == NavSection.WRITING && post?.id != selectedWriting?.id && hasUnsavedPostChanges) {
+            pendingLeaveAction = { selectWriting(post, force = true) }
+            return
+        }
         selectedWriting = post
         selectedWritingComments = if (post != null) repository.listCommentsForPost(post.id) else emptyList()
+        refreshPendingSyncCount()
     }
 
     fun toggleFocusMode() {
@@ -357,8 +421,10 @@ class BookLifeAppState(
 
     fun openBookBySyncId(syncId: String) {
         val book = repository.getPostBySyncId(syncId) ?: return
-        activeSection = NavSection.BOOKSHELF
-        selectBook(book)
+        requestLeaveIfDirty {
+            activeSection = NavSection.BOOKSHELF
+            selectBook(book, force = true)
+        }
     }
 
     fun createNewBookFromItem(
@@ -414,6 +480,12 @@ class BookLifeAppState(
         reloadCalendarMonth()
     }
 
+    fun reloadBooksIfSortedByUpdated() {
+        if (bookSortOrder == PostSortOrder.RECENT_UPDATED) {
+            reloadBooks()
+        }
+    }
+
     fun addBookNote(text: String, page: Int, filename: String? = null) {
         val book = selectedBook ?: return
         if (text.isBlank() && filename.isNullOrBlank()) return
@@ -421,14 +493,17 @@ class BookLifeAppState(
         selectedBookComments = repository.listCommentsForPost(book.id)
         reloadAllBookNotes()
         reloadCalendarMonth()
+        reloadBooksIfSortedByUpdated()
     }
 
     fun createNewWriting() {
-        val folderToken = selectedFolderFilter?.takeIf { it.startsWith(BookLifeConst.FOLDER_PREFIX) }
-        val created = repository.createWriting(title = "제목 없음", text = "", folderToken = folderToken)
-        activeSection = NavSection.WRITING
-        reloadWritings()
-        selectWriting(created)
+        requestLeaveIfDirty {
+            val folderToken = selectedFolderFilter?.takeIf { it.startsWith(BookLifeConst.FOLDER_PREFIX) }
+            val created = repository.createWriting(title = "제목 없음", text = "", folderToken = folderToken)
+            activeSection = NavSection.WRITING
+            reloadWritings()
+            selectWriting(created, force = true)
+        }
     }
 
     fun saveWriting(postId: Long, title: String, text: String) {
@@ -459,8 +534,7 @@ class BookLifeAppState(
         } else {
             diaries.firstOrNull()
         }
-        selectDiary(refreshed)
-        refreshPendingSyncCount()
+        selectDiary(refreshed, force = true)
     }
 
     fun reloadFiveYearDiaries() {
@@ -480,29 +554,42 @@ class BookLifeAppState(
         reloadFiveYearDiaries()
     }
 
-    fun selectDiary(diary: PostRecord?) {
+    fun selectDiary(diary: PostRecord?, force: Boolean = false) {
+        if (!force && activeSection == NavSection.DIARY && diary?.id != selectedDiary?.id && hasUnsavedPostChanges) {
+            pendingLeaveAction = { selectDiary(diary, force = true) }
+            return
+        }
         selectedDiary = diary
         selectedDiaryComments = if (diary != null) repository.listCommentsForPost(diary.id) else emptyList()
+        refreshPendingSyncCount()
     }
 
     fun createNewDiary(date: LocalDate = LocalDate.now()) {
-        val created = repository.createDiary(date = date)
-        activeSection = NavSection.DIARY
-        reloadDiaries()
-        selectDiary(created)
-        reloadCalendarMonth()
+        requestLeaveIfDirty {
+            val created = repository.createDiary(date = date)
+            activeSection = NavSection.DIARY
+            reloadDiaries()
+            selectDiary(created, force = true)
+            reloadCalendarMonth()
+        }
     }
 
     fun openOrCreateDiary(date: LocalDate = LocalDate.now()) {
-        val zone = ZoneId.systemDefault()
-        val fromMs = date.atStartOfDay(zone).toInstant().toEpochMilli()
-        val toMs = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
-        val existing = repository.listDiariesInRange(fromMs, toMs).firstOrNull()
-        if (existing != null) {
-            activeSection = NavSection.DIARY
-            selectDiary(existing)
-        } else {
-            createNewDiary(date)
+        requestLeaveIfDirty {
+            val zone = ZoneId.systemDefault()
+            val fromMs = date.atStartOfDay(zone).toInstant().toEpochMilli()
+            val toMs = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+            val existing = repository.listDiariesInRange(fromMs, toMs).firstOrNull()
+            if (existing != null) {
+                activeSection = NavSection.DIARY
+                selectDiary(existing, force = true)
+            } else {
+                val created = repository.createDiary(date = date)
+                activeSection = NavSection.DIARY
+                reloadDiaries()
+                selectDiary(created, force = true)
+                reloadCalendarMonth()
+            }
         }
     }
 

@@ -62,20 +62,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -578,7 +581,7 @@ fun BookDetailPane(
                         imagesRootDir = state.repository.imagesRootDir,
                         width = 112.dp,
                         height = 158.dp,
-                        modifier = Modifier.padding(top = 2.dp),
+                        modifier = Modifier.padding(top = 14.dp),
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         // Top action buttons row (right-aligned)
@@ -842,12 +845,20 @@ fun BookDetailPane(
         ) {
             FilterChip(
                 selected = activeDetailTab == 0,
-                onClick = { activeDetailTab = 0 },
+                onClick = {
+                    if (activeDetailTab != 0) {
+                        state.requestLeaveIfDirty { activeDetailTab = 0 }
+                    }
+                },
                 label = { Text(stringResource(Res.string.bl_tab_book_notes, comments.size), style = MaterialTheme.typography.labelSmall) },
             )
             FilterChip(
                 selected = activeDetailTab == 1,
-                onClick = { activeDetailTab = 1 },
+                onClick = {
+                    if (activeDetailTab != 1) {
+                        state.requestLeaveIfDirty { activeDetailTab = 1 }
+                    }
+                },
                 label = { Text(stringResource(Res.string.bl_tab_book_memo), style = MaterialTheme.typography.labelSmall) },
             )
             if (activeDetailTab == 0) {
@@ -872,87 +883,139 @@ fun BookDetailPane(
             val memoRawState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(book.text))
             var memoDirtyCounter by remember(book.id) { mutableStateOf(0) }
 
-            LaunchedEffect(book.id, memoTitleDraft, memoDirtyCounter) {
-                val currentMd = bookMemoState.toMarkdownClean()
-                if (currentMd == lastSavedMemoMarkdown && memoTitleDraft == lastSavedMemoTitle) return@LaunchedEffect
-                delay(500)
-                val md = bookMemoState.toMarkdownClean()
+            val currentMemoMd = remember(book.id, memoDirtyCounter, memoIsRaw) {
+                if (memoIsRaw) memoRawState.text.toString() else bookMemoState.toMarkdownClean()
+            }
+            val isMemoDirty = memoTitleDraft != lastSavedMemoTitle || currentMemoMd != lastSavedMemoMarkdown
+
+            val saveMemoNow: () -> Unit = {
+                val md = if (memoIsRaw) memoRawState.text.toString() else bookMemoState.toMarkdownClean()
                 if (md != lastSavedMemoMarkdown || memoTitleDraft != lastSavedMemoTitle) {
                     state.repository.updateBookTitleAndText(book.id, memoTitleDraft, md)
                     lastSavedMemoTitle = memoTitleDraft
                     lastSavedMemoMarkdown = md
+                    if (memoIsRaw) {
+                        bookMemoState.rawInitialMarkdown = md
+                    }
                     val refreshed = state.repository.getPostById(book.id)
                     if (refreshed != null) {
                         state.books = state.books.map { if (it.id == book.id) refreshed else it }
                         if (state.selectedBook?.id == book.id) state.selectedBook = refreshed
                     }
+                    state.refreshPendingSyncCount()
                 }
+            }
+            val discardMemoNow: () -> Unit = {
+                memoTitleDraft = lastSavedMemoTitle
+                if (memoIsRaw) {
+                    memoRawState.edit { replace(0, length, lastSavedMemoMarkdown) }
+                    bookMemoState.rawInitialMarkdown = lastSavedMemoMarkdown
+                    bookMemoState.currentRawMarkdown = lastSavedMemoMarkdown
+                } else {
+                    bookMemoState.setMarkdown(lastSavedMemoMarkdown)
+                }
+                memoDirtyCounter++
+            }
+            val currentSaveMemoNow by rememberUpdatedState(saveMemoNow)
+            val currentDiscardMemoNow by rememberUpdatedState(discardMemoNow)
+
+            LaunchedEffect(book.id, isMemoDirty) {
+                state.hasUnsavedPostChanges = isMemoDirty
             }
             DisposableEffect(book.id) {
-                val bookIdAtMount = book.id
+                state.registerEditorDirtyHandlers(
+                    onSave = { currentSaveMemoNow() },
+                    onDiscard = { currentDiscardMemoNow() },
+                )
                 onDispose {
-                    val md = bookMemoState.toMarkdownClean()
-                    if (memoTitleDraft != lastSavedMemoTitle || md != lastSavedMemoMarkdown) {
-                        state.repository.updateBookTitleAndText(bookIdAtMount, memoTitleDraft, md)
-                    }
+                    state.clearEditorDirtyHandlers()
                 }
             }
 
-            // 메모 제목 입력 (post.title)
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BasicTextField(
-                    value = memoTitleDraft,
-                    onValueChange = { memoTitleDraft = it },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.titleMedium.copy(
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.weight(1f),
-                    decorationBox = { inner ->
-                        if (memoTitleDraft.isEmpty()) {
-                            Text(
-                                stringResource(Res.string.bl_memo_title_hint),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            )
-                        }
-                        inner()
-                    },
-                )
-            }
-            HorizontalDivider()
-
-            val memoScroll = rememberScrollState()
-            BookLineMarkdownEditor(
-                state = bookMemoState,
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                showToolbar = true,
-                isRawMode = memoIsRaw,
-                rawTextFieldState = memoRawState,
-                onToggleRawMode = {
-                    memoIsRaw = toggleHyphenRawMode(
-                        state = bookMemoState,
-                        currentIsRawMode = memoIsRaw,
-                        rawTextFieldState = memoRawState,
-                        onMarkdownChange = { memoDirtyCounter++ },
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            (event.isMetaPressed || event.isCtrlPressed) &&
+                            event.key == Key.S
+                        ) {
+                            currentSaveMemoNow()
+                            true
+                        } else {
+                            false
+                        }
+                    },
+            ) {
+                // 메모 제목 입력 (post.title) + 명시적 저장 버튼
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BasicTextField(
+                        value = memoTitleDraft,
+                        onValueChange = { memoTitleDraft = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.titleMedium.copy(
+                            color = MaterialTheme.colorScheme.onBackground,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            if (memoTitleDraft.isEmpty()) {
+                                Text(
+                                    stringResource(Res.string.bl_memo_title_hint),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                )
+                            }
+                            inner()
+                        },
                     )
-                },
-                imageConfig = bookImageConfig,
-                linkConfig = bookLinkConfig,
-                editorScrollState = memoScroll,
-                textSizePreset = state.editorTextSizePreset,
-                lineHeight = state.editorLineHeight,
-                fontFamily = state.editorComposeFontFamily,
-                onMarkdownChange = { memoDirtyCounter++ },
-            )
+                    Button(
+                        enabled = isMemoDirty,
+                        onClick = { saveMemoNow() },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier.heightIn(min = 26.dp),
+                    ) {
+                        Text(
+                            text = if (isMemoDirty) "${stringResource(Res.string.bl_save)} *" else stringResource(Res.string.bl_save),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+                HorizontalDivider()
+
+                val memoScroll = rememberScrollState()
+                BookLineMarkdownEditor(
+                    state = bookMemoState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    showToolbar = true,
+                    isRawMode = memoIsRaw,
+                    rawTextFieldState = memoRawState,
+                    onToggleRawMode = {
+                        memoIsRaw = toggleHyphenRawMode(
+                            state = bookMemoState,
+                            currentIsRawMode = memoIsRaw,
+                            rawTextFieldState = memoRawState,
+                            onMarkdownChange = { memoDirtyCounter++ },
+                        )
+                    },
+                    imageConfig = bookImageConfig,
+                    linkConfig = bookLinkConfig,
+                    editorScrollState = memoScroll,
+                    textSizePreset = state.editorTextSizePreset,
+                    lineHeight = state.editorLineHeight,
+                    fontFamily = state.editorComposeFontFamily,
+                    onMarkdownChange = { memoDirtyCounter++ },
+                )
+            }
         } else {
             // ==================== Inline Markdown Book Note Composer ====================
             var composerResetKey by remember(book.id) { mutableStateOf(0) }
@@ -961,7 +1024,56 @@ fun BookDetailPane(
             var pendingImageFile by remember(book.id, composerResetKey) { mutableStateOf<File?>(null) }
             val composerScroll = rememberScrollState()
 
-            Surface(tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
+            val currentNoteMd = remember(noteComposerDirty, composerResetKey) { noteEditorState.toMarkdownClean() }
+            val isNoteDirty = currentNoteMd.isNotBlank() || pendingImageFile != null
+            val saveNoteNow: () -> Unit = {
+                val mdToSave = noteEditorState.toMarkdownClean().trim()
+                val savedFilename = pendingImageFile?.let {
+                    state.repository.copyImageToPostDir(book.type, book.id, it)
+                }
+                if (mdToSave.isNotBlank() || savedFilename != null) {
+                    state.addBookNote(mdToSave, notePageDraft.toIntOrNull() ?: 0, savedFilename)
+                    notePageDraft = ""
+                    composerResetKey++
+                }
+            }
+            val discardNoteNow: () -> Unit = {
+                notePageDraft = ""
+                composerResetKey++
+            }
+            val currentSaveNoteNow by rememberUpdatedState(saveNoteNow)
+            val currentDiscardNoteNow by rememberUpdatedState(discardNoteNow)
+
+            LaunchedEffect(book.id, isNoteDirty) {
+                state.hasUnsavedPostChanges = isNoteDirty
+            }
+            DisposableEffect(book.id) {
+                state.registerEditorDirtyHandlers(
+                    onSave = { currentSaveNoteNow() },
+                    onDiscard = { currentDiscardNoteNow() },
+                )
+                onDispose {
+                    state.clearEditorDirtyHandlers()
+                }
+            }
+
+            Surface(
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPreviewKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown &&
+                            (event.isMetaPressed || event.isCtrlPressed) &&
+                            event.key == Key.S &&
+                            isNoteDirty
+                        ) {
+                            currentSaveNoteNow()
+                            true
+                        } else {
+                            false
+                        }
+                    },
+            ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -999,20 +1111,9 @@ fun BookDetailPane(
                             onClearAttachment = { pendingImageFile = null },
                         )
                         Spacer(Modifier.weight(1f))
-                        val currentMd = remember(noteComposerDirty, composerResetKey) { noteEditorState.toMarkdownClean() }
                         Button(
-                            enabled = currentMd.isNotBlank() || pendingImageFile != null,
-                            onClick = {
-                                val mdToSave = noteEditorState.toMarkdownClean().trim()
-                                val savedFilename = pendingImageFile?.let {
-                                    state.repository.copyImageToPostDir(book.type, book.id, it)
-                                }
-                                if (mdToSave.isNotBlank() || savedFilename != null) {
-                                    state.addBookNote(mdToSave, notePageDraft.toIntOrNull() ?: 0, savedFilename)
-                                    notePageDraft = ""
-                                    composerResetKey++
-                                }
-                            },
+                            enabled = isNoteDirty,
+                            onClick = { saveNoteNow() },
                         ) {
                             Text(stringResource(Res.string.bl_save_note))
                         }
@@ -1094,6 +1195,7 @@ fun BookDetailPane(
                                                 state.repository.toggleCommentFavorite(comment.id, !comment.isFavorite)
                                                 state.selectBook(book)
                                                 state.reloadAllBookNotes()
+                                                state.reloadBooksIfSortedByUpdated()
                                             }
                                             .padding(horizontal = 6.dp),
                                     )
@@ -1240,6 +1342,7 @@ fun BookDetailPane(
                             )
                             state.selectBook(book)
                             state.reloadAllBookNotes()
+                            state.reloadBooksIfSortedByUpdated()
                             editingNote = null
                         },
                     ) { Text(stringResource(Res.string.bl_save)) }
@@ -1377,6 +1480,7 @@ fun BookDetailPane(
                 message = stringResource(Res.string.bl_delete_book_msg, bookInfo.bookItem?.title?.ifBlank { book.title } ?: book.title),
                 onConfirm = {
                     showDeleteBookConfirm = false
+                    state.clearEditorDirtyHandlers()
                     state.repository.deletePost(book.id)
                     state.reloadBooks()
                 },
@@ -1393,6 +1497,7 @@ fun BookDetailPane(
                     state.repository.deleteComment(target.id)
                     state.selectBook(book)
                     state.reloadAllBookNotes()
+                    state.reloadBooksIfSortedByUpdated()
                 },
                 onDismiss = { pendingDeleteComment = null },
             )

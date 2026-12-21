@@ -143,6 +143,9 @@
     <string name="bl_untitled">(Untitled)</string>
     <string name="bl_empty_content">(No content)</string>
     <string name="bl_save">Save</string>
+    <string name="bl_unsaved_changes_title">Unsaved Changes</string>
+    <string name="bl_unsaved_changes_msg">You have unsaved changes. Save before leaving?</string>
+    <string name="bl_discard_changes">Discard</string>
     <string name="bl_cancel">Cancel</string>
     <string name="bl_close">Close</string>
     <string name="bl_delete">Delete</string>

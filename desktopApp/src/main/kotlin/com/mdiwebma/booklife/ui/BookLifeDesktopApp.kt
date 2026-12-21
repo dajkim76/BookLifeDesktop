@@ -126,7 +126,10 @@ import writer.shared.generated.resources.bl_sync_exit_blocked_title
 import writer.shared.generated.resources.bl_sync_now
 import writer.shared.generated.resources.bl_syncing
 import writer.shared.generated.resources.bl_close
+import writer.shared.generated.resources.bl_discard_changes
 import writer.shared.generated.resources.bl_unfavorite
+import writer.shared.generated.resources.bl_unsaved_changes_msg
+import writer.shared.generated.resources.bl_unsaved_changes_title
 import writer.shared.generated.resources.bl_update_available_msg
 import writer.shared.generated.resources.bl_update_available_title
 import writer.shared.generated.resources.bl_update_download
@@ -241,7 +244,7 @@ fun BookLifeDesktopApp(
                             enabled = !syncState.isSyncing,
                             onClick = {
                                 if (syncState.isSignedIn) {
-                                    syncManager.startSyncInBackground()
+                                    state.requestLeaveIfDirty { syncManager.startSyncInBackground() }
                                 } else {
                                     state.showSettingsDialog = true
                                 }
@@ -448,6 +451,32 @@ fun BookLifeDesktopApp(
                     }
                 }
             }
+        }
+
+        if (state.pendingLeaveAction != null) {
+            AlertDialog(
+                onDismissRequest = { state.cancelLeave() },
+                title = { Text(stringResource(Res.string.bl_unsaved_changes_title)) },
+                text = { Text(stringResource(Res.string.bl_unsaved_changes_msg)) },
+                confirmButton = {
+                    Button(onClick = { state.confirmLeaveWithSave() }) {
+                        Text(stringResource(Res.string.bl_save))
+                    }
+                },
+                dismissButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { state.confirmLeaveWithoutSave() }) {
+                            Text(
+                                stringResource(Res.string.bl_discard_changes),
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        TextButton(onClick = { state.cancelLeave() }) {
+                            Text(stringResource(Res.string.bl_cancel))
+                        }
+                    }
+                },
+            )
         }
 
         if (state.showSyncExitBlockedDialog) {
@@ -717,11 +746,17 @@ private fun NavigationSidebar(
                     selected = state.activeSection == NavSection.BOOKSHELF,
                     trailing = "▸",
                     onClick = {
-                        state.activeSection = NavSection.BOOKSHELF
-                        state.activeSidebarLayer = if (state.activeSidebarLayer == SidebarOverlayLayer.BOOKSHELF) {
-                            null
+                        if (state.activeSection == NavSection.BOOKSHELF) {
+                            state.activeSidebarLayer = if (state.activeSidebarLayer == SidebarOverlayLayer.BOOKSHELF) {
+                                null
+                            } else {
+                                SidebarOverlayLayer.BOOKSHELF
+                            }
                         } else {
-                            SidebarOverlayLayer.BOOKSHELF
+                            state.requestLeaveIfDirty {
+                                state.activeSection = NavSection.BOOKSHELF
+                                state.activeSidebarLayer = SidebarOverlayLayer.BOOKSHELF
+                            }
                         }
                     },
                 )
@@ -730,16 +765,20 @@ private fun NavigationSidebar(
                     label = "📅 ${stringResource(Res.string.bl_nav_calendar)}",
                     selected = state.activeSection == NavSection.CALENDAR,
                     onClick = {
-                        state.activeSidebarLayer = null
-                        state.activeSection = NavSection.CALENDAR
+                        state.requestLeaveIfDirty {
+                            state.activeSidebarLayer = null
+                            state.activeSection = NavSection.CALENDAR
+                        }
                     },
                 )
                 SidebarSectionRow(
                     label = "📓 ${stringResource(Res.string.bl_nav_diary)}",
                     selected = state.activeSection == NavSection.DIARY,
                     onClick = {
-                        state.activeSidebarLayer = null
-                        state.activeSection = NavSection.DIARY
+                        state.requestLeaveIfDirty {
+                            state.activeSidebarLayer = null
+                            state.activeSection = NavSection.DIARY
+                        }
                     },
                 )
                 SidebarSectionRow(
@@ -747,11 +786,17 @@ private fun NavigationSidebar(
                     selected = state.activeSection == NavSection.WRITING,
                     trailing = "▸",
                     onClick = {
-                        state.activeSection = NavSection.WRITING
-                        state.activeSidebarLayer = if (state.activeSidebarLayer == SidebarOverlayLayer.WRITING) {
-                            null
+                        if (state.activeSection == NavSection.WRITING) {
+                            state.activeSidebarLayer = if (state.activeSidebarLayer == SidebarOverlayLayer.WRITING) {
+                                null
+                            } else {
+                                SidebarOverlayLayer.WRITING
+                            }
                         } else {
-                            SidebarOverlayLayer.WRITING
+                            state.requestLeaveIfDirty {
+                                state.activeSection = NavSection.WRITING
+                                state.activeSidebarLayer = SidebarOverlayLayer.WRITING
+                            }
                         }
                     },
                 )
@@ -771,8 +816,10 @@ private fun NavigationSidebar(
                         label = "${section.icon} ${section.labelRes()}",
                         selected = state.activeSection == section,
                         onClick = {
-                            state.activeSidebarLayer = null
-                            state.activeSection = section
+                            state.requestLeaveIfDirty {
+                                state.activeSidebarLayer = null
+                                state.activeSection = section
+                            }
                         },
                     )
                 }

@@ -188,35 +188,36 @@ class BookLifeRepository(
         if (trimmedQuery.isNotEmpty()) {
             return searchBooks(trimmedQuery, filterToken, categoryToken, favoriteOnly)
         }
-        val where = mutableListOf("type = ?")
+        val where = mutableListOf("post.type = ?")
         val args = mutableListOf<Any?>(BookLifeConst.TYPE_BOOK)
         if (favoriteOnly) {
-            where.add("favorite != 0")
+            where.add("post.favorite != 0")
         }
         if (filterToken == BookLifeConst.READ_STATE_NONE) {
             BookLifeConst.ALL_READ_STATES.forEach { rs ->
-                where.add("(' ' || app_tag || ' ') NOT LIKE ?")
+                where.add("(' ' || post.app_tag || ' ') NOT LIKE ?")
                 args.add("% $rs %")
             }
         } else if (!filterToken.isNullOrBlank()) {
-            where.add("(' ' || app_tag || ' ') LIKE ?")
+            where.add("(' ' || post.app_tag || ' ') LIKE ?")
             args.add("% $filterToken %")
         }
         if (categoryToken == BookLifeConst.CATEGORY_NONE) {
-            where.add("(info IS NULL OR NOT json_valid(info) OR COALESCE(json_extract(info, '$.category'), '') = '')")
+            where.add("(post.info IS NULL OR NOT json_valid(post.info) OR COALESCE(json_extract(post.info, '$.category'), '') = '')")
         } else if (!categoryToken.isNullOrBlank()) {
-            where.add("info IS NOT NULL AND json_valid(info) AND json_extract(info, '$.category') = ?")
+            where.add("post.info IS NOT NULL AND json_valid(post.info) AND json_extract(post.info, '$.category') = ?")
             args.add(categoryToken)
         }
         return driver.query(
             """
-            SELECT $POST_COLUMNS
+            SELECT $POST_COLUMNS_WITH_ACTIVITY
             FROM post
+            $COMMENT_MAX_TIME_JOIN
             WHERE ${where.joinToString(" AND ")}
-            ORDER BY updated_time DESC, id DESC
+            ORDER BY $EFFECTIVE_UPDATED_EXPR DESC, post.id DESC
             """.trimIndent(),
             args.toTypedArray(),
-            ::mapPost,
+            ::mapPostWithActivity,
         )
     }
 
@@ -230,7 +231,7 @@ class BookLifeRepository(
             type = BookLifeConst.TYPE_BOOK,
             query = query,
             includeComments = true,
-            orderBy = "updated_time DESC, id DESC",
+            orderBy = "$EFFECTIVE_UPDATED_EXPR DESC, post.id DESC",
         )
         return candidates.filter { post ->
             val matchesFilter = when {
@@ -276,8 +277,8 @@ class BookLifeRepository(
         val id = driver.insertAndReturnId(
             """
             INSERT INTO post
-            (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down)
-            VALUES (?, ?, ?, ?, ?, '', ?, '', ?, 0, 0, ?, 1)
+            (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time)
+            VALUES (?, ?, ?, ?, ?, '', ?, '', ?, 0, 0, ?)
             """.trimIndent(),
             arrayOf(syncId, now, now, BookLifeConst.TYPE_BOOK, cleanTitle, info, appTag, calendarTime),
         )
@@ -316,8 +317,8 @@ class BookLifeRepository(
         val id = driver.insertAndReturnId(
             """
             INSERT INTO post
-            (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down)
-            VALUES (?, ?, ?, ?, ?, '', ?, '', ?, 0, 0, ?, 1)
+            (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time)
+            VALUES (?, ?, ?, ?, ?, '', ?, '', ?, 0, 0, ?)
             """.trimIndent(),
             arrayOf(syncId, now, now, BookLifeConst.TYPE_BOOK, title.trim(), info, appTag, calendarTime),
         )
@@ -369,7 +370,7 @@ class BookLifeRepository(
         val existing = getPostById(postId) ?: return
         if (existing.title == title && existing.text == text) return
         driver.exec(
-            "UPDATE post SET title = ?, text = ?, updated_time = ?, is_mark_down = 1 WHERE id = ?",
+            "UPDATE post SET title = ?, text = ?, updated_time = ? WHERE id = ?",
             arrayOf(title, text, System.currentTimeMillis(), postId),
         )
     }
@@ -386,27 +387,28 @@ class BookLifeRepository(
                 type = BookLifeConst.TYPE_WRITING,
                 query = trimmedQuery,
                 includeComments = true,
-                orderBy = "updated_time DESC, id DESC",
+                orderBy = "$EFFECTIVE_UPDATED_EXPR DESC, post.id DESC",
             )
             return candidates.filter { post ->
                 folderToken.isNullOrBlank() || folderToken in post.appTag.split(' ')
             }
         }
-        val where = mutableListOf("type = ?")
+        val where = mutableListOf("post.type = ?")
         val args = mutableListOf<Any?>(BookLifeConst.TYPE_WRITING)
         if (!folderToken.isNullOrBlank()) {
-            where.add("(' ' || app_tag || ' ') LIKE ?")
+            where.add("(' ' || post.app_tag || ' ') LIKE ?")
             args.add("% $folderToken %")
         }
         return driver.query(
             """
-            SELECT $POST_COLUMNS
+            SELECT $POST_COLUMNS_WITH_ACTIVITY
             FROM post
+            $COMMENT_MAX_TIME_JOIN
             WHERE ${where.joinToString(" AND ")}
-            ORDER BY updated_time DESC, id DESC
+            ORDER BY $EFFECTIVE_UPDATED_EXPR DESC, post.id DESC
             """.trimIndent(),
             args.toTypedArray(),
-            ::mapPost,
+            ::mapPostWithActivity,
         )
     }
 
@@ -417,8 +419,8 @@ class BookLifeRepository(
         val id = driver.insertAndReturnId(
             """
             INSERT INTO post
-            (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down)
-            VALUES (?, ?, ?, ?, ?, ?, NULL, '', ?, 0, 0, 0, 1)
+            (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time)
+            VALUES (?, ?, ?, ?, ?, ?, NULL, '', ?, 0, 0, 0)
             """.trimIndent(),
             arrayOf(syncId, now, now, BookLifeConst.TYPE_WRITING, title, text, appTag),
         )
@@ -520,7 +522,6 @@ class BookLifeRepository(
             """.trimIndent(),
             arrayOf(syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_BOOK_NOTE, text, infoJson),
         )
-        driver.exec("UPDATE post SET updated_time = ? WHERE id = ?", arrayOf(now, post.id))
         return CommentRecord(id, syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_BOOK_NOTE, text, infoJson, 0L)
     }
 
@@ -622,8 +623,8 @@ class BookLifeRepository(
         val id = driver.insertAndReturnId(
             """
             INSERT INTO post
-            (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down)
-            VALUES (?, ?, ?, ?, ?, ?, ?, '', '', 0, 0, ?, 1)
+            (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time)
+            VALUES (?, ?, ?, ?, ?, ?, ?, '', '', 0, 0, ?)
             """.trimIndent(),
             arrayOf(syncId, now, now, BookLifeConst.TYPE_DIARY, title, text, templateJson, calTime),
         )
@@ -702,7 +703,6 @@ class BookLifeRepository(
             """.trimIndent(),
             arrayOf(syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_DIARY_NOTE, text, infoJson),
         )
-        driver.exec("UPDATE post SET updated_time = ? WHERE id = ?", arrayOf(now, post.id))
         return CommentRecord(id, syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_DIARY_NOTE, text, infoJson, 0L)
     }
 
@@ -722,7 +722,6 @@ class BookLifeRepository(
             """.trimIndent(),
             arrayOf(syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_WRITING_NOTE, text, infoJson),
         )
-        driver.exec("UPDATE post SET updated_time = ? WHERE id = ?", arrayOf(now, post.id))
         return CommentRecord(id, syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_WRITING_NOTE, text, infoJson, 0L)
     }
 
@@ -817,7 +816,6 @@ class BookLifeRepository(
             """.trimIndent(),
             arrayOf(syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_ROUTINE_NOTE, text, infoJson),
         )
-        driver.exec("UPDATE post SET updated_time = ? WHERE id = ?", arrayOf(now, post.id))
         return CommentRecord(id, syncId, post.id, post.syncId, now, now, BookLifeConst.TYPE_ROUTINE_NOTE, text, infoJson, 0L)
     }
 
@@ -839,7 +837,7 @@ class BookLifeRepository(
     fun listBookNoteActivitiesInRange(fromMs: Long, toMs: Long): List<Pair<Long, PostRecord>> = driver.query(
         """
         SELECT c.created_time,
-               p.id, p.sync_id, p.created_time, p.updated_time, p.type, p.title, p.text, p.info, p.tag, p.app_tag, p.rating, p.favorite, p.calendar_time, p.is_mark_down
+               p.id, p.sync_id, p.created_time, p.updated_time, p.type, p.title, p.text, p.info, p.tag, p.app_tag, p.rating, p.favorite, p.calendar_time
         FROM comment c
         JOIN post p ON p.id = c.post_id
         WHERE c.type = ? AND p.type = ? AND c.created_time BETWEEN ? AND ?
@@ -862,7 +860,6 @@ class BookLifeRepository(
             rating = row.getInt(11),
             favorite = row.getInt(12) != 0,
             calendarTime = row.getLong(13),
-            isMarkDown = row.getInt(14) != 0,
         )
         noteCreatedAt to book
     }
@@ -1002,7 +999,7 @@ class BookLifeRepository(
         return driver.query(
             """
             SELECT c.id, c.sync_id, c.post_id, c.post_sync_id, c.created_time, c.updated_time, c.type, c.text, c.info, c.favorite_time,
-                   p.id, p.sync_id, p.created_time, p.updated_time, p.type, p.title, p.text, p.info, p.tag, p.app_tag, p.rating, p.favorite, p.calendar_time, p.is_mark_down
+                   p.id, p.sync_id, p.created_time, p.updated_time, p.type, p.title, p.text, p.info, p.tag, p.app_tag, p.rating, p.favorite, p.calendar_time
             FROM comment c
             JOIN post p ON p.id = c.post_id
             WHERE ${where.joinToString(" AND ")}
@@ -1037,7 +1034,6 @@ class BookLifeRepository(
                 rating = row.getInt(20),
                 favorite = row.getInt(21) != 0,
                 calendarTime = row.getLong(22),
-                isMarkDown = row.getInt(23) != 0,
             )
             BookNoteWithBook(comment, book)
         }
@@ -1383,35 +1379,54 @@ class BookLifeRepository(
         if (includeComments) {
             return driver.query(
                 """
-                SELECT $POST_COLUMNS FROM post
-                WHERE type = ? AND (
-                    title LIKE ? ESCAPE '\' OR
-                    text LIKE ? ESCAPE '\' OR
-                    tag LIKE ? ESCAPE '\' OR
-                    info LIKE ? ESCAPE '\' OR
-                    id IN (SELECT post_id FROM comment WHERE text LIKE ? ESCAPE '\')
+                SELECT $POST_COLUMNS_WITH_ACTIVITY FROM post
+                $COMMENT_MAX_TIME_JOIN
+                WHERE post.type = ? AND (
+                    post.title LIKE ? ESCAPE '\' OR
+                    post.text LIKE ? ESCAPE '\' OR
+                    post.tag LIKE ? ESCAPE '\' OR
+                    post.info LIKE ? ESCAPE '\' OR
+                    post.id IN (SELECT post_id FROM comment WHERE text LIKE ? ESCAPE '\')
                 )
                 ORDER BY $orderBy
                 """.trimIndent(),
                 arrayOf(type, pattern, pattern, pattern, pattern, pattern),
-                ::mapPost,
+                ::mapPostWithActivity,
             )
         }
         return driver.query(
             """
-            SELECT $POST_COLUMNS FROM post
-            WHERE type = ? AND (
-                title LIKE ? ESCAPE '\' OR
-                text LIKE ? ESCAPE '\' OR
-                tag LIKE ? ESCAPE '\' OR
-                info LIKE ? ESCAPE '\'
+            SELECT $POST_COLUMNS_WITH_ACTIVITY FROM post
+            $COMMENT_MAX_TIME_JOIN
+            WHERE post.type = ? AND (
+                post.title LIKE ? ESCAPE '\' OR
+                post.text LIKE ? ESCAPE '\' OR
+                post.tag LIKE ? ESCAPE '\' OR
+                post.info LIKE ? ESCAPE '\'
             )
             ORDER BY $orderBy
             """.trimIndent(),
             arrayOf(type, pattern, pattern, pattern, pattern),
-            ::mapPost,
+            ::mapPostWithActivity,
         )
     }
+
+    private fun mapPostWithActivity(row: GSyncRow) = PostRecord(
+        id = row.getLong(0),
+        syncId = row.getString(1),
+        createdTime = row.getLong(2),
+        updatedTime = row.getLong(3),
+        type = row.getInt(4),
+        title = row.getString(5),
+        text = row.getString(6),
+        info = row.getStringOrNull(7),
+        tag = row.getString(8),
+        appTag = row.getString(9),
+        rating = row.getInt(10),
+        favorite = row.getInt(11) != 0,
+        calendarTime = row.getLong(12),
+        lastActivityTime = row.getLong(13),
+    )
 
     private fun mapPost(row: GSyncRow) = PostRecord(
         id = row.getLong(0),
@@ -1427,7 +1442,6 @@ class BookLifeRepository(
         rating = row.getInt(10),
         favorite = row.getInt(11) != 0,
         calendarTime = row.getLong(12),
-        isMarkDown = row.getInt(13) != 0,
     )
 
     private fun mapComment(row: GSyncRow) = CommentRecord(
@@ -1458,7 +1472,13 @@ class BookLifeRepository(
 
     companion object {
         private const val POST_COLUMNS =
-            "id, sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time, is_mark_down"
+            "id, sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time"
+        private const val EFFECTIVE_UPDATED_EXPR =
+            "MAX(post.updated_time, COALESCE(cm.max_comment_time, 0))"
+        private const val POST_COLUMNS_WITH_ACTIVITY =
+            "post.id, post.sync_id, post.created_time, post.updated_time, post.type, post.title, post.text, post.info, post.tag, post.app_tag, post.rating, post.favorite, post.calendar_time, $EFFECTIVE_UPDATED_EXPR"
+        private const val COMMENT_MAX_TIME_JOIN =
+            "LEFT JOIN (SELECT post_id, MAX(updated_time) AS max_comment_time FROM comment GROUP BY post_id) cm ON cm.post_id = post.id"
         private const val MISSION_SYNC_ID = "plan_mission"
         private const val DIARY_SETTINGS_SYNC_ID = "diary_settings"
     }

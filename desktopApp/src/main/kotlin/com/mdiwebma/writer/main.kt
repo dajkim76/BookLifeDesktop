@@ -145,6 +145,14 @@ fun main(args: Array<String>) = application {
             }
             showPlanningMission = prefs.getBoolean("booklife_planning_show_mission", true)
             showPlanningAnnual = prefs.getBoolean("booklife_planning_show_annual", true)
+            showDiaryMission = prefs.getBoolean("booklife_diary_show_mission", true)
+            showDiaryAnnual = prefs.getBoolean("booklife_diary_show_annual", true)
+            showDiaryMonthly = prefs.getBoolean("booklife_diary_show_monthly", true)
+            showDiaryWeekly = prefs.getBoolean("booklife_diary_show_weekly", true)
+            showFiveYearDiary = prefs.getBoolean("booklife_show_five_year_diary", false)
+            if (showFiveYearDiary) {
+                reloadFiveYearDiaries()
+            }
             reloadBooks()
             reloadWritings()
             reloadAllBookNotes()
@@ -220,6 +228,31 @@ fun main(args: Array<String>) = application {
     LaunchedEffect(appState) {
         snapshotFlow { appState.showPlanningAnnual }.collectLatest { show ->
             prefs.putBoolean("booklife_planning_show_annual", show)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.showDiaryMission }.collectLatest { show ->
+            prefs.putBoolean("booklife_diary_show_mission", show)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.showDiaryAnnual }.collectLatest { show ->
+            prefs.putBoolean("booklife_diary_show_annual", show)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.showDiaryMonthly }.collectLatest { show ->
+            prefs.putBoolean("booklife_diary_show_monthly", show)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.showDiaryWeekly }.collectLatest { show ->
+            prefs.putBoolean("booklife_diary_show_weekly", show)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.showFiveYearDiary }.collectLatest { show ->
+            prefs.putBoolean("booklife_show_five_year_diary", show)
         }
     }
     val syncManager = remember {

@@ -297,6 +297,10 @@
     <!-- Diary & Routine -->
     <string name="bl_search_diaries_hint">일기 검색</string>
     <string name="bl_today_short">+ 오늘</string>
+    <string name="bl_five_year_diary">5년 일기</string>
+    <string name="bl_five_diary_empty">일기가 없습니다</string>
+    <string name="bl_five_diary_write_confirm">%1$s 날짜 일기를 작성할까요?</string>
+    <string name="bl_write_action">작성</string>
     <string name="bl_no_diaries">작성된 일기가 없습니다.</string>
     <string name="bl_write_today_diary">+ 오늘 일기 쓰기</string>
     <string name="bl_prev_latest">← 최신</string>
@@ -418,6 +422,7 @@
     <string name="bl_plan_monthly_fmt">%1$s 계획</string>
     <string name="bl_plan_weekly_fmt">%1$d주차</string>
     <string name="bl_plan_no_content">내용이 없습니다. 클릭해서 작성하세요.</string>
+    <string name="bl_plan_this_month">이번 달</string>
     <string name="bl_plan_this_week">이번 주</string>
     <string name="bl_planning_title">🎯 사명서 · 플래닝</string>
     <string name="bl_month_num_label">%1$d월</string>

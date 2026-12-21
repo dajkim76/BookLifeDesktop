@@ -587,6 +587,21 @@ class BookLifeRepository(
         ::mapPost,
     )
 
+    fun listFiveYearDiaries(baseDate: LocalDate = LocalDate.now()): List<Pair<LocalDate, PostRecord?>> {
+        val zone = ZoneId.systemDefault()
+        val targetDates = (0L..4L).map { baseDate.minusYears(it) }
+        val fromMs = targetDates.last().atStartOfDay(zone).toInstant().toEpochMilli()
+        val toMs = targetDates.first().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
+        val diaryMap = buildMap {
+            for (post in listDiariesInRange(fromMs, toMs)) {
+                val ts = if (post.calendarTime > 0L) post.calendarTime else post.createdTime
+                val date = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
+                putIfAbsent(date, post)
+            }
+        }
+        return targetDates.map { date -> date to diaryMap[date] }
+    }
+
     fun createDiary(
         date: LocalDate = LocalDate.now(),
         title: String = "",

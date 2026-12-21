@@ -181,6 +181,7 @@ fun BookLineMarkdownEditor(
     textColor: Color = Color.Unspecified,
     cursorBrush: androidx.compose.ui.graphics.Brush? = null,
     editorScrollState: ScrollState? = null,
+    autoHeight: Boolean = false,
     requestFocusOnMount: Boolean = false,
     onFocusRequestConsumed: () -> Unit = {},
     fontFamily: FontFamily = FontFamily.Default,
@@ -593,7 +594,7 @@ fun BookLineMarkdownEditor(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .then(if (autoHeight) Modifier else Modifier.weight(1f))
                     .then(borderModifier)
             ) {
                 ProvideHyphenSelectionToolbar(
@@ -834,13 +835,15 @@ fun BookLineMarkdownEditor(
                             }
                         }
 
-                        PlatformVerticalScrollbar(
-                            scrollState = effectiveScrollState,
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .fillMaxHeight()
-                                .padding(vertical = 4.dp, horizontal = 2.dp)
-                        )
+                        if (!autoHeight) {
+                            PlatformVerticalScrollbar(
+                                scrollState = effectiveScrollState,
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .fillMaxHeight()
+                                    .padding(vertical = 4.dp, horizontal = 2.dp)
+                            )
+                        }
                     }
                 }
             }

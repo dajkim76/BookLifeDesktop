@@ -1,6 +1,7 @@
 package com.mdiwebma.booklife.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -54,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +79,7 @@ import com.mdiwebma.booklife.data.DiaryItemData
 import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.booklife.data.SettingRecord
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
+import com.mdiwebma.writer.editor.PlatformVerticalScrollbar
 import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
 import com.mdiwebma.writer.editor.createBookLineHyphenState
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
@@ -86,6 +92,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.temporal.WeekFields
 import java.util.Date
 import java.util.Locale
 import org.jetbrains.compose.resources.stringResource
@@ -125,10 +132,14 @@ import writer.shared.generated.resources.bl_edit
 import writer.shared.generated.resources.bl_edit_diary_note_title
 import writer.shared.generated.resources.bl_empty_content
 import writer.shared.generated.resources.bl_favorite_star
+import writer.shared.generated.resources.bl_five_diary_empty
+import writer.shared.generated.resources.bl_five_diary_write_confirm
+import writer.shared.generated.resources.bl_five_year_diary
 import writer.shared.generated.resources.bl_next_older
 import writer.shared.generated.resources.bl_no_diaries
 import writer.shared.generated.resources.bl_no_diary_notes
 import writer.shared.generated.resources.bl_no_routines
+import writer.shared.generated.resources.bl_plan_no_content
 import writer.shared.generated.resources.bl_prev_latest
 import writer.shared.generated.resources.bl_record_action
 import writer.shared.generated.resources.bl_routine_checklist_title
@@ -142,7 +153,9 @@ import writer.shared.generated.resources.bl_tab_diary_body
 import writer.shared.generated.resources.bl_tab_diary_notes
 import writer.shared.generated.resources.bl_today_checklist_header
 import writer.shared.generated.resources.bl_today_short
+import writer.shared.generated.resources.bl_write_action
 import writer.shared.generated.resources.bl_write_today_diary
+import writer.shared.generated.resources.bl_year_label
 
 private val DIARY_MONTH_FMT: DateTimeFormatter
     get() = if (Locale.getDefault().language == "ko") {
@@ -165,11 +178,26 @@ private val DIARY_FULL_FMT: DateTimeFormatter
         DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault())
     }
 
+private val DIARY_FIVE_FMT: DateTimeFormatter
+    get() = if (Locale.getDefault().language == "ko") {
+        DateTimeFormatter.ofPattern("yyyy. M. d. (E)", Locale.KOREAN)
+    } else {
+        DateTimeFormatter.ofPattern("yyyy-MM-dd (EEE)", Locale.getDefault())
+    }
+
+private val DIARY_DATE_DIALOG_FMT: DateTimeFormatter
+    get() = if (Locale.getDefault().language == "ko") {
+        DateTimeFormatter.ofPattern("yyyy년 M월 d일", Locale.KOREAN)
+    } else {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault())
+    }
+
 private fun diaryLocalDate(post: PostRecord): LocalDate {
     val ts = if (post.calendarTime > 0L) post.calendarTime else post.createdTime
     return Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).toLocalDate()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiaryListPane(
     state: BookLifeAppState,
@@ -177,6 +205,19 @@ fun DiaryListPane(
 ) {
     val grouped = remember(state.diaries) {
         state.diaries.groupBy { diaryLocalDate(it).format(DIARY_MONTH_FMT) }
+    }
+    var pendingCreateDiaryDate by remember { mutableStateOf<LocalDate?>(null) }
+    val listState = rememberLazyListState()
+    var prevShowFiveYear by remember { mutableStateOf(state.showFiveYearDiary) }
+    var prevFiveYearBaseDate by remember { mutableStateOf(state.fiveYearBaseDate) }
+    LaunchedEffect(state.showFiveYearDiary, state.fiveYearBaseDate) {
+        val turnedOn = state.showFiveYearDiary && !prevShowFiveYear
+        val dateChanged = state.showFiveYearDiary && state.fiveYearBaseDate != prevFiveYearBaseDate
+        prevShowFiveYear = state.showFiveYearDiary
+        prevFiveYearBaseDate = state.fiveYearBaseDate
+        if (turnedOn || dateChanged) {
+            listState.animateScrollToItem(0)
+        }
     }
 
     Column(modifier = modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surface)) {
@@ -202,7 +243,11 @@ fun DiaryListPane(
                     Text(stringResource(Res.string.bl_today_short), style = MaterialTheme.typography.labelSmall)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 FilterChip(
                     selected = !state.diaryFavoriteOnly,
                     onClick = {
@@ -219,11 +264,37 @@ fun DiaryListPane(
                     },
                     label = { Text(stringResource(Res.string.bl_favorite_star), style = MaterialTheme.typography.labelSmall) },
                 )
+                FilterChip(
+                    selected = state.showFiveYearDiary,
+                    onClick = { state.toggleFiveYearDiary() },
+                    label = { Text(stringResource(Res.string.bl_five_year_diary), style = MaterialTheme.typography.labelSmall) },
+                )
+                if (state.showFiveYearDiary) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        TextButton(
+                            onClick = { state.shiftFiveYearBaseDate(-1) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp),
+                        ) {
+                            Text("‹", style = MaterialTheme.typography.titleSmall)
+                        }
+                        TextButton(
+                            onClick = { state.shiftFiveYearBaseDate(1) },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp),
+                        ) {
+                            Text("›", style = MaterialTheme.typography.titleSmall)
+                        }
+                    }
+                }
             }
         }
         HorizontalDivider()
 
-        if (state.diaries.isEmpty()) {
+        if (state.diaries.isEmpty() && !state.showFiveYearDiary) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(Res.string.bl_no_diaries), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -233,7 +304,73 @@ fun DiaryListPane(
                 }
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                if (state.showFiveYearDiary && state.fiveYearDiaries.isNotEmpty()) {
+                    val fiveEntries = state.fiveYearDiaries
+                    item(key = "five_row_0") {
+                        val (date, post) = fiveEntries[0]
+                        FiveYearDiaryCard(
+                            date = date,
+                            post = post,
+                            state = state,
+                            isFullWidth = true,
+                            onEmptyClick = { pendingCreateDiaryDate = date },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                    if (fiveEntries.size >= 3) {
+                        item(key = "five_row_1") {
+                            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
+                                FiveYearDiaryCard(
+                                    date = fiveEntries[1].first,
+                                    post = fiveEntries[1].second,
+                                    state = state,
+                                    isFullWidth = false,
+                                    onEmptyClick = { pendingCreateDiaryDate = fiveEntries[1].first },
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                )
+                                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                FiveYearDiaryCard(
+                                    date = fiveEntries[2].first,
+                                    post = fiveEntries[2].second,
+                                    state = state,
+                                    isFullWidth = false,
+                                    onEmptyClick = { pendingCreateDiaryDate = fiveEntries[2].first },
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+                    if (fiveEntries.size >= 5) {
+                        item(key = "five_row_2") {
+                            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max)) {
+                                FiveYearDiaryCard(
+                                    date = fiveEntries[3].first,
+                                    post = fiveEntries[3].second,
+                                    state = state,
+                                    isFullWidth = false,
+                                    onEmptyClick = { pendingCreateDiaryDate = fiveEntries[3].first },
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                )
+                                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                FiveYearDiaryCard(
+                                    date = fiveEntries[4].first,
+                                    post = fiveEntries[4].second,
+                                    state = state,
+                                    isFullWidth = false,
+                                    onEmptyClick = { pendingCreateDiaryDate = fiveEntries[4].first },
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                )
+                            }
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                            )
+                        }
+                    }
+                }
                 grouped.forEach { (monthHeader, monthDiaries) ->
                     item(key = "hdr_$monthHeader") {
                         Text(
@@ -328,6 +465,148 @@ fun DiaryListPane(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                 }
+            }
+        }
+    }
+
+    pendingCreateDiaryDate?.let { targetDate ->
+        val dateLabel = targetDate.format(DIARY_DATE_DIALOG_FMT)
+        AlertDialog(
+            onDismissRequest = { pendingCreateDiaryDate = null },
+            title = { Text(dateLabel) },
+            text = { Text(stringResource(Res.string.bl_five_diary_write_confirm, dateLabel)) },
+            confirmButton = {
+                Button(onClick = {
+                    pendingCreateDiaryDate = null
+                    state.createNewDiary(targetDate)
+                }) {
+                    Text(stringResource(Res.string.bl_write_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCreateDiaryDate = null }) {
+                    Text(stringResource(Res.string.bl_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun FiveYearDiaryCard(
+    date: LocalDate,
+    post: PostRecord?,
+    state: BookLifeAppState,
+    isFullWidth: Boolean,
+    onEmptyClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val selected = post != null && state.selectedDiary?.id == post.id
+    val isToday = date == LocalDate.now()
+    val backgroundColor = when {
+        selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        isToday -> if (isDark) Color(0xFF3E3820) else Color(0xFFFFF9C4)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    }
+    val dateLabel = date.format(DIARY_FIVE_FMT)
+    val latestImage = if (post != null) {
+        remember(post.id, post.updatedTime) {
+            state.repository.latestPostImage(post.type, post.id)
+        }
+    } else {
+        null
+    }
+    val diaryImagesDir = if (post != null) {
+        remember(post.id, post.type) {
+            File(state.repository.imagesRootDir, post.postDir)
+        }
+    } else {
+        null
+    }
+    val previewMarkdown = if (post != null) {
+        remember(post.id, post.text) {
+            normalizeLegacyMarkdownImagePaths(post.text).trim()
+        }
+    } else {
+        ""
+    }
+    val onClick = {
+        if (post != null) state.selectDiary(post) else onEmptyClick()
+    }
+
+    Column(
+        modifier = modifier
+            .background(backgroundColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (isFullWidth) 14.dp else 10.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = dateLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (post?.favorite == true) {
+                Text("★", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        if (post == null) {
+            Text(
+                text = stringResource(Res.string.bl_five_diary_empty),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            if (latestImage != null) {
+                AsyncImage(
+                    model = latestImage,
+                    contentDescription = latestImage.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(if (isFullWidth) 100.dp else 72.dp)
+                        .clip(RoundedCornerShape(6.dp)),
+                )
+            }
+            if (post.title.isNotBlank()) {
+                Text(
+                    text = post.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (previewMarkdown.isNotBlank() && diaryImagesDir != null) {
+                HyphenViewer(
+                    markdown = previewMarkdown,
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = if (isFullWidth) 4 else 5,
+                    expandable = false,
+                    textStyle = TextStyle(
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                    styleConfig = bookLineViewerStyleConfig(),
+                    imageConfig = HyphenImageConfig(baseDir = diaryImagesDir),
+                    onClick = { onClick() },
+                )
+            } else if (post.title.isBlank()) {
+                Text(
+                    text = stringResource(Res.string.bl_empty_content),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -519,32 +798,55 @@ fun DiaryDetailPane(
         HorizontalDivider()
 
         if (activeDiaryTab == 0) {
-            val editorScrollState = rememberScrollState()
-            BookLineMarkdownEditor(
-                state = hyphenState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                showToolbar = true,
-                isRawMode = isRawMode,
-                rawTextFieldState = rawTextFieldState,
-                onToggleRawMode = {
-                    isRawMode = toggleHyphenRawMode(
+            val bodyScrollState = remember(diary.id) { ScrollState(0) }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(bodyScrollState),
+                ) {
+                    BookLineMarkdownEditor(
                         state = hyphenState,
-                        currentIsRawMode = isRawMode,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        showToolbar = true,
+                        isRawMode = isRawMode,
                         rawTextFieldState = rawTextFieldState,
+                        onToggleRawMode = {
+                            isRawMode = toggleHyphenRawMode(
+                                state = hyphenState,
+                                currentIsRawMode = isRawMode,
+                                rawTextFieldState = rawTextFieldState,
+                                onMarkdownChange = { dirtyCounter++ },
+                            )
+                        },
+                        imageConfig = imageConfig,
+                        linkConfig = linkConfig,
+                        autoHeight = true,
+                        minHeight = 160.dp,
+                        textSizePreset = state.editorTextSizePreset,
+                        lineHeight = state.editorLineHeight,
+                        fontFamily = state.editorComposeFontFamily,
                         onMarkdownChange = { dirtyCounter++ },
                     )
-                },
-                imageConfig = imageConfig,
-                linkConfig = linkConfig,
-                editorScrollState = editorScrollState,
-                textSizePreset = state.editorTextSizePreset,
-                lineHeight = state.editorLineHeight,
-                fontFamily = state.editorComposeFontFamily,
-                onMarkdownChange = { dirtyCounter++ },
-            )
+                    HorizontalDivider(modifier = Modifier.padding(top = 12.dp))
+                    DiaryPlanningSections(
+                        diary = diary,
+                        state = state,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                    )
+                }
+                PlatformVerticalScrollbar(
+                    scrollState = bodyScrollState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                )
+            }
         } else {
             // Inline Markdown Diary Note Composer
             var composerResetKey by remember(diary.id) { mutableStateOf(0) }
@@ -1636,6 +1938,195 @@ private fun DiaryTemplateManageDialog(
                                 color = MaterialTheme.colorScheme.error,
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiaryPlanningSections(
+    diary: PostRecord,
+    state: BookLifeAppState,
+    modifier: Modifier = Modifier,
+) {
+    val diaryDate = remember(diary.id, diary.calendarTime, diary.createdTime) { diaryLocalDate(diary) }
+    val locale = Locale.getDefault()
+    val diaryWeek = remember(diaryDate, locale) {
+        diaryDate.get(WeekFields.of(locale).weekOfYear())
+    }
+    var refreshNonce by remember(diary.id) { mutableStateOf(0) }
+    var editingItem by remember(diary.id) { mutableStateOf<PlanSectionItem?>(null) }
+
+    val missionText = remember(diary.id, diaryDate, refreshNonce) {
+        state.repository.getMissionStatement()
+    }
+    val planning = remember(diary.id, diaryDate, diaryWeek, refreshNonce) {
+        state.repository.getPlanning(diaryDate.year, diaryDate.monthValue, diaryWeek)
+    }
+
+    val missionItem = remember(missionText) {
+        PlanSectionItem(
+            id = "mission",
+            type = PlanTab.MISSION,
+            year = 0,
+            content = missionText,
+        )
+    }
+    val annualItem = remember(diaryDate.year, planning.annual) {
+        PlanSectionItem(
+            id = "annual_${diaryDate.year}",
+            type = PlanTab.ANNUAL,
+            year = diaryDate.year,
+            content = planning.annual,
+        )
+    }
+    val monthlyItem = remember(diaryDate.year, diaryDate.monthValue, planning.monthly) {
+        PlanSectionItem(
+            id = "monthly_${diaryDate.year}_${diaryDate.monthValue}",
+            type = PlanTab.MONTHLY,
+            year = diaryDate.year,
+            month = diaryDate.monthValue,
+            content = planning.monthly,
+        )
+    }
+    val weeklyItem = remember(diaryDate.year, diaryDate.monthValue, diaryWeek, planning.weekly) {
+        PlanSectionItem(
+            id = "weekly_${diaryDate.year}_$diaryWeek",
+            type = PlanTab.WEEKLY,
+            year = diaryDate.year,
+            month = diaryDate.monthValue,
+            week = diaryWeek,
+            content = planning.weekly,
+        )
+    }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CollapsiblePlanCard(
+            title = planSectionTitle(missionItem, locale),
+            content = missionItem.content,
+            expanded = state.showDiaryMission,
+            onToggle = { state.showDiaryMission = !state.showDiaryMission },
+            onClickContent = { editingItem = missionItem },
+        )
+        CollapsiblePlanCard(
+            title = planSectionTitle(annualItem, locale),
+            content = annualItem.content,
+            expanded = state.showDiaryAnnual,
+            onToggle = { state.showDiaryAnnual = !state.showDiaryAnnual },
+            onClickContent = { editingItem = annualItem },
+        )
+        CollapsiblePlanCard(
+            title = planSectionTitle(monthlyItem, locale),
+            content = monthlyItem.content,
+            expanded = state.showDiaryMonthly,
+            onToggle = { state.showDiaryMonthly = !state.showDiaryMonthly },
+            onClickContent = { editingItem = monthlyItem },
+        )
+        CollapsiblePlanCard(
+            title = planSectionTitle(weeklyItem, locale),
+            content = weeklyItem.content,
+            expanded = state.showDiaryWeekly,
+            onToggle = { state.showDiaryWeekly = !state.showDiaryWeekly },
+            onClickContent = { editingItem = weeklyItem },
+        )
+    }
+
+    val target = editingItem
+    if (target != null) {
+        val dialogTitle = when (target.type) {
+            PlanTab.MISSION, PlanTab.ANNUAL -> planSectionTitle(target, locale)
+            PlanTab.MONTHLY, PlanTab.WEEKLY -> "${stringResource(Res.string.bl_year_label, target.year)} ${planSectionTitle(target, locale)}"
+        }
+        PlanSectionEditDialog(
+            item = target,
+            title = dialogTitle,
+            hint = planSectionHint(target),
+            state = state,
+            onDismiss = { editingItem = null },
+            onSaved = { newMarkdown ->
+                when (target.type) {
+                    PlanTab.MISSION -> state.repository.saveMissionStatement(newMarkdown)
+                    PlanTab.ANNUAL -> state.repository.saveAnnualPlanning(target.year, newMarkdown)
+                    PlanTab.MONTHLY -> state.repository.saveMonthlyPlanning(target.year, target.month, newMarkdown)
+                    PlanTab.WEEKLY -> state.repository.saveWeeklyPlanning(target.year, target.week, newMarkdown)
+                }
+                editingItem = null
+                refreshNonce++
+                state.refreshPendingSyncCount()
+            },
+        )
+    }
+}
+
+@Composable
+private fun CollapsiblePlanCard(
+    title: String,
+    content: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onClickContent: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 0.dp,
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = if (expanded) "▾" else "▸",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (expanded) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onClickContent)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    val trimmed = content.trim()
+                    if (trimmed.isNotEmpty()) {
+                        HyphenViewer(
+                            markdown = trimmed,
+                            modifier = Modifier.fillMaxWidth(),
+                            expandable = false,
+                            textStyle = TextStyle(
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            styleConfig = bookLineViewerStyleConfig(),
+                            onClick = onClickContent,
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(Res.string.bl_plan_no_content),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

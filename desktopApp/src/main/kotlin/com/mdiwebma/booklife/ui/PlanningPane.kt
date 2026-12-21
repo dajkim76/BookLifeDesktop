@@ -60,6 +60,7 @@ import writer.shared.generated.resources.bl_plan_hint_weekly
 import writer.shared.generated.resources.bl_plan_mission
 import writer.shared.generated.resources.bl_plan_monthly_fmt
 import writer.shared.generated.resources.bl_plan_no_content
+import writer.shared.generated.resources.bl_plan_this_month
 import writer.shared.generated.resources.bl_plan_this_week
 import writer.shared.generated.resources.bl_plan_weekly_fmt
 import writer.shared.generated.resources.bl_planning_title
@@ -72,7 +73,7 @@ import java.time.format.TextStyle as JavaTextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
 
-private data class PlanSectionItem(
+internal data class PlanSectionItem(
     val id: String,
     val type: PlanTab,
     val year: Int,
@@ -158,7 +159,7 @@ private fun formatWeekStartDate(date: LocalDate, locale: Locale): String =
     }
 
 @Composable
-private fun planSectionTitle(item: PlanSectionItem, locale: Locale): String = when (item.type) {
+internal fun planSectionTitle(item: PlanSectionItem, locale: Locale): String = when (item.type) {
     PlanTab.MISSION -> stringResource(Res.string.bl_plan_mission)
     PlanTab.ANNUAL -> stringResource(Res.string.bl_plan_annual_fmt, item.year)
     PlanTab.MONTHLY -> {
@@ -173,7 +174,7 @@ private fun planSectionTitle(item: PlanSectionItem, locale: Locale): String = wh
 }
 
 @Composable
-private fun planSectionHint(item: PlanSectionItem): String = when (item.type) {
+internal fun planSectionHint(item: PlanSectionItem): String = when (item.type) {
     PlanTab.MISSION -> stringResource(Res.string.bl_plan_hint_mission)
     PlanTab.ANNUAL -> stringResource(Res.string.bl_plan_hint_annual, item.year)
     PlanTab.MONTHLY -> stringResource(Res.string.bl_plan_hint_monthly, item.year, item.month)
@@ -266,6 +267,20 @@ fun PlanningBoardPane(
                     },
                 ) {
                     Text(stringResource(Res.string.bl_plan_annual))
+                }
+                TextButton(
+                    onClick = {
+                        val thisMonthId = "monthly_${today.year}_${today.monthValue}"
+                        if (year != today.year) {
+                            year = today.year
+                        } else {
+                            expandedMonthWeekIds = expandedMonthWeekIds + thisMonthId
+                            val idx = sections.indexOfFirst { it.id == thisMonthId }
+                            if (idx >= 0) scope.launch { listState.animateScrollToItem(idx) }
+                        }
+                    },
+                ) {
+                    Text(stringResource(Res.string.bl_plan_this_month))
                 }
                 TextButton(
                     onClick = {
@@ -380,7 +395,7 @@ private fun PlanSectionRow(
     }
     val headerBg = when (item.type) {
         PlanTab.MONTHLY -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        else -> MaterialTheme.colorScheme.background
+        else -> MaterialTheme.colorScheme.surface
     }
     val titleColor = when {
         item.type == PlanTab.MISSION || item.type == PlanTab.ANNUAL -> MaterialTheme.colorScheme.primary
@@ -390,64 +405,61 @@ private fun PlanSectionRow(
     }
     val hasContent = item.content.isNotBlank()
 
-    Column(
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 0.dp,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = startIndent),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(headerBg)
-                .clickable(onClick = onToggleExpand)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = title,
-                style = when (item.type) {
-                    PlanTab.MISSION, PlanTab.ANNUAL -> MaterialTheme.typography.titleSmall
-                    PlanTab.MONTHLY -> MaterialTheme.typography.titleSmall
-                    PlanTab.WEEKLY -> MaterialTheme.typography.bodyMedium
-                },
-                fontWeight = when {
-                    item.type != PlanTab.WEEKLY || isCurrentPeriod -> FontWeight.Bold
-                    else -> FontWeight.Medium
-                },
-                color = titleColor,
-                modifier = Modifier.weight(1f),
-            )
-            if (hasContent && !isExpanded) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
-                )
-            }
-            Text(
-                text = if (isExpanded) "▾" else "▸",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        if (isExpanded) {
-            Surface(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 6.dp)
-                    .clickable(onClick = onClickContent),
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    .background(headerBg)
+                    .clickable(onClick = onToggleExpand)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Text(
+                    text = title,
+                    style = when (item.type) {
+                        PlanTab.MISSION, PlanTab.ANNUAL -> MaterialTheme.typography.titleSmall
+                        PlanTab.MONTHLY -> MaterialTheme.typography.titleSmall
+                        PlanTab.WEEKLY -> MaterialTheme.typography.bodyMedium
+                    },
+                    fontWeight = when {
+                        item.type != PlanTab.WEEKLY || isCurrentPeriod -> FontWeight.Bold
+                        else -> FontWeight.Medium
+                    },
+                    color = titleColor,
+                    modifier = Modifier.weight(1f),
+                )
+                if (hasContent && !isExpanded) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+                    )
+                }
+                Text(
+                    text = if (isExpanded) "▾" else "▸",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (isExpanded) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
+                        .clickable(onClick = onClickContent)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) {
                     if (hasContent) {
@@ -461,6 +473,7 @@ private fun PlanSectionRow(
                                 color = MaterialTheme.colorScheme.onSurface,
                             ),
                             styleConfig = bookLineViewerStyleConfig(),
+                            onClick = onClickContent,
                         )
                     } else {
                         Text(
@@ -476,7 +489,7 @@ private fun PlanSectionRow(
 }
 
 @Composable
-private fun PlanSectionEditDialog(
+internal fun PlanSectionEditDialog(
     item: PlanSectionItem,
     title: String,
     hint: String,

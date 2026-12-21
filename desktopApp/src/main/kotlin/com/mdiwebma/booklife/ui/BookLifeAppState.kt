@@ -169,6 +169,10 @@ class BookLifeAppState(
     var activePlanTab by mutableStateOf(PlanTab.MISSION)
     var showPlanningMission by mutableStateOf(true)
     var showPlanningAnnual by mutableStateOf(true)
+    var showDiaryMission by mutableStateOf(true)
+    var showDiaryAnnual by mutableStateOf(true)
+    var showDiaryMonthly by mutableStateOf(true)
+    var showDiaryWeekly by mutableStateOf(true)
     var showSettingsDialog by mutableStateOf(false)
     var showMarkdownEditorSettingsDialog by mutableStateOf(false)
     var showAddBookDialog by mutableStateOf(false)
@@ -243,6 +247,9 @@ class BookLifeAppState(
     var diaries by mutableStateOf<List<PostRecord>>(emptyList())
     var diarySearchQuery by mutableStateOf("")
     var diaryFavoriteOnly by mutableStateOf(false)
+    var showFiveYearDiary by mutableStateOf(false)
+    var fiveYearBaseDate by mutableStateOf(LocalDate.now())
+    var fiveYearDiaries by mutableStateOf<List<Pair<LocalDate, PostRecord?>>>(emptyList())
     var selectedDiary by mutableStateOf<PostRecord?>(null)
     var selectedDiaryComments by mutableStateOf<List<CommentRecord>>(emptyList())
     var routines by mutableStateOf<List<SettingRecord>>(emptyList())
@@ -439,6 +446,9 @@ class BookLifeAppState(
             searchQuery = diarySearchQuery,
             favoriteOnly = diaryFavoriteOnly,
         )
+        if (showFiveYearDiary) {
+            reloadFiveYearDiaries()
+        }
         val currentId = selectedDiary?.id
         val refreshed = if (currentId != null) {
             diaries.firstOrNull { it.id == currentId } ?: repository.getPostById(currentId)
@@ -447,6 +457,23 @@ class BookLifeAppState(
         }
         selectDiary(refreshed)
         refreshPendingSyncCount()
+    }
+
+    fun reloadFiveYearDiaries() {
+        fiveYearDiaries = repository.listFiveYearDiaries(fiveYearBaseDate)
+    }
+
+    fun toggleFiveYearDiary() {
+        showFiveYearDiary = !showFiveYearDiary
+        if (showFiveYearDiary) {
+            fiveYearBaseDate = LocalDate.now()
+            reloadFiveYearDiaries()
+        }
+    }
+
+    fun shiftFiveYearBaseDate(days: Long) {
+        fiveYearBaseDate = fiveYearBaseDate.plusDays(days)
+        reloadFiveYearDiaries()
     }
 
     fun selectDiary(diary: PostRecord?) {
@@ -480,6 +507,11 @@ class BookLifeAppState(
         val updated = repository.getPostById(postId)
         if (updated != null) {
             diaries = diaries.map { if (it.id == postId) updated else it }
+            if (showFiveYearDiary) {
+                fiveYearDiaries = fiveYearDiaries.map { (date, post) ->
+                    if (post?.id == postId) date to updated else date to post
+                }
+            }
             if (selectedDiary?.id == postId) selectedDiary = updated
         }
         refreshPendingSyncCount()

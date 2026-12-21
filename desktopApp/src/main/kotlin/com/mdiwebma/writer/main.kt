@@ -27,6 +27,9 @@ import com.mdiwebma.booklife.data.BookLifeDatabase
 import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.booklife.data.BookLifeRepository
 import com.mdiwebma.booklife.sync.DesktopSyncManager
+import com.mdiwebma.booklife.update.DesktopUpdateChecker
+import com.mdiwebma.booklife.update.UPDATE_CHECK_INTERVAL_MS
+import com.mdiwebma.booklife.update.UpdateCheckResult
 import com.mdiwebma.booklife.ui.AllBookNotesSortOrder
 import com.mdiwebma.booklife.ui.BookLifeAppState
 import com.mdiwebma.booklife.ui.BookLifeDesktopApp
@@ -45,6 +48,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_menu_add_book
+import writer.shared.generated.resources.bl_menu_check_updates
 import writer.shared.generated.resources.bl_menu_command_palette
 import writer.shared.generated.resources.bl_menu_focus_mode
 import writer.shared.generated.resources.bl_menu_new_writing
@@ -153,6 +157,7 @@ fun main(args: Array<String>) = application {
             if (showFiveYearDiary) {
                 reloadFiveYearDiaries()
             }
+            autoCheckUpdates = prefs.getBoolean("booklife_auto_check_updates", true)
             reloadBooks()
             reloadWritings()
             reloadAllBookNotes()
@@ -255,6 +260,11 @@ fun main(args: Array<String>) = application {
             prefs.putBoolean("booklife_show_five_year_diary", show)
         }
     }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.autoCheckUpdates }.collectLatest { enabled ->
+            prefs.putBoolean("booklife_auto_check_updates", enabled)
+        }
+    }
     val syncManager = remember {
         DesktopSyncManager(
             db = bookLifeDb,
@@ -264,6 +274,31 @@ fun main(args: Array<String>) = application {
         )
     }
     val scope = rememberCoroutineScope()
+
+    fun runUpdateCheck(manual: Boolean) {
+        if (appState.isCheckingForUpdates) return
+        appState.isCheckingForUpdates = true
+        scope.launch {
+            try {
+                prefs.putLong("booklife_last_update_check_ms", System.currentTimeMillis())
+                val result = DesktopUpdateChecker.checkForUpdates()
+                if (manual || result is UpdateCheckResult.UpdateAvailable) {
+                    appState.updateCheckResult = result
+                }
+            } finally {
+                appState.isCheckingForUpdates = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (appState.autoCheckUpdates) {
+            val lastCheckMs = prefs.getLong("booklife_last_update_check_ms", 0L)
+            if (System.currentTimeMillis() - lastCheckMs >= UPDATE_CHECK_INTERVAL_MS) {
+                runUpdateCheck(manual = false)
+            }
+        }
+    }
 
     DisposableEffect(bookLifeDb) {
         onDispose { bookLifeDb.close() }
@@ -493,6 +528,11 @@ fun main(args: Array<String>) = application {
                         shortcut = KeyShortcut(Key.Comma, meta = isMac, ctrl = !isMac),
                         onClick = { appState.showSettingsDialog = true },
                     )
+                    Item(
+                        text = stringResource(Res.string.bl_menu_check_updates),
+                        enabled = !appState.isCheckingForUpdates,
+                        onClick = { runUpdateCheck(manual = true) },
+                    )
                 }
             }
 
@@ -500,6 +540,7 @@ fun main(args: Array<String>) = application {
                 state = appState,
                 syncManager = syncManager,
                 onOpenExternalEditor = { openExternalEditor() },
+                onCheckForUpdates = { runUpdateCheck(manual = true) },
             )
             }
         }

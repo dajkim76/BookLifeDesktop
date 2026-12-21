@@ -205,6 +205,17 @@
     <string name="bl_menu_split_view">분할 보기</string>
     <string name="bl_menu_toggle_inspector">인스펙터 토글</string>
     <string name="bl_menu_preferences">환경설정...</string>
+    <string name="bl_menu_check_updates">업데이트 체크</string>
+    <string name="bl_update_section_title">업데이트</string>
+    <string name="bl_update_current_version">현재 버전: v%1$s</string>
+    <string name="bl_update_auto_check_24h">24시간 마다 자동 업데이트 체크</string>
+    <string name="bl_update_available_title">새 버전 업데이트</string>
+    <string name="bl_update_available_msg">새 버전(v%1$s)이 있습니다. (현재: v%2$s)</string>
+    <string name="bl_update_download">다운로드</string>
+    <string name="bl_update_up_to_date_title">최신 버전</string>
+    <string name="bl_update_up_to_date_msg">현재 최신 버전(v%1$s)을 사용 중입니다.</string>
+    <string name="bl_update_failed_title">업데이트 확인 실패</string>
+    <string name="bl_update_failed_msg">업데이트 정보를 확인할 수 없습니다. (%1$s)</string>
 
     <!-- Read States & Theme -->
     <string name="bl_read_state_reading">읽는 중</string>

@@ -52,10 +52,12 @@ val generateBookLifeConfig by tasks.registering {
     val clientSecret = googleOAuthClientSecret
     val hmacSecret = proxyHmacSecret
     val releaseFlag = isReleaseBuild
+    val currentAppVersion = appVersion
     inputs.property("clientId", clientId)
     inputs.property("clientSecret", clientSecret)
     inputs.property("hmacSecret", hmacSecret)
     inputs.property("isReleaseBuild", releaseFlag)
+    inputs.property("appVersion", currentAppVersion)
     outputs.dir(outDir)
     doLast {
         val dir = outDir.get().asFile.resolve("com/mdiwebma/booklife/config")
@@ -82,6 +84,7 @@ val generateBookLifeConfig by tasks.registering {
 
             internal object BookLifeBuildConfig {
                 const val IS_RELEASE: Boolean = $releaseFlag
+                const val APP_VERSION: String = "$currentAppVersion"
                 const val APP_NAME: String = "$appName"
                 const val DATA_DIR_NAME: String = "$dataDirName"
                 const val KEYCHAIN_SERVICE: String = "$keychainService"
@@ -216,18 +219,49 @@ compose.desktop {
 
 val releaseDmgSourceDir = layout.buildDirectory.dir("compose/binaries/main-release/dmg")
 val releaseDmgOutputDir = rootProject.layout.projectDirectory.dir("output")
+val releaseRepoUrl = "https://github.com/dajkim76/BookLineDesktop"
 
 tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
     val srcDirProvider = releaseDmgSourceDir
     val outDir = releaseDmgOutputDir.asFile
+    val version = appVersion
+    val repoUrl = releaseRepoUrl
     doLast {
         val srcDir = srcDirProvider.get().asFile
         if (srcDir.exists()) {
             outDir.mkdirs()
-            srcDir.listFiles { file -> file.isFile && file.extension.equals("dmg", ignoreCase = true) }
-                ?.forEach { dmg ->
-                    dmg.copyTo(outDir.resolve(dmg.name), overwrite = true)
+            val copiedDmgs = srcDir.listFiles { file -> file.isFile && file.extension.equals("dmg", ignoreCase = true) }
+                ?.map { dmg ->
+                    val dest = outDir.resolve(dmg.name)
+                    dmg.copyTo(dest, overwrite = true)
+                    dest
                 }
+                .orEmpty()
+            val primaryDmg = copiedDmgs.maxByOrNull { it.lastModified() }
+            if (primaryDmg != null) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                primaryDmg.inputStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                fun escJson(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+                val dmgUrl = "$repoUrl/releases/download/v$version/${primaryDmg.name}"
+                outDir.resolve("latest.json").writeText(
+                    """
+                    {
+                      "version": "${escJson(version)}",
+                      "dmgUrl": "${escJson(dmgUrl)}",
+                      "sha256": "$sha256",
+                      "notes": ""
+                    }
+                    """.trimIndent() + "\n"
+                )
+            }
         }
     }
 }

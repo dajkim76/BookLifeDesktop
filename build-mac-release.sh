@@ -40,7 +40,21 @@ hdiutil create -volname "$APP_NAME" -srcfolder "$STAGING_DIR" -ov -format UDZO "
 rm -rf "$STAGING_DIR"
 codesign --force --sign "$SIGN_IDENTITY" "$DMG_PATH"
 
+REPO_URL="https://github.com/dajkim76/BookLineDesktop"
+DMG_NAME="$(basename "$DMG_PATH")"
+DMG_SHA256=$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')
+LATEST_JSON_PATH="$DMG_DIR/latest.json"
+cat > "$LATEST_JSON_PATH" <<EOF
+{
+  "version": "$APP_VERSION",
+  "dmgUrl": "$REPO_URL/releases/download/v$APP_VERSION/$DMG_NAME",
+  "sha256": "$DMG_SHA256",
+  "notes": ""
+}
+EOF
+
 echo ""
 echo "Signed Mac release output:"
-echo "  App: $APP_PATH"
-echo "  DMG: $DMG_PATH"
+echo "  App:  $APP_PATH"
+echo "  DMG:  $DMG_PATH"
+echo "  JSON: $LATEST_JSON_PATH"

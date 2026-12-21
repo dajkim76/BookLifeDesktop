@@ -1,6 +1,7 @@
 package com.mdiwebma.booklife.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -26,11 +28,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mdiwebma.booklife.config.BookLifeBuildConfig
 import com.mdiwebma.booklife.data.BookLifeExportUtils
 import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.booklife.sync.DesktopSyncManager
+import com.mdiwebma.writer.editor.PlatformVerticalScrollbar
 import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.awt.FileDialog
@@ -52,6 +58,7 @@ import writer.shared.generated.resources.bl_language_section_title
 import writer.shared.generated.resources.bl_last_sync_time
 import writer.shared.generated.resources.bl_local_data_backup_title
 import writer.shared.generated.resources.bl_markdown_editor_settings_title
+import writer.shared.generated.resources.bl_menu_check_updates
 import writer.shared.generated.resources.bl_oauth_not_configured
 import writer.shared.generated.resources.bl_open_folder
 import writer.shared.generated.resources.bl_open_markdown_editor_settings
@@ -67,6 +74,9 @@ import writer.shared.generated.resources.bl_text_size_reset
 import writer.shared.generated.resources.bl_text_size_smaller
 import writer.shared.generated.resources.bl_theme_section_title
 import writer.shared.generated.resources.bl_ui_text_size_title
+import writer.shared.generated.resources.bl_update_auto_check_24h
+import writer.shared.generated.resources.bl_update_current_version
+import writer.shared.generated.resources.bl_update_section_title
 import writer.shared.generated.resources.bl_waiting_browser_auth
 import kotlin.math.roundToInt
 
@@ -75,20 +85,29 @@ fun BookLifeSettingsDialog(
     state: BookLifeAppState,
     syncManager: DesktopSyncManager,
     dataDir: File = BookLifePaths.defaultDataDir(),
+    onCheckForUpdates: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val syncState by syncManager.uiState.collectAsState()
     val scope = rememberCoroutineScope()
     val dateFormat = remember { SimpleDateFormat("yyyy.MM.dd HH:mm:ss", Locale.getDefault()) }
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    var viewportHeightPx by remember { mutableStateOf(0) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(Res.string.bl_settings_dialog_title), fontWeight = FontWeight.Bold) },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = if (scrollState.maxValue > 0) 12.dp else 0.dp)
+                        .onSizeChanged { viewportHeightPx = it.height }
+                        .verticalScroll(scrollState),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 // Google Drive Sync section
                 Text(stringResource(Res.string.bl_sync_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (!syncManager.auth.isConfigured()) {
@@ -221,6 +240,34 @@ fun BookLifeSettingsDialog(
 
                 HorizontalDivider()
 
+                // Updates section
+                Text(stringResource(Res.string.bl_update_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    stringResource(Res.string.bl_update_current_version, BookLifeBuildConfig.APP_VERSION),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = state.autoCheckUpdates,
+                        onCheckedChange = { state.autoCheckUpdates = it },
+                    )
+                    Text(
+                        stringResource(Res.string.bl_update_auto_check_24h),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                OutlinedButton(
+                    enabled = !state.isCheckingForUpdates,
+                    onClick = onCheckForUpdates,
+                ) {
+                    Text(stringResource(Res.string.bl_menu_check_updates))
+                }
+
+                HorizontalDivider()
+
                 // Data Folder & ZIP Backup
                 var backupResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
                 val saveZipTitle = stringResource(Res.string.bl_save_zip_dialog_title)
@@ -261,6 +308,15 @@ fun BookLifeSettingsDialog(
                     val msg = if (ok) stringResource(Res.string.bl_backup_done, detail)
                     else stringResource(Res.string.bl_backup_failed, detail)
                     Text(msg, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                }
+                if (scrollState.maxValue > 0 && viewportHeightPx > 0) {
+                    PlatformVerticalScrollbar(
+                        scrollState = scrollState,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .height(with(density) { viewportHeightPx.toDp() }),
+                    )
                 }
             }
         },

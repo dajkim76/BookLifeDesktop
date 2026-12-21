@@ -15,6 +15,7 @@ import com.mdiwebma.booklife.data.DayReadLogSummary
 import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.booklife.data.ReadingTimerState
 import com.mdiwebma.booklife.data.SettingRecord
+import com.mdiwebma.booklife.update.UpdateCheckResult
 import com.mdiwebma.writer.settings.EditorFontFamily
 import com.mdiwebma.writer.settings.EditorLineHeightPreset
 import com.mdiwebma.writer.settings.EditorTextSizePreset
@@ -178,6 +179,9 @@ class BookLifeAppState(
     var showAddBookDialog by mutableStateOf(false)
     var showCommandPalette by mutableStateOf(false)
     var showSyncExitBlockedDialog by mutableStateOf(false)
+    var autoCheckUpdates by mutableStateOf(true)
+    var isCheckingForUpdates by mutableStateOf(false)
+    var updateCheckResult by mutableStateOf<UpdateCheckResult?>(null)
     var pendingSyncChangeCount by mutableStateOf(0)
     var themePreference by mutableStateOf(ThemePreference.SYSTEM)
     var languagePreference by mutableStateOf(LanguagePreference.SYSTEM)

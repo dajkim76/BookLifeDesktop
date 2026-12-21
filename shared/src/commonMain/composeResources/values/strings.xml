@@ -205,6 +205,17 @@
     <string name="bl_menu_split_view">Split View</string>
     <string name="bl_menu_toggle_inspector">Toggle Inspector</string>
     <string name="bl_menu_preferences">Preferences...</string>
+    <string name="bl_menu_check_updates">Check for Updates</string>
+    <string name="bl_update_section_title">Updates</string>
+    <string name="bl_update_current_version">Current version: v%1$s</string>
+    <string name="bl_update_auto_check_24h">Automatically check for updates every 24 hours</string>
+    <string name="bl_update_available_title">Update Available</string>
+    <string name="bl_update_available_msg">A new version (v%1$s) is available. (Current: v%2$s)</string>
+    <string name="bl_update_download">Download</string>
+    <string name="bl_update_up_to_date_title">Up to Date</string>
+    <string name="bl_update_up_to_date_msg">You are using the latest version (v%1$s).</string>
+    <string name="bl_update_failed_title">Update Check Failed</string>
+    <string name="bl_update_failed_msg">Unable to check for updates. (%1$s)</string>
 
     <!-- Read States & Theme -->
     <string name="bl_read_state_reading">Reading</string>

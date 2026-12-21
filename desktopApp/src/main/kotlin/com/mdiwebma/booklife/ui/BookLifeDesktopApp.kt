@@ -64,7 +64,10 @@ import com.mdiwebma.writer.image.createWriterImageLoader
 import com.mdiwebma.writer.registerDefaultMarkdownHandler
 import com.mdiwebma.writer.settings.WriterSettingsDialog
 import com.mdiwebma.booklife.sync.DesktopSyncManager
+import com.mdiwebma.booklife.update.UpdateCheckResult
 import kotlinx.coroutines.launch
+import java.awt.Desktop
+import java.net.URI
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_add_book
@@ -124,6 +127,13 @@ import writer.shared.generated.resources.bl_sync_now
 import writer.shared.generated.resources.bl_syncing
 import writer.shared.generated.resources.bl_close
 import writer.shared.generated.resources.bl_unfavorite
+import writer.shared.generated.resources.bl_update_available_msg
+import writer.shared.generated.resources.bl_update_available_title
+import writer.shared.generated.resources.bl_update_download
+import writer.shared.generated.resources.bl_update_failed_msg
+import writer.shared.generated.resources.bl_update_failed_title
+import writer.shared.generated.resources.bl_update_up_to_date_msg
+import writer.shared.generated.resources.bl_update_up_to_date_title
 import writer.shared.generated.resources.bl_write_today_diary
 
 @Composable
@@ -131,6 +141,7 @@ fun BookLifeDesktopApp(
     state: BookLifeAppState,
     syncManager: DesktopSyncManager,
     onOpenExternalEditor: () -> Unit,
+    onCheckForUpdates: () -> Unit = {},
 ) {
     val isDark = when (state.themePreference) {
         ThemePreference.SYSTEM -> isSystemInDarkTheme()
@@ -460,8 +471,68 @@ fun BookLifeDesktopApp(
             BookLifeSettingsDialog(
                 state = state,
                 syncManager = syncManager,
+                onCheckForUpdates = onCheckForUpdates,
                 onDismiss = { state.showSettingsDialog = false },
             )
+        }
+
+        state.updateCheckResult?.let { result ->
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    val baseMsg = stringResource(
+                        Res.string.bl_update_available_msg,
+                        result.latestVersion,
+                        result.currentVersion,
+                    )
+                    val fullMsg = if (result.notes.isNotBlank()) "$baseMsg\n\n${result.notes.trim()}" else baseMsg
+                    AlertDialog(
+                        onDismissRequest = { state.updateCheckResult = null },
+                        title = { Text(stringResource(Res.string.bl_update_available_title)) },
+                        text = { Text(fullMsg) },
+                        confirmButton = {
+                            Button(onClick = {
+                                runCatching {
+                                    if (Desktop.isDesktopSupported()) {
+                                        Desktop.getDesktop().browse(URI(result.downloadUrl))
+                                    }
+                                }
+                                state.updateCheckResult = null
+                            }) {
+                                Text(stringResource(Res.string.bl_update_download))
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { state.updateCheckResult = null }) {
+                                Text(stringResource(Res.string.bl_close))
+                            }
+                        },
+                    )
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    AlertDialog(
+                        onDismissRequest = { state.updateCheckResult = null },
+                        title = { Text(stringResource(Res.string.bl_update_up_to_date_title)) },
+                        text = { Text(stringResource(Res.string.bl_update_up_to_date_msg, result.currentVersion)) },
+                        confirmButton = {
+                            Button(onClick = { state.updateCheckResult = null }) {
+                                Text(stringResource(Res.string.bl_close))
+                            }
+                        },
+                    )
+                }
+                is UpdateCheckResult.Failed -> {
+                    AlertDialog(
+                        onDismissRequest = { state.updateCheckResult = null },
+                        title = { Text(stringResource(Res.string.bl_update_failed_title)) },
+                        text = { Text(stringResource(Res.string.bl_update_failed_msg, result.message)) },
+                        confirmButton = {
+                            Button(onClick = { state.updateCheckResult = null }) {
+                                Text(stringResource(Res.string.bl_close))
+                            }
+                        },
+                    )
+                }
+            }
         }
 
         if (state.showMarkdownEditorSettingsDialog) {

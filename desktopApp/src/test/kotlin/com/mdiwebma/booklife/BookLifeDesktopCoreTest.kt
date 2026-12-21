@@ -332,6 +332,47 @@ class BookLifeDesktopCoreTest {
         }
     }
 
+    @Test
+    fun `category ordering uses updated_time fractional index with favorites on top and preserves order on rename`() {
+        val dir = tempFolder.newFolder("category_order")
+        BookLifeDatabase.open(dir).use { db ->
+            val repo = BookLifeRepository(db)
+            val gap = com.mdiwebma.gsync.FractionalIndex.DEFAULT_GAP
+
+            val c1 = repo.createCategory("소설")
+            val c2 = repo.createCategory("역사")
+            val c3 = repo.createCategory("과학")
+            assertEquals(listOf(0L, gap, gap * 2), listOf(c1.updatedTime, c2.updatedTime, c3.updatedTime))
+
+            // 이름 변경 및 즐겨찾기 토글 시 updated_time(순서)이 덮어써지지 않아야 함
+            repo.renameSetting(c2.id, "세계사")
+            val afterRename = repo.listCategories()
+            assertEquals(listOf(0L, gap, gap * 2), afterRename.map { it.updatedTime })
+            assertEquals(listOf("소설", "세계사", "과학"), afterRename.map { it.name })
+
+            // 즐겨찾기 시 목록(listCategories)에서는 맨 위로 올라오되, 관리창 순서(listCategoriesByOrder)와 updated_time은 유지
+            repo.toggleSettingFavorite(c3.id, true)
+            Thread.sleep(2)
+            repo.toggleSettingFavorite(c1.id, true)
+            val afterFavList = repo.listCategories()
+            // 가장 최근에 즐겨찾기한 c1(소설)이 c3(과학)보다 위
+            assertEquals(listOf("소설", "과학", "세계사"), afterFavList.map { it.name })
+            assertTrue(afterFavList[0].favoriteValue > afterFavList[1].favoriteValue)
+            assertEquals(0L, afterFavList[2].favoriteValue)
+            assertEquals(listOf(0L, gap * 2, gap), afterFavList.map { it.updatedTime })
+            assertEquals(listOf("소설", "세계사", "과학"), repo.listCategoriesByOrder().map { it.name })
+
+            // 관리창 단일 순서 공간에서 이동: '세계사'(index 1)를 맨 앞(index 0)으로 이동 -> -gap으로 단일 레코드만 change_log에 기록
+            val store = com.mdiwebma.gsync.sql.GSyncStore(db.driver)
+            store.resetTriggerSuppress()
+            val afterMove = repo.moveCategory(c2.id, targetIndex = 0)
+            assertEquals(listOf("세계사", "소설", "과학"), afterMove.map { it.name })
+            assertEquals(listOf(-gap, 0L, gap * 2), afterMove.map { it.updatedTime })
+            assertEquals(listOf("소설", "과학", "세계사"), repo.listCategories().map { it.name })
+            assertEquals(listOf(c2.syncId), store.getPendingChanges().map { it.syncId })
+        }
+    }
+
     private class InMemorySyncStorage : SyncStorageProvider {
         private val files = LinkedHashMap<String, ByteArray>()
 

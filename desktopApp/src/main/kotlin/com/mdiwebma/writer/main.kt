@@ -34,6 +34,7 @@ import com.mdiwebma.booklife.ui.AllBookNotesSortOrder
 import com.mdiwebma.booklife.ui.BookLifeAppState
 import com.mdiwebma.booklife.ui.BookLifeDesktopApp
 import com.mdiwebma.booklife.ui.BookNoteSortOrder
+import com.mdiwebma.booklife.ui.BookshelfLayerTab
 import com.mdiwebma.booklife.ui.CollectionSortOrder
 import com.mdiwebma.booklife.ui.LanguagePreference
 import com.mdiwebma.booklife.ui.NavSection
@@ -112,6 +113,10 @@ fun main(args: Array<String>) = application {
             if (prefs.hasKey("booklife_ui_font_scale")) {
                 uiFontScale = prefs.getFloat("booklife_ui_font_scale", 1.0f).coerceIn(0.8f, 1.5f)
             }
+            val savedBookshelfLayerTab = prefs.getStringOrNull("booklife_bookshelf_layer_tab")
+            BookshelfLayerTab.entries.firstOrNull { it.name == savedBookshelfLayerTab }?.let {
+                bookshelfLayerTab = it
+            }
             val savedBookshelfSort = prefs.getStringOrNull("booklife_bookshelf_sort")
             CollectionSortOrder.entries.firstOrNull { it.name == savedBookshelfSort }?.let {
                 bookshelfSortOrder = it
@@ -179,6 +184,11 @@ fun main(args: Array<String>) = application {
     LaunchedEffect(appState) {
         snapshotFlow { appState.uiFontScale }.collectLatest { scale ->
             prefs.putFloat("booklife_ui_font_scale", scale)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.bookshelfLayerTab }.collectLatest { tab ->
+            prefs.putString("booklife_bookshelf_layer_tab", tab.name)
         }
     }
     LaunchedEffect(appState) {

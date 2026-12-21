@@ -75,15 +75,15 @@ class BookLifeRepository(
 
     fun renameSetting(id: Long, newName: String) {
         driver.exec(
-            "UPDATE main_settings SET name = ?, updated_time = ? WHERE id = ?",
-            arrayOf(newName.trim(), System.currentTimeMillis(), id),
+            "UPDATE main_settings SET name = ? WHERE id = ?",
+            arrayOf(newName.trim(), id),
         )
     }
 
     fun toggleSettingFavorite(id: Long, favorite: Boolean) {
         driver.exec(
-            "UPDATE main_settings SET favorite = ?, updated_time = ? WHERE id = ?",
-            arrayOf(if (favorite) 1L else 0L, System.currentTimeMillis(), id),
+            "UPDATE main_settings SET favorite = ? WHERE id = ?",
+            arrayOf(if (favorite) System.currentTimeMillis() else 0L, id),
         )
     }
 
@@ -1144,20 +1144,77 @@ class BookLifeRepository(
 
     // ==================== Categories ====================
 
-    fun listCategories(): List<SettingRecord> = listSettingsByType(BookLifeConst.TYPE_CATEGORY)
+    fun listCategories(): List<SettingRecord> = driver.query(
+        """
+        SELECT id, sync_id, created_time, updated_time, type, name, `key`, value, info, favorite
+        FROM main_settings
+        WHERE type = ?
+        ORDER BY favorite DESC, updated_time ASC, created_time ASC, sync_id ASC
+        """.trimIndent(),
+        arrayOf(BookLifeConst.TYPE_CATEGORY),
+        ::mapSetting,
+    )
+
+    /** 관리창 전용: 즐겨찾기 여부와 무관하게 단일 `updated_time` FractionalIndex 순서로 조회한다. */
+    fun listCategoriesByOrder(): List<SettingRecord> = driver.query(
+        """
+        SELECT id, sync_id, created_time, updated_time, type, name, `key`, value, info, favorite
+        FROM main_settings
+        WHERE type = ?
+        ORDER BY updated_time ASC, created_time ASC, sync_id ASC
+        """.trimIndent(),
+        arrayOf(BookLifeConst.TYPE_CATEGORY),
+        ::mapSetting,
+    )
 
     fun createCategory(name: String): SettingRecord {
         val now = System.currentTimeMillis()
         val syncId = SyncIdGenerator.newId(now)
         val token = BookLifeConst.CATEGORY_PREFIX + SyncIdGenerator.newId(now)
+        val order = FractionalIndex.nextOrder(listCategoriesByOrder().map { it.updatedTime })
         val id = driver.insertAndReturnId(
             """
             INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
             VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, 0)
             """.trimIndent(),
-            arrayOf(syncId, now, now, BookLifeConst.TYPE_CATEGORY, name.trim(), token),
+            arrayOf(syncId, now, order, BookLifeConst.TYPE_CATEGORY, name.trim(), token),
         )
-        return SettingRecord(id, syncId, now, now, BookLifeConst.TYPE_CATEGORY, name.trim(), null, token, null, 0L)
+        return SettingRecord(id, syncId, now, order, BookLifeConst.TYPE_CATEGORY, name.trim(), null, token, null, 0L)
+    }
+
+    /**
+     * 분류의 `updated_time` 순서를 [targetIndex] 위치로 이동한다 (즐겨찾기 여부와 무관한 단일 순서 공간).
+     * 평소에는 이동한 단일 레코드의 `updated_time`만 갱신하고, 간격 고갈 시에만 전체를 재할당한다.
+     */
+    fun moveCategory(categoryId: Long, targetIndex: Int): List<SettingRecord> {
+        val current = listCategoriesByOrder()
+        val fromIndex = current.indexOfFirst { it.id == categoryId }
+        if (fromIndex < 0 || current.size <= 1) return current
+        val clampedTo = targetIndex.coerceIn(0, current.lastIndex)
+        val reordered = current.toMutableList()
+        val moved = reordered.removeAt(fromIndex)
+        reordered.add(clampedTo, moved)
+
+        when (val plan = FractionalIndex.planMove(reordered.map { it.updatedTime }, movedIndex = clampedTo)) {
+            FractionalIndex.MovePlan.NoOp -> return current
+            is FractionalIndex.MovePlan.UpdateSingle -> {
+                driver.exec(
+                    "UPDATE main_settings SET updated_time = ? WHERE id = ? AND type = ?",
+                    arrayOf(plan.newOrder, moved.id, BookLifeConst.TYPE_CATEGORY),
+                )
+            }
+            is FractionalIndex.MovePlan.RebalanceAll -> {
+                driver.inTransaction {
+                    reordered.forEachIndexed { index, record ->
+                        driver.exec(
+                            "UPDATE main_settings SET updated_time = ? WHERE id = ? AND type = ?",
+                            arrayOf(plan.newOrders[index], record.id, BookLifeConst.TYPE_CATEGORY),
+                        )
+                    }
+                }
+            }
+        }
+        return listCategoriesByOrder()
     }
 
     fun listBooksByCategory(categoryToken: String): List<PostRecord> = driver.query(

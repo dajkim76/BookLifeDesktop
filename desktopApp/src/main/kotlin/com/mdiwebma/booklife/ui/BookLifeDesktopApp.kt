@@ -72,12 +72,14 @@ import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_add_book
 import writer.shared.generated.resources.bl_add_category_title
+import writer.shared.generated.resources.bl_add_short
 import writer.shared.generated.resources.bl_all_books
 import writer.shared.generated.resources.bl_all_writings
 import writer.shared.generated.resources.bl_bookshelf_tab
 import writer.shared.generated.resources.bl_cancel
 import writer.shared.generated.resources.bl_category_empty
 import writer.shared.generated.resources.bl_category_tab
+import writer.shared.generated.resources.bl_close
 import writer.shared.generated.resources.bl_create
 import writer.shared.generated.resources.bl_create_bookshelf_title
 import writer.shared.generated.resources.bl_create_folder_title
@@ -105,6 +107,8 @@ import writer.shared.generated.resources.bl_nav_diary
 import writer.shared.generated.resources.bl_nav_writing
 import writer.shared.generated.resources.bl_new_bookshelf
 import writer.shared.generated.resources.bl_new_category
+import writer.shared.generated.resources.bl_manage_categories
+import writer.shared.generated.resources.bl_no_categories
 import writer.shared.generated.resources.bl_new_folder
 import writer.shared.generated.resources.bl_new_writing
 import writer.shared.generated.resources.bl_today_diary
@@ -183,6 +187,7 @@ fun BookLifeDesktopApp(
         mutableStateOf<Pair<Int, Long>?>(null)
     }
     var newCollectionDialogType by remember { mutableStateOf<Int?>(null) } // TYPE_BOOKSHELF, TYPE_FOLDER, TYPE_CATEGORY
+    var showManageCategoriesDialog by remember { mutableStateOf(false) }
     var renamingSetting by remember { mutableStateOf<SettingRecord?>(null) }
     var pendingDeleteSetting by remember { mutableStateOf<SettingRecord?>(null) }
 
@@ -321,6 +326,7 @@ fun BookLifeDesktopApp(
                                             isDark = isDark,
                                             onAddBookshelf = { newCollectionDialogType = BookLifeConst.TYPE_BOOKSHELF },
                                             onAddCategory = { newCollectionDialogType = BookLifeConst.TYPE_CATEGORY },
+                                            onManageCategories = { showManageCategoriesDialog = true },
                                             onAddFolder = { newCollectionDialogType = BookLifeConst.TYPE_FOLDER },
                                             onRenameSetting = { renamingSetting = it },
                                             onDeleteSetting = { pendingDeleteSetting = it },
@@ -718,6 +724,37 @@ fun BookLifeDesktopApp(
             )
         }
 
+        if (showManageCategoriesDialog) {
+            val orderedCategories = remember(state.categories) {
+                state.repository.listCategoriesByOrder()
+            }
+            CategoryManageDialog(
+                categories = orderedCategories,
+                onAdd = { name ->
+                    state.repository.createCategory(name)
+                    state.reloadAll()
+                },
+                onRename = { id, newName ->
+                    state.repository.renameSetting(id, newName)
+                    state.reloadAll()
+                },
+                onToggleFavorite = { id, favorite ->
+                    state.repository.toggleSettingFavorite(id, favorite)
+                    state.reloadAll()
+                },
+                onDelete = { target ->
+                    state.repository.deleteSetting(target.id)
+                    if (state.selectedCategoryFilter == target.value) state.selectedCategoryFilter = null
+                    state.reloadAll()
+                },
+                onMove = { id, targetIndex ->
+                    state.repository.moveCategory(id, targetIndex)
+                    state.reloadAll()
+                },
+                onDismiss = { showManageCategoriesDialog = false },
+            )
+        }
+
         pendingDeleteSetting?.let { target ->
             val (delTitle, delMsg) = when (target.type) {
                 BookLifeConst.TYPE_BOOKSHELF -> stringResource(Res.string.bl_delete_bookshelf_title) to
@@ -909,6 +946,7 @@ private fun SidebarOverlayPanel(
     isDark: Boolean,
     onAddBookshelf: () -> Unit,
     onAddCategory: () -> Unit,
+    onManageCategories: () -> Unit,
     onAddFolder: () -> Unit,
     onRenameSetting: (SettingRecord) -> Unit,
     onDeleteSetting: (SettingRecord) -> Unit,
@@ -1107,7 +1145,9 @@ private fun SidebarOverlayPanel(
                             )
                             HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 6.dp))
 
-                            state.categories.forEach { cat ->
+                            state.categories
+                                .filter { (counts.categoryCounts[it.value] ?: 0) > 0 }
+                                .forEach { cat ->
                                 OverlaySettingRow(
                                     setting = cat,
                                     icon = "🏷",
@@ -1138,6 +1178,13 @@ private fun SidebarOverlayPanel(
                                 textColor = Color(0xFF8AB4F8),
                                 selectedBg = selectedBg,
                                 onClick = onAddCategory,
+                            )
+                            OverlayItemRow(
+                                label = stringResource(Res.string.bl_manage_categories),
+                                selected = false,
+                                textColor = contentSecondary,
+                                selectedBg = selectedBg,
+                                onClick = onManageCategories,
                             )
                         }
                     }
@@ -1517,6 +1564,185 @@ internal fun PostSortIconButton(
                     },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun CategoryManageDialog(
+    categories: List<SettingRecord>,
+    onAdd: (name: String) -> Unit,
+    onRename: (id: Long, newName: String) -> Unit,
+    onToggleFavorite: (id: Long, favorite: Boolean) -> Unit,
+    onDelete: (SettingRecord) -> Unit,
+    onMove: (id: Long, targetIndex: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var orderedCategories by remember(categories) { mutableStateOf(categories) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var renamingCategory by remember { mutableStateOf<SettingRecord?>(null) }
+    var deletingCategory by remember { mutableStateOf<SettingRecord?>(null) }
+
+    ResizableBookLifeDialogWindow(
+        title = stringResource(Res.string.bl_manage_categories),
+        prefKeyPrefix = "dialog_category_manage",
+        defaultWidth = 480.dp,
+        defaultHeight = 460.dp,
+        minWidth = 360.dp,
+        minHeight = 300.dp,
+        onCloseRequest = onDismiss,
+        actions = {
+            TextButton(onClick = { showAddDialog = true }) {
+                Text(stringResource(Res.string.bl_add_short))
+            }
+            Spacer(Modifier.weight(1f))
+            Button(onClick = onDismiss) {
+                Text(stringResource(Res.string.bl_close))
+            }
+        },
+    ) {
+        if (orderedCategories.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(Res.string.bl_no_categories),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            DragReorderColumn(
+                items = orderedCategories,
+                itemKey = { it.id },
+                spacing = 6.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                onMove = { from, to ->
+                    orderedCategories = orderedCategories.toMutableList().also { list ->
+                        val moved = list.removeAt(from)
+                        list.add(to, moved)
+                    }
+                },
+                onDragEnd = { movedKey, _, finalIndex ->
+                    onMove(movedKey as Long, finalIndex)
+                },
+            ) { _, cat, isDragging, dragHandleModifier ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    tonalElevation = if (isDragging) 4.dp else 1.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = if (cat.isFavorite) "★" else "☆",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (cat.isFavorite) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .clickable { onToggleFavorite(cat.id, !cat.isFavorite) }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        )
+                        Text(
+                            text = cat.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { renamingCategory = cat }) {
+                            Text(stringResource(Res.string.bl_rename), style = MaterialTheme.typography.labelSmall)
+                        }
+                        TextButton(onClick = { deletingCategory = cat }) {
+                            Text(
+                                stringResource(Res.string.bl_delete),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        DragHandleDots(modifier = dragHandleModifier)
+                    }
+                }
+            }
+        }
+
+        if (showAddDialog) {
+            var nameDraft by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { showAddDialog = false },
+                title = { Text(stringResource(Res.string.bl_add_category_title)) },
+                text = {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { nameDraft = it },
+                        placeholder = { Text(stringResource(Res.string.bl_enter_name_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = nameDraft.isNotBlank(),
+                        onClick = {
+                            onAdd(nameDraft.trim())
+                            showAddDialog = false
+                        },
+                    ) { Text(stringResource(Res.string.bl_create)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddDialog = false }) { Text(stringResource(Res.string.bl_cancel)) }
+                },
+            )
+        }
+
+        renamingCategory?.let { target ->
+            var nameDraft by remember(target.id) { mutableStateOf(target.name) }
+            AlertDialog(
+                onDismissRequest = { renamingCategory = null },
+                title = { Text(stringResource(Res.string.bl_rename_title)) },
+                text = {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { nameDraft = it },
+                        placeholder = { Text(stringResource(Res.string.bl_enter_name_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = nameDraft.isNotBlank(),
+                        onClick = {
+                            onRename(target.id, nameDraft.trim())
+                            renamingCategory = null
+                        },
+                    ) { Text(stringResource(Res.string.bl_save)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { renamingCategory = null }) { Text(stringResource(Res.string.bl_cancel)) }
+                },
+            )
+        }
+
+        deletingCategory?.let { target ->
+            DeleteConfirmDialog(
+                title = stringResource(Res.string.bl_delete_category_title),
+                message = stringResource(Res.string.bl_delete_category_msg, target.name),
+                onConfirm = {
+                    onDelete(target)
+                    deletingCategory = null
+                },
+                onDismiss = { deletingCategory = null },
+            )
         }
     }
 }

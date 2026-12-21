@@ -532,6 +532,7 @@
     <string name="bl_bookshelf_tab">Tag</string>
     <string name="bl_category_tab">Category</string>
     <string name="bl_new_category">+ New Category</string>
+    <string name="bl_manage_categories">Manage Categories</string>
     <string name="bl_delete_bookshelf_title">Delete Tag</string>
     <string name="bl_delete_bookshelf_msg">Delete tag '%1$s'?</string>
     <string name="bl_delete_folder_title">Delete Tag</string>

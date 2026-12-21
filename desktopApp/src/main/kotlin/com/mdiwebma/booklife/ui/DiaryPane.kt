@@ -1560,7 +1560,7 @@ private data class EditableDiaryItem(val rowId: Long, val data: DiaryItemData)
 private data class EditableCheckItem(val rowId: Long, val data: DiaryCheckItemData)
 
 @Composable
-private fun DragHandleDots(modifier: Modifier = Modifier) {
+internal fun DragHandleDots(modifier: Modifier = Modifier) {
     val dotColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
     Column(
         modifier = modifier
@@ -1578,7 +1578,7 @@ private fun DragHandleDots(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun <T> DragReorderColumn(
+internal fun <T> DragReorderColumn(
     items: List<T>,
     itemKey: (T) -> Any,
     spacing: Dp = 6.dp,

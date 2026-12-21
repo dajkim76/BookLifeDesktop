@@ -532,6 +532,7 @@
     <string name="bl_bookshelf_tab">태그</string>
     <string name="bl_category_tab">분류</string>
     <string name="bl_new_category">+ 새 분류</string>
+    <string name="bl_manage_categories">분류 관리</string>
     <string name="bl_delete_bookshelf_title">태그 삭제</string>
     <string name="bl_delete_bookshelf_msg">'%1$s' 태그를 삭제하시겠습니까?</string>
     <string name="bl_delete_folder_title">태그 삭제</string>

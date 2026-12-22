@@ -167,6 +167,7 @@ class BookLifeAppState(
     var activeSidebarLayer by mutableStateOf<SidebarOverlayLayer?>(null)
     var bookshelfLayerTab by mutableStateOf(BookshelfLayerTab.BOOKSHELF)
     var bookshelfSortOrder by mutableStateOf(CollectionSortOrder.OLDEST)
+    var categorySortOrder by mutableStateOf(CollectionSortOrder.CUSTOM)
     var folderSortOrder by mutableStateOf(CollectionSortOrder.OLDEST)
     var bookSortOrder by mutableStateOf(PostSortOrder.RECENT_UPDATED)
     var writingSortOrder by mutableStateOf(PostSortOrder.RECENT_UPDATED)

@@ -121,6 +121,10 @@ fun main(args: Array<String>) = application {
             CollectionSortOrder.entries.firstOrNull { it.name == savedBookshelfSort }?.let {
                 bookshelfSortOrder = it
             }
+            val savedCategorySort = prefs.getStringOrNull("booklife_category_sort")
+            CollectionSortOrder.entries.firstOrNull { it.name == savedCategorySort }?.let {
+                categorySortOrder = it
+            }
             val savedFolderSort = prefs.getStringOrNull("booklife_folder_sort")
             CollectionSortOrder.entries.firstOrNull { it.name == savedFolderSort }?.let {
                 folderSortOrder = it
@@ -194,6 +198,11 @@ fun main(args: Array<String>) = application {
     LaunchedEffect(appState) {
         snapshotFlow { appState.bookshelfSortOrder }.collectLatest { order ->
             prefs.putString("booklife_bookshelf_sort", order.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { appState.categorySortOrder }.collectLatest { order ->
+            prefs.putString("booklife_category_sort", order.name)
         }
     }
     LaunchedEffect(appState) {

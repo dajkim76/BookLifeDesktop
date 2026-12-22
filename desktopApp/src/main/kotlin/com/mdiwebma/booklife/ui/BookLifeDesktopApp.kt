@@ -1053,13 +1053,21 @@ private fun SidebarOverlayPanel(
                             onClick = { state.bookshelfLayerTab = BookshelfLayerTab.CATEGORY },
                             modifier = Modifier.weight(1f),
                         )
-                        if (state.bookshelfLayerTab == BookshelfLayerTab.BOOKSHELF) {
-                            OverlaySortIconButton(
-                                currentOrder = state.bookshelfSortOrder,
-                                onSelectOrder = { state.bookshelfSortOrder = it },
-                                tint = contentSecondary,
-                            )
-                        }
+                        OverlaySortIconButton(
+                            currentOrder = if (state.bookshelfLayerTab == BookshelfLayerTab.BOOKSHELF) {
+                                state.bookshelfSortOrder
+                            } else {
+                                state.categorySortOrder
+                            },
+                            onSelectOrder = { order ->
+                                if (state.bookshelfLayerTab == BookshelfLayerTab.BOOKSHELF) {
+                                    state.bookshelfSortOrder = order
+                                } else {
+                                    state.categorySortOrder = order
+                                }
+                            },
+                            tint = contentSecondary,
+                        )
                         Text(
                             text = "✕",
                             color = contentSecondary,
@@ -1206,7 +1214,10 @@ private fun SidebarOverlayPanel(
                             )
                             HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 6.dp))
 
-                            state.categories
+                            val sortedCategories = remember(state.categories, state.categorySortOrder) {
+                                state.categories.sortedByCollectionOrder(state.categorySortOrder)
+                            }
+                            sortedCategories
                                 .filter { (counts.categoryCounts[it.value] ?: 0) > 0 }
                                 .forEach { cat ->
                                 OverlaySettingRow(

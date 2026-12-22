@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mdiwebma.booklife.config.BookLifeBuildConfig
@@ -164,10 +165,13 @@ fun BookLifeSettingsDialog(
                             onClick = { state.requestLeaveIfDirty { syncManager.startSyncInBackground() } },
                         ) {
                             val syncLabel = if (syncState.isSyncing) {
-                                val base = stringResource(Res.string.bl_sync_in_progress)
-                                if (syncState.totalFiles > 0) "$base (${syncState.completedFiles}/${syncState.totalFiles})" else base
+                                syncProgressText(
+                                    base = stringResource(Res.string.bl_sync_in_progress),
+                                    completed = syncState.completedFiles,
+                                    total = syncState.totalFiles,
+                                )
                             } else {
-                                stringResource(Res.string.bl_sync_now_btn)
+                                AnnotatedString(stringResource(Res.string.bl_sync_now_btn))
                             }
                             Text(syncLabel)
                         }

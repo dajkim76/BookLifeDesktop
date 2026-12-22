@@ -1430,7 +1430,7 @@ fun DiaryRoutineInspectorPane(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     state.routines.forEach { routine ->
-                        val routineColorInt = routine.updatedTime.toInt()
+                        val routineColorInt = routine.favoriteValue.toInt()
                         val hasRoutineColor = routineColorInt != 0
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -1758,7 +1758,7 @@ private fun RoutineManageDialog(
                         onMove(movedKey as Long, finalIndex)
                     },
                 ) { _, routine, isDragging, dragHandleModifier ->
-                    val colorInt = routine.updatedTime.toInt()
+                    val colorInt = routine.favoriteValue.toInt()
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         tonalElevation = if (isDragging) 4.dp else 1.dp,
@@ -1847,7 +1847,7 @@ private fun RoutineManageDialog(
             confirmLabel = stringResource(Res.string.bl_save),
             initialName = target.name,
             initialTags = target.value,
-            initialColorInt = target.updatedTime.toInt(),
+            initialColorInt = target.favoriteValue.toInt(),
             onConfirm = { name, tags, colorInt ->
                 onUpdate(target.id, name, tags, colorInt)
                 editingRoutine = null

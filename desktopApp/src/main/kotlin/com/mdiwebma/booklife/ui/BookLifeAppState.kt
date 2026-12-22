@@ -51,6 +51,7 @@ enum class CollectionSortOrder {
     OLDEST,
     NEWEST,
     NAME,
+    CUSTOM,
 }
 
 enum class PostSortOrder {
@@ -101,18 +102,24 @@ fun List<CommentRecord>.sortedByBookNoteOrder(order: BookNoteSortOrder): List<Co
 
 fun List<SettingRecord>.sortedByCollectionOrder(order: CollectionSortOrder): List<SettingRecord> = when (order) {
     CollectionSortOrder.OLDEST -> sortedWith(
-        compareByDescending<SettingRecord> { it.isFavorite }
+        compareByDescending<SettingRecord> { it.favoriteValue }
             .thenBy { it.createdTime }
             .thenBy { it.id },
     )
     CollectionSortOrder.NEWEST -> sortedWith(
-        compareByDescending<SettingRecord> { it.isFavorite }
+        compareByDescending<SettingRecord> { it.favoriteValue }
             .thenByDescending { it.createdTime }
             .thenByDescending { it.id },
     )
     CollectionSortOrder.NAME -> sortedWith(
-        compareByDescending<SettingRecord> { it.isFavorite }
+        compareByDescending<SettingRecord> { it.favoriteValue }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
+    )
+    CollectionSortOrder.CUSTOM -> sortedWith(
+        compareByDescending<SettingRecord> { it.isFavorite }
+            .thenBy { it.updatedTime }
+            .thenBy { it.createdTime }
+            .thenBy { it.syncId },
     )
 }
 

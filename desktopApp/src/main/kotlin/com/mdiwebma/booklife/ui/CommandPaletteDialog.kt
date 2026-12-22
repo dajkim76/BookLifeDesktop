@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +69,10 @@ fun CommandPaletteDialog(
 ) {
     var query by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
+    val density = LocalDensity.current
+    val maxListHeight = 380.dp
+    var maxListHeightPx by remember { mutableStateOf(0) }
+    val minListHeight = with(density) { maxListHeightPx.toDp() }.coerceAtMost(maxListHeight)
 
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
@@ -190,7 +196,12 @@ fun CommandPaletteDialog(
         },
         text = {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { size ->
+                        if (size.height > maxListHeightPx) maxListHeightPx = size.height
+                    }
+                    .heightIn(min = minListHeight, max = maxListHeight),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (entries.isEmpty()) {

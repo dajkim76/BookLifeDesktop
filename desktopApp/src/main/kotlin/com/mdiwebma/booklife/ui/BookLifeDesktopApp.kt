@@ -52,8 +52,13 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import coil3.compose.setSingletonImageLoaderFactory
@@ -106,7 +111,6 @@ import writer.shared.generated.resources.bl_nav_calendar
 import writer.shared.generated.resources.bl_nav_diary
 import writer.shared.generated.resources.bl_nav_writing
 import writer.shared.generated.resources.bl_new_bookshelf
-import writer.shared.generated.resources.bl_new_category
 import writer.shared.generated.resources.bl_manage_categories
 import writer.shared.generated.resources.bl_no_categories
 import writer.shared.generated.resources.bl_new_folder
@@ -119,6 +123,8 @@ import writer.shared.generated.resources.bl_save
 import writer.shared.generated.resources.bl_search_cmd_k
 import writer.shared.generated.resources.bl_settings
 import writer.shared.generated.resources.bl_sign_in
+import writer.shared.generated.resources.bl_sort_custom
+import writer.shared.generated.resources.bl_change_order
 import writer.shared.generated.resources.bl_sort_name
 import writer.shared.generated.resources.bl_sort_newest
 import writer.shared.generated.resources.bl_sort_oldest
@@ -144,6 +150,16 @@ import writer.shared.generated.resources.bl_update_failed_title
 import writer.shared.generated.resources.bl_update_up_to_date_msg
 import writer.shared.generated.resources.bl_update_up_to_date_title
 import writer.shared.generated.resources.bl_write_today_diary
+
+internal fun syncProgressText(base: String, completed: Int, total: Int): AnnotatedString = buildAnnotatedString {
+    append(base)
+    if (total > 0) {
+        append(" ")
+        withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
+            append("($completed/$total)")
+        }
+    }
+}
 
 @Composable
 fun BookLifeDesktopApp(
@@ -188,6 +204,7 @@ fun BookLifeDesktopApp(
     }
     var newCollectionDialogType by remember { mutableStateOf<Int?>(null) } // TYPE_BOOKSHELF, TYPE_FOLDER, TYPE_CATEGORY
     var showManageCategoriesDialog by remember { mutableStateOf(false) }
+    var reorderDialogType by remember { mutableStateOf<Int?>(null) } // TYPE_BOOKSHELF, TYPE_FOLDER
     var renamingSetting by remember { mutableStateOf<SettingRecord?>(null) }
     var pendingDeleteSetting by remember { mutableStateOf<SettingRecord?>(null) }
 
@@ -258,12 +275,13 @@ fun BookLifeDesktopApp(
                             },
                         ) {
                             val label = when {
-                                syncState.isSyncing -> {
-                                    val base = stringResource(Res.string.bl_syncing)
-                                    if (syncState.totalFiles > 0) "$base (${syncState.completedFiles}/${syncState.totalFiles})" else base
-                                }
-                                syncState.isSignedIn -> stringResource(Res.string.bl_sync_now)
-                                else -> stringResource(Res.string.bl_sign_in)
+                                syncState.isSyncing -> syncProgressText(
+                                    base = stringResource(Res.string.bl_syncing),
+                                    completed = syncState.completedFiles,
+                                    total = syncState.totalFiles,
+                                )
+                                syncState.isSignedIn -> AnnotatedString(stringResource(Res.string.bl_sync_now))
+                                else -> AnnotatedString(stringResource(Res.string.bl_sign_in))
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -324,10 +342,9 @@ fun BookLifeDesktopApp(
                                             layer = overlayLayer,
                                             state = state,
                                             isDark = isDark,
-                                            onAddBookshelf = { newCollectionDialogType = BookLifeConst.TYPE_BOOKSHELF },
-                                            onAddCategory = { newCollectionDialogType = BookLifeConst.TYPE_CATEGORY },
                                             onManageCategories = { showManageCategoriesDialog = true },
-                                            onAddFolder = { newCollectionDialogType = BookLifeConst.TYPE_FOLDER },
+                                            onReorderBookshelves = { reorderDialogType = BookLifeConst.TYPE_BOOKSHELF },
+                                            onReorderFolders = { reorderDialogType = BookLifeConst.TYPE_FOLDER },
                                             onRenameSetting = { renamingSetting = it },
                                             onDeleteSetting = { pendingDeleteSetting = it },
                                             onDismiss = { state.activeSidebarLayer = null },
@@ -724,6 +741,51 @@ fun BookLifeDesktopApp(
             )
         }
 
+        reorderDialogType?.let { type ->
+            val items = remember(type, state.bookshelves, state.folders) {
+                state.repository.listSettingsByOrder(type)
+            }
+            val isBookshelf = type == BookLifeConst.TYPE_BOOKSHELF
+            CollectionOrderDialog(
+                title = stringResource(Res.string.bl_change_order),
+                prefKeyPrefix = if (isBookshelf) "dialog_bookshelf_order" else "dialog_folder_order",
+                addLabel = stringResource(if (isBookshelf) Res.string.bl_new_bookshelf else Res.string.bl_new_folder),
+                addDialogTitle = stringResource(if (isBookshelf) Res.string.bl_create_bookshelf_title else Res.string.bl_create_folder_title),
+                deleteDialogTitle = stringResource(if (isBookshelf) Res.string.bl_delete_bookshelf_title else Res.string.bl_delete_folder_title),
+                deleteDialogMessage = { target ->
+                    stringResource(if (isBookshelf) Res.string.bl_delete_bookshelf_msg else Res.string.bl_delete_folder_msg, target.name)
+                },
+                items = items,
+                onAdd = { name ->
+                    if (isBookshelf) {
+                        state.repository.createBookshelf(name)
+                    } else {
+                        state.repository.createFolder(name)
+                    }
+                    state.reloadAll()
+                },
+                onRename = { id, newName ->
+                    state.repository.renameSetting(id, newName)
+                    state.reloadAll()
+                },
+                onToggleFavorite = { id, favorite ->
+                    state.repository.toggleSettingFavorite(id, favorite)
+                    state.reloadAll()
+                },
+                onDelete = { target ->
+                    state.repository.deleteSetting(target.id)
+                    if (isBookshelf && state.selectedBookshelfFilter == target.value) state.selectedBookshelfFilter = null
+                    if (!isBookshelf && state.selectedFolderFilter == target.value) state.selectedFolderFilter = null
+                    state.reloadAll()
+                },
+                onMove = { id, targetIndex ->
+                    state.repository.moveSetting(type, id, targetIndex)
+                    state.reloadAll()
+                },
+                onDismiss = { reorderDialogType = null },
+            )
+        }
+
         if (showManageCategoriesDialog) {
             val orderedCategories = remember(state.categories) {
                 state.repository.listCategoriesByOrder()
@@ -944,10 +1006,9 @@ private fun SidebarOverlayPanel(
     layer: SidebarOverlayLayer,
     state: BookLifeAppState,
     isDark: Boolean,
-    onAddBookshelf: () -> Unit,
-    onAddCategory: () -> Unit,
     onManageCategories: () -> Unit,
-    onAddFolder: () -> Unit,
+    onReorderBookshelves: () -> Unit,
+    onReorderFolders: () -> Unit,
     onRenameSetting: (SettingRecord) -> Unit,
     onDeleteSetting: (SettingRecord) -> Unit,
     onDismiss: () -> Unit,
@@ -1108,11 +1169,11 @@ private fun SidebarOverlayPanel(
 
                             Spacer(Modifier.height(4.dp))
                             OverlayItemRow(
-                                label = stringResource(Res.string.bl_new_bookshelf),
+                                label = stringResource(Res.string.bl_change_order),
                                 selected = false,
                                 textColor = Color(0xFF8AB4F8),
                                 selectedBg = selectedBg,
-                                onClick = onAddBookshelf,
+                                onClick = onReorderBookshelves,
                             )
                         } else {
                             OverlayItemRow(
@@ -1173,16 +1234,9 @@ private fun SidebarOverlayPanel(
 
                             Spacer(Modifier.height(4.dp))
                             OverlayItemRow(
-                                label = stringResource(Res.string.bl_new_category),
-                                selected = false,
-                                textColor = Color(0xFF8AB4F8),
-                                selectedBg = selectedBg,
-                                onClick = onAddCategory,
-                            )
-                            OverlayItemRow(
                                 label = stringResource(Res.string.bl_manage_categories),
                                 selected = false,
-                                textColor = contentSecondary,
+                                textColor = Color(0xFF8AB4F8),
                                 selectedBg = selectedBg,
                                 onClick = onManageCategories,
                             )
@@ -1271,11 +1325,11 @@ private fun SidebarOverlayPanel(
 
                         Spacer(Modifier.height(4.dp))
                         OverlayItemRow(
-                            label = stringResource(Res.string.bl_new_folder),
+                            label = stringResource(Res.string.bl_change_order),
                             selected = false,
                             textColor = Color(0xFF8AB4F8),
                             selectedBg = selectedBg,
-                            onClick = onAddFolder,
+                            onClick = onReorderFolders,
                         )
                     }
                 }
@@ -1310,6 +1364,7 @@ private fun OverlaySortIconButton(
                 CollectionSortOrder.OLDEST to stringResource(Res.string.bl_sort_oldest),
                 CollectionSortOrder.NEWEST to stringResource(Res.string.bl_sort_newest),
                 CollectionSortOrder.NAME to stringResource(Res.string.bl_sort_name),
+                CollectionSortOrder.CUSTOM to stringResource(Res.string.bl_sort_custom),
             ).forEach { (order, label) ->
                 DropdownMenuItem(
                     text = {
@@ -1569,6 +1624,193 @@ internal fun PostSortIconButton(
 }
 
 @Composable
+private fun CollectionOrderDialog(
+    title: String,
+    prefKeyPrefix: String,
+    addLabel: String,
+    addDialogTitle: String,
+    deleteDialogTitle: String,
+    deleteDialogMessage: @Composable (SettingRecord) -> String,
+    items: List<SettingRecord>,
+    onAdd: (name: String) -> Unit,
+    onRename: (id: Long, newName: String) -> Unit,
+    onToggleFavorite: (id: Long, favorite: Boolean) -> Unit,
+    onDelete: (SettingRecord) -> Unit,
+    onMove: (id: Long, targetIndex: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var orderedItems by remember(items) { mutableStateOf(items) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var renamingItem by remember { mutableStateOf<SettingRecord?>(null) }
+    var deletingItem by remember { mutableStateOf<SettingRecord?>(null) }
+
+    ResizableBookLifeDialogWindow(
+        title = title,
+        prefKeyPrefix = prefKeyPrefix,
+        defaultWidth = 420.dp,
+        defaultHeight = 440.dp,
+        minWidth = 320.dp,
+        minHeight = 280.dp,
+        onCloseRequest = onDismiss,
+        actions = {
+            TextButton(onClick = { showAddDialog = true }) {
+                Text(addLabel)
+            }
+            Spacer(Modifier.weight(1f))
+            Button(onClick = onDismiss) {
+                Text(stringResource(Res.string.bl_close))
+            }
+        },
+    ) {
+        if (orderedItems.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "-",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            DragReorderColumn(
+                items = orderedItems,
+                itemKey = { it.id },
+                spacing = 6.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                onMove = { from, to ->
+                    orderedItems = orderedItems.toMutableList().also { list ->
+                        val moved = list.removeAt(from)
+                        list.add(to, moved)
+                    }
+                },
+                onDragEnd = { movedKey, _, finalIndex ->
+                    onMove(movedKey as Long, finalIndex)
+                },
+            ) { _, item, isDragging, dragHandleModifier ->
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    tonalElevation = if (isDragging) 4.dp else 1.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clickable { renamingItem = item }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = if (item.isFavorite) "★" else "☆",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (item.isFavorite) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { onToggleFavorite(item.id, !item.isFavorite) }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                        )
+                        Text(
+                            text = item.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = stringResource(Res.string.bl_delete),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { deletingItem = item }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                        DragHandleDots(modifier = dragHandleModifier)
+                    }
+                }
+            }
+        }
+
+        if (showAddDialog) {
+            var nameDraft by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { showAddDialog = false },
+                title = { Text(addDialogTitle) },
+                text = {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { nameDraft = it },
+                        placeholder = { Text(stringResource(Res.string.bl_enter_name_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = nameDraft.isNotBlank(),
+                        onClick = {
+                            onAdd(nameDraft.trim())
+                            showAddDialog = false
+                        },
+                    ) { Text(stringResource(Res.string.bl_create)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddDialog = false }) { Text(stringResource(Res.string.bl_cancel)) }
+                },
+            )
+        }
+
+        renamingItem?.let { target ->
+            var nameDraft by remember(target.id) { mutableStateOf(target.name) }
+            AlertDialog(
+                onDismissRequest = { renamingItem = null },
+                title = { Text(stringResource(Res.string.bl_rename_title)) },
+                text = {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { nameDraft = it },
+                        placeholder = { Text(stringResource(Res.string.bl_enter_name_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        enabled = nameDraft.isNotBlank(),
+                        onClick = {
+                            onRename(target.id, nameDraft.trim())
+                            renamingItem = null
+                        },
+                    ) { Text(stringResource(Res.string.bl_save)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { renamingItem = null }) { Text(stringResource(Res.string.bl_cancel)) }
+                },
+            )
+        }
+
+        deletingItem?.let { target ->
+            DeleteConfirmDialog(
+                title = deleteDialogTitle,
+                message = deleteDialogMessage(target),
+                onConfirm = {
+                    onDelete(target)
+                    deletingItem = null
+                },
+                onDismiss = { deletingItem = null },
+            )
+        }
+    }
+}
+
+@Composable
 private fun CategoryManageDialog(
     categories: List<SettingRecord>,
     onAdd: (name: String) -> Unit,
@@ -1639,7 +1881,9 @@ private fun CategoryManageDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .height(40.dp)
+                            .clickable { renamingCategory = cat }
+                            .padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -1648,8 +1892,9 @@ private fun CategoryManageDialog(
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (cat.isFavorite) Color(0xFFFFB300) else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
                                 .clickable { onToggleFavorite(cat.id, !cat.isFavorite) }
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
                         )
                         Text(
                             text = cat.name,
@@ -1659,16 +1904,15 @@ private fun CategoryManageDialog(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = { renamingCategory = cat }) {
-                            Text(stringResource(Res.string.bl_rename), style = MaterialTheme.typography.labelSmall)
-                        }
-                        TextButton(onClick = { deletingCategory = cat }) {
-                            Text(
-                                stringResource(Res.string.bl_delete),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
+                        Text(
+                            text = stringResource(Res.string.bl_delete),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { deletingCategory = cat }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
                         DragHandleDots(modifier = dragHandleModifier)
                     }
                 }

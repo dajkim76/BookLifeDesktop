@@ -300,35 +300,45 @@ class BookLifeDesktopCoreTest {
             val repo = BookLifeRepository(db)
             val gap = com.mdiwebma.gsync.FractionalIndex.DEFAULT_GAP
 
-            val r1 = repo.createRoutine("첫째", "t1")
-            val r2 = repo.createRoutine("둘째", "t2")
-            val r3 = repo.createRoutine("셋째", "t3")
-            assertEquals(listOf(0L, gap, gap * 2), listOf(r1.favoriteValue, r2.favoriteValue, r3.favoriteValue))
+            val r1 = repo.createRoutine("첫째", "t1", colorInt = 0xFF111111.toInt())
+            val r2 = repo.createRoutine("둘째", "t2", colorInt = 0xFF222222.toInt())
+            val r3 = repo.createRoutine("셋째", "t3", colorInt = 0xFF333333.toInt())
+            assertEquals(listOf(0L, gap, gap * 2), listOf(r1.updatedTime, r2.updatedTime, r3.updatedTime))
+            assertEquals(
+                listOf(0xFF111111.toInt().toLong(), 0xFF222222.toInt().toLong(), 0xFF333333.toInt().toLong()),
+                listOf(r1.favoriteValue, r2.favoriteValue, r3.favoriteValue),
+            )
 
             // gsync trigger 활성화 후 '셋째'를 맨 앞으로 이동 -> 음수(-gap)로 단일 레코드만 기록
             val store = com.mdiwebma.gsync.sql.GSyncStore(db.driver)
             store.resetTriggerSuppress()
             val afterHeadMove = repo.moveRoutine(r3.id, targetIndex = 0)
             assertEquals(listOf("셋째", "첫째", "둘째"), afterHeadMove.map { it.name })
-            assertEquals(listOf(-gap, 0L, gap), afterHeadMove.map { it.favoriteValue })
+            assertEquals(listOf(-gap, 0L, gap), afterHeadMove.map { it.updatedTime })
             assertEquals(listOf(r3.syncId), store.getPendingChanges().map { it.syncId })
 
             // '둘째'를 음수(-gap)와 0 사이로 이동 -> -gap/2
             val afterMidMove = repo.moveRoutine(r2.id, targetIndex = 1)
             assertEquals(listOf("셋째", "둘째", "첫째"), afterMidMove.map { it.name })
-            assertEquals(listOf(-gap, -gap / 2, 0L), afterMidMove.map { it.favoriteValue })
+            assertEquals(listOf(-gap, -gap / 2, 0L), afterMidMove.map { it.updatedTime })
+
+            // 컬러 수정 시 순서(updated_time)는 유지되고 favorite만 변경
+            repo.updateRoutine(r2.id, "둘째", "t2", 0xFF444444.toInt())
+            val afterColorUpdate = repo.listRoutines()
+            assertEquals(listOf("셋째", "둘째", "첫째"), afterColorUpdate.map { it.name })
+            assertEquals(0xFF444444.toInt().toLong(), afterColorUpdate[1].favoriteValue)
 
             // 인접 간격이 1(-1, 0)인 상태에서 사이 이동 시 전체 리밸런싱
-            db.driver.exec("UPDATE main_settings SET favorite = -1 WHERE id = ?", arrayOf(r3.id))
-            db.driver.exec("UPDATE main_settings SET favorite = 0 WHERE id = ?", arrayOf(r2.id))
-            db.driver.exec("UPDATE main_settings SET favorite = 10 WHERE id = ?", arrayOf(r1.id))
+            db.driver.exec("UPDATE main_settings SET updated_time = -1 WHERE id = ?", arrayOf(r3.id))
+            db.driver.exec("UPDATE main_settings SET updated_time = 0 WHERE id = ?", arrayOf(r2.id))
+            db.driver.exec("UPDATE main_settings SET updated_time = 10 WHERE id = ?", arrayOf(r1.id))
             val rebalanced = repo.moveRoutine(r1.id, targetIndex = 1)
             assertEquals(listOf("셋째", "첫째", "둘째"), rebalanced.map { it.name })
-            assertEquals(listOf(0L, gap, gap * 2), rebalanced.map { it.favoriteValue })
+            assertEquals(listOf(0L, gap, gap * 2), rebalanced.map { it.updatedTime })
 
             // 신규 루틴 추가 시 max + gap
             val added = repo.createRoutine("넷째", "t4")
-            assertEquals(gap * 3, added.favoriteValue)
+            assertEquals(gap * 3, added.updatedTime)
         }
     }
 
@@ -370,6 +380,38 @@ class BookLifeDesktopCoreTest {
             assertEquals(listOf(-gap, 0L, gap * 2), afterMove.map { it.updatedTime })
             assertEquals(listOf("소설", "과학", "세계사"), repo.listCategories().map { it.name })
             assertEquals(listOf(c2.syncId), store.getPendingChanges().map { it.syncId })
+        }
+    }
+
+    @Test
+    fun `bookshelf and folder ordering uses updated_time fractional index and preserves order on rename`() {
+        val dir = tempFolder.newFolder("collection_order")
+        BookLifeDatabase.open(dir).use { db ->
+            val repo = BookLifeRepository(db)
+            val gap = com.mdiwebma.gsync.FractionalIndex.DEFAULT_GAP
+
+            val s1 = repo.createBookshelf("책장1")
+            val s2 = repo.createBookshelf("책장2")
+            val s3 = repo.createBookshelf("책장3")
+            assertEquals(listOf(0L, gap, gap * 2), listOf(s1.updatedTime, s2.updatedTime, s3.updatedTime))
+
+            repo.renameSetting(s2.id, "책장2-수정")
+            val afterRename = repo.listSettingsByOrder(BookLifeConst.TYPE_BOOKSHELF)
+            assertEquals(listOf(0L, gap, gap * 2), afterRename.map { it.updatedTime })
+
+            val store = com.mdiwebma.gsync.sql.GSyncStore(db.driver)
+            store.resetTriggerSuppress()
+            val afterMove = repo.moveSetting(BookLifeConst.TYPE_BOOKSHELF, s3.id, targetIndex = 0)
+            assertEquals(listOf("책장3", "책장1", "책장2-수정"), afterMove.map { it.name })
+            assertEquals(listOf(-gap, 0L, gap), afterMove.map { it.updatedTime })
+            assertEquals(listOf(s3.syncId), store.getPendingChanges().map { it.syncId })
+
+            val f1 = repo.createFolder("폴더1")
+            val f2 = repo.createFolder("폴더2")
+            assertEquals(listOf(0L, gap), listOf(f1.updatedTime, f2.updatedTime))
+            val movedFolders = repo.moveSetting(BookLifeConst.TYPE_FOLDER, f2.id, targetIndex = 0)
+            assertEquals(listOf("폴더2", "폴더1"), movedFolders.map { it.name })
+            assertEquals(listOf(-gap, 0L), movedFolders.map { it.updatedTime })
         }
     }
 

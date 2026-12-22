@@ -541,6 +541,8 @@
     <string name="bl_sort_oldest">Oldest Added</string>
     <string name="bl_sort_newest">Newest Added</string>
     <string name="bl_sort_name">Name</string>
+    <string name="bl_sort_custom">Custom Order</string>
+    <string name="bl_change_order">Manage Tags</string>
     <string name="bl_sort_updated">Recently Updated</string>
     <string name="bl_book_api_search_hint">Search by title, author, or ISBN...</string>
     <string name="bl_search_action">Search</string>

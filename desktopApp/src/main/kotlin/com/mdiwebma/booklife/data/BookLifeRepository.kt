@@ -45,32 +45,80 @@ class BookLifeRepository(
         ::mapSetting,
     )
 
+    fun listSettingsByOrder(type: Int): List<SettingRecord> = driver.query(
+        """
+        SELECT id, sync_id, created_time, updated_time, type, name, `key`, value, info, favorite
+        FROM main_settings
+        WHERE type = ?
+        ORDER BY updated_time ASC, created_time ASC, sync_id ASC
+        """.trimIndent(),
+        arrayOf(type),
+        ::mapSetting,
+    )
+
     fun createBookshelf(name: String): SettingRecord {
         val now = System.currentTimeMillis()
         val syncId = SyncIdGenerator.newId(now)
         val token = BookLifeConst.BOOKSHELF_PREFIX + SyncIdGenerator.newId(now)
+        val order = FractionalIndex.nextOrder(listSettingsByOrder(BookLifeConst.TYPE_BOOKSHELF).map { it.updatedTime })
         val id = driver.insertAndReturnId(
             """
             INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
             VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, 0)
             """.trimIndent(),
-            arrayOf(syncId, now, now, BookLifeConst.TYPE_BOOKSHELF, name.trim(), token),
+            arrayOf(syncId, now, order, BookLifeConst.TYPE_BOOKSHELF, name.trim(), token),
         )
-        return SettingRecord(id, syncId, now, now, BookLifeConst.TYPE_BOOKSHELF, name.trim(), null, token, null, 0L)
+        return SettingRecord(id, syncId, now, order, BookLifeConst.TYPE_BOOKSHELF, name.trim(), null, token, null, 0L)
     }
 
     fun createFolder(name: String): SettingRecord {
         val now = System.currentTimeMillis()
         val syncId = SyncIdGenerator.newId(now)
         val token = BookLifeConst.FOLDER_PREFIX + SyncIdGenerator.newId(now)
+        val order = FractionalIndex.nextOrder(listSettingsByOrder(BookLifeConst.TYPE_FOLDER).map { it.updatedTime })
         val id = driver.insertAndReturnId(
             """
             INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
             VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, 0)
             """.trimIndent(),
-            arrayOf(syncId, now, now, BookLifeConst.TYPE_FOLDER, name.trim(), token),
+            arrayOf(syncId, now, order, BookLifeConst.TYPE_FOLDER, name.trim(), token),
         )
-        return SettingRecord(id, syncId, now, now, BookLifeConst.TYPE_FOLDER, name.trim(), null, token, null, 0L)
+        return SettingRecord(id, syncId, now, order, BookLifeConst.TYPE_FOLDER, name.trim(), null, token, null, 0L)
+    }
+
+    /**
+     * 책장/폴더의 `updated_time` 순서를 [targetIndex] 위치로 이동한다 (즐겨찾기 여부와 무관한 단일 순서 공간).
+     * 평소에는 이동한 단일 레코드의 `updated_time`만 갱신하고, 간격 고갈 시에만 전체를 재할당한다.
+     */
+    fun moveSetting(type: Int, settingId: Long, targetIndex: Int): List<SettingRecord> {
+        val current = listSettingsByOrder(type)
+        val fromIndex = current.indexOfFirst { it.id == settingId }
+        if (fromIndex < 0 || current.size <= 1) return current
+        val clampedTo = targetIndex.coerceIn(0, current.lastIndex)
+        val reordered = current.toMutableList()
+        val moved = reordered.removeAt(fromIndex)
+        reordered.add(clampedTo, moved)
+
+        when (val plan = FractionalIndex.planMove(reordered.map { it.updatedTime }, movedIndex = clampedTo)) {
+            FractionalIndex.MovePlan.NoOp -> return current
+            is FractionalIndex.MovePlan.UpdateSingle -> {
+                driver.exec(
+                    "UPDATE main_settings SET updated_time = ? WHERE id = ? AND type = ?",
+                    arrayOf(plan.newOrder, moved.id, type),
+                )
+            }
+            is FractionalIndex.MovePlan.RebalanceAll -> {
+                driver.inTransaction {
+                    reordered.forEachIndexed { index, record ->
+                        driver.exec(
+                            "UPDATE main_settings SET updated_time = ? WHERE id = ? AND type = ?",
+                            arrayOf(plan.newOrders[index], record.id, type),
+                        )
+                    }
+                }
+            }
+        }
+        return listSettingsByOrder(type)
     }
 
     fun renameSetting(id: Long, newName: String) {
@@ -772,7 +820,7 @@ class BookLifeRepository(
         SELECT id, sync_id, created_time, updated_time, type, name, `key`, value, info, favorite
         FROM main_settings
         WHERE type = ?
-        ORDER BY favorite ASC, created_time ASC, sync_id ASC
+        ORDER BY updated_time ASC, created_time ASC, sync_id ASC
         """.trimIndent(),
         arrayOf(BookLifeConst.TYPE_ROUTINE),
         ::mapSetting,
@@ -781,20 +829,20 @@ class BookLifeRepository(
     fun createRoutine(name: String, tags: String = "", colorInt: Int = 0xFF4A90E2.toInt()): SettingRecord {
         val now = System.currentTimeMillis()
         val syncId = SyncIdGenerator.newId(now)
-        val order = FractionalIndex.nextOrder(listRoutines().map { it.favoriteValue })
+        val order = FractionalIndex.nextOrder(listRoutines().map { it.updatedTime })
         val id = driver.insertAndReturnId(
             """
             INSERT INTO main_settings (sync_id, created_time, updated_time, type, name, `key`, value, info, favorite)
             VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, ?)
             """.trimIndent(),
-            arrayOf(syncId, now, colorInt.toLong(), BookLifeConst.TYPE_ROUTINE, name.trim(), tags.trim(), order),
+            arrayOf(syncId, now, order, BookLifeConst.TYPE_ROUTINE, name.trim(), tags.trim(), colorInt.toLong()),
         )
-        return SettingRecord(id, syncId, now, colorInt.toLong(), BookLifeConst.TYPE_ROUTINE, name.trim(), null, tags.trim(), null, order)
+        return SettingRecord(id, syncId, now, order, BookLifeConst.TYPE_ROUTINE, name.trim(), null, tags.trim(), null, colorInt.toLong())
     }
 
     /**
      * 루틴 순서를 [targetIndex] 위치로 이동한다.
-     * 평소에는 이동한 단일 레코드의 `favorite`만 갱신하고, 인접 간격 고갈(<= 1) 시에만 전체를 재할당한다.
+     * 평소에는 이동한 단일 레코드의 `updated_time`만 갱신하고, 인접 간격 고갈(<= 1) 시에만 전체를 재할당한다.
      */
     fun moveRoutine(routineId: Long, targetIndex: Int): List<SettingRecord> {
         val current = listRoutines()
@@ -805,11 +853,11 @@ class BookLifeRepository(
         val moved = reordered.removeAt(fromIndex)
         reordered.add(clampedTo, moved)
 
-        when (val plan = FractionalIndex.planMove(reordered.map { it.favoriteValue }, movedIndex = clampedTo)) {
+        when (val plan = FractionalIndex.planMove(reordered.map { it.updatedTime }, movedIndex = clampedTo)) {
             FractionalIndex.MovePlan.NoOp -> return reordered
             is FractionalIndex.MovePlan.UpdateSingle -> {
                 driver.exec(
-                    "UPDATE main_settings SET favorite = ? WHERE id = ? AND type = ?",
+                    "UPDATE main_settings SET updated_time = ? WHERE id = ? AND type = ?",
                     arrayOf(plan.newOrder, moved.id, BookLifeConst.TYPE_ROUTINE),
                 )
             }
@@ -817,7 +865,7 @@ class BookLifeRepository(
                 driver.inTransaction {
                     reordered.forEachIndexed { index, record ->
                         driver.exec(
-                            "UPDATE main_settings SET favorite = ? WHERE id = ? AND type = ?",
+                            "UPDATE main_settings SET updated_time = ? WHERE id = ? AND type = ?",
                             arrayOf(plan.newOrders[index], record.id, BookLifeConst.TYPE_ROUTINE),
                         )
                     }
@@ -829,7 +877,7 @@ class BookLifeRepository(
 
     fun updateRoutine(id: Long, name: String, tags: String, colorInt: Int) {
         driver.exec(
-            "UPDATE main_settings SET name = ?, value = ?, updated_time = ? WHERE id = ? AND type = ?",
+            "UPDATE main_settings SET name = ?, value = ?, favorite = ? WHERE id = ? AND type = ?",
             arrayOf(name.trim(), tags.trim(), colorInt.toLong(), id, BookLifeConst.TYPE_ROUTINE),
         )
     }
@@ -850,7 +898,7 @@ class BookLifeRepository(
                 setting_id = routine.id,
                 name = routine.name,
                 tag = tag,
-                color = routine.updatedTime.toInt(),
+                color = routine.favoriteValue.toInt(),
             ),
         )
         val text = noteText.ifBlank { if (tag.isNotBlank()) "${routine.name} · $tag" else routine.name }

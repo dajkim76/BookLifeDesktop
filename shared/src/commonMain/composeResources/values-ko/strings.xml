@@ -541,6 +541,8 @@
     <string name="bl_sort_oldest">오래된 추가순</string>
     <string name="bl_sort_newest">최근 추가순</string>
     <string name="bl_sort_name">이름순</string>
+    <string name="bl_sort_custom">직접 변경</string>
+    <string name="bl_change_order">태그 관리</string>
     <string name="bl_sort_updated">최근 수정순</string>
     <string name="bl_book_api_search_hint">책 제목, 저자, ISBN 검색...</string>
     <string name="bl_search_action">검색</string>

@@ -4,11 +4,10 @@ import com.mdiwebma.booklife.config.BookLifeProxyAuthMaterial
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
@@ -70,11 +69,11 @@ object BookSearchApi {
             .addQueryParameter("query", query)
             .build()
         val body = executeGet(url.toString())
-        val root = json.parseToJsonElement(body).jsonObject
-        val docs = root["documents"]?.jsonArray ?: return emptyList()
+        val root = json.parseToJsonElement(body) as? JsonObject ?: return emptyList()
+        val docs = root["documents"] as? JsonArray ?: return emptyList()
         return docs.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
-            val authors = obj["authors"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.joinToString(", ").orEmpty()
+            val authors = (obj["authors"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }?.joinToString(", ").orEmpty()
             val datetime = obj["datetime"]?.jsonPrimitive?.contentOrNull.orEmpty()
             BookItemData(
                 title = stripHtml(obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()),
@@ -101,34 +100,40 @@ object BookSearchApi {
             val raw = resp.body?.string().orEmpty()
             if (resp.code == 404 && raw.contains("SEARCH_001")) return emptyList()
             if (!resp.isSuccessful) error("HTTP ${resp.code}")
-            val root = json.parseToJsonElement(raw).jsonObject
-            if (root["success"]?.jsonPrimitive?.booleanOrNull == false) {
-                error(root["message"]?.jsonPrimitive?.contentOrNull ?: "YES24 search failed")
+            return parseYes24Response(raw)
+        }
+    }
+
+    internal fun parseYes24Response(raw: String): List<BookItemData> {
+        val root = json.parseToJsonElement(raw) as? JsonObject ?: return emptyList()
+        if (root["success"]?.jsonPrimitive?.booleanOrNull == false) {
+            error(root["message"]?.jsonPrimitive?.contentOrNull ?: "YES24 search failed")
+        }
+        val dataObj = root["data"] as? JsonObject ?: return emptyList()
+        val items = dataObj["items"] as? JsonArray ?: return emptyList()
+        return items.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val rawDate = obj["publishDate"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val pubdate = if (rawDate.length == 8 && rawDate.all(Char::isDigit)) {
+                "${rawDate.substring(0, 4)}-${rawDate.substring(4, 6)}-${rawDate.substring(6, 8)}"
+            } else {
+                rawDate
             }
-            val items = root["data"]?.jsonObject?.get("items")?.jsonArray ?: return emptyList()
-            return items.mapNotNull { el ->
-                val obj = el as? JsonObject ?: return@mapNotNull null
-                val rawDate = obj["publishDate"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                val pubdate = if (rawDate.length == 8 && rawDate.all(Char::isDigit)) {
-                    "${rawDate.substring(0, 4)}-${rawDate.substring(4, 6)}-${rawDate.substring(6, 8)}"
-                } else {
-                    rawDate
-                }
-                val isbn13 = obj["isbn13"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                val isbn10 = obj["isbn10"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val intro = obj["contentDetail"]?.jsonObject?.get("bookIntroduction")?.jsonPrimitive?.contentOrNull
-                    ?.replace("\r\n", "\n")?.trim().orEmpty()
-                BookItemData(
-                    title = stripHtml(obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()),
-                    author = obj["author"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    publisher = obj["publisher"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    pubdate = pubdate,
-                    isbn = isbn13 ?: isbn10,
-                    image = obj["cover"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    description = stripHtml(intro),
-                    link = obj["link"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                )
-            }
+            val isbn13 = obj["isbn13"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            val isbn10 = obj["isbn10"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val contentDetail = obj["contentDetail"] as? JsonObject
+            val intro = contentDetail?.get("bookIntroduction")?.jsonPrimitive?.contentOrNull
+                ?.replace("\r\n", "\n")?.trim().orEmpty()
+            BookItemData(
+                title = stripHtml(obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()),
+                author = obj["author"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                publisher = obj["publisher"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                pubdate = pubdate,
+                isbn = isbn13 ?: isbn10,
+                image = obj["cover"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                description = stripHtml(intro),
+                link = obj["link"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
         }
     }
 
@@ -196,14 +201,14 @@ object BookSearchApi {
             .addQueryParameter("q", query)
             .build()
         val body = executeGet(url.toString())
-        val root = json.parseToJsonElement(body).jsonObject
-        val items = root["items"]?.jsonArray ?: return emptyList()
+        val root = json.parseToJsonElement(body) as? JsonObject ?: return emptyList()
+        val items = root["items"] as? JsonArray ?: return emptyList()
         return items.mapNotNull { el ->
             val vol = (el as? JsonObject)?.get("volumeInfo") as? JsonObject ?: return@mapNotNull null
-            val authors = vol["authors"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.joinToString(", ").orEmpty()
-            val image = vol["imageLinks"]?.jsonObject?.get("thumbnail")?.jsonPrimitive?.contentOrNull
+            val authors = (vol["authors"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }?.joinToString(", ").orEmpty()
+            val image = (vol["imageLinks"] as? JsonObject)?.get("thumbnail")?.jsonPrimitive?.contentOrNull
                 ?.replace("http://", "https://").orEmpty()
-            val isbn = vol["industryIdentifiers"]?.jsonArray?.firstNotNullOfOrNull { idEl ->
+            val isbn = (vol["industryIdentifiers"] as? JsonArray)?.firstNotNullOfOrNull { idEl ->
                 val idObj = idEl as? JsonObject ?: return@firstNotNullOfOrNull null
                 val type = idObj["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 if (type.startsWith("ISBN")) idObj["identifier"]?.jsonPrimitive?.contentOrNull else null
@@ -243,15 +248,15 @@ object BookSearchApi {
             }
             raw
         }
-        val root = json.parseToJsonElement(body).jsonObject
-        val docs = root["docs"]?.jsonArray ?: return emptyList()
+        val root = json.parseToJsonElement(body) as? JsonObject ?: return emptyList()
+        val docs = root["docs"] as? JsonArray ?: return emptyList()
         return docs.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val title = obj["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val authors = obj["author_name"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.joinToString(", ").orEmpty()
-            val publisher = obj["publisher"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
+            val authors = (obj["author_name"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }?.joinToString(", ").orEmpty()
+            val publisher = (obj["publisher"] as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
             val year = obj["first_publish_year"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val isbn = obj["isbn"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
+            val isbn = (obj["isbn"] as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull.orEmpty()
             val coverId = obj["cover_i"]?.jsonPrimitive?.contentOrNull
             val image = if (!coverId.isNullOrBlank()) "https://covers.openlibrary.org/b/id/$coverId-M.jpg" else ""
             val key = obj["key"]?.jsonPrimitive?.contentOrNull.orEmpty()

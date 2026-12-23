@@ -723,8 +723,8 @@ fun WritingEditorPane(
 
         var imageRefreshTick by remember(post.id) { mutableStateOf(0) }
         lightboxImageFile?.let { imgFile ->
-            val entries = remember(postImagesDir, post.title, imgFile, imageRefreshTick) {
-                listPostImageEntries(postImagesDir, post.title, fallbackFile = imgFile)
+            val entries = remember(postImagesDir, post.title, post.calendarTime, post.createdTime, imgFile, imageRefreshTick) {
+                listPostImageEntries(postImagesDir, post.title.ifBlank { diaryLocalDate(post).format(DIARY_FULL_FMT) }, fallbackFile = imgFile)
             }
             ImageLightboxWindow(
                 entries = entries,

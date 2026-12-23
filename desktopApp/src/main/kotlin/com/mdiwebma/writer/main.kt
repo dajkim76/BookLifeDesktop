@@ -414,8 +414,11 @@ fun main(args: Array<String>) = application {
         val initialMainBounds = remember { loadMainWindowBounds(prefs) }
         val initialMainPlacement = remember { loadMainWindowPlacement(prefs) }
         val startupBounds = remember(initialMainBounds, initialMainPlacement) {
+            val usable = resolveMaximizedScreenBounds(initialMainBounds)
             if (initialMainPlacement != WindowPlacement.Floating) {
-                resolveMaximizedScreenBounds(initialMainBounds) ?: initialMainBounds
+                usable ?: initialMainBounds
+            } else if (usable != null) {
+                clampBoundsToUsableArea(initialMainBounds, usable)
             } else {
                 initialMainBounds
             }
@@ -618,13 +621,23 @@ fun main(args: Array<String>) = application {
 internal fun resolveInitialWindowPosition(bounds: WindowBounds): WindowPosition {
     val x = bounds.x ?: return WindowPosition.Aligned(Alignment.Center)
     val y = bounds.y ?: return WindowPosition.Aligned(Alignment.Center)
+    return if (isWindowVisibleOnAnyScreen(bounds)) {
+        WindowPosition.Absolute(x.dp, y.dp)
+    } else {
+        WindowPosition.Aligned(Alignment.Center)
+    }
+}
+
+private fun isWindowVisibleOnAnyScreen(bounds: WindowBounds): Boolean {
+    val x = bounds.x ?: return false
+    val y = bounds.y ?: return false
     val windowRect = Rectangle(
         x.toInt(),
         y.toInt(),
         bounds.width.toInt(),
         bounds.height.toInt(),
     )
-    val isVisibleOnAnyScreen = runCatching {
+    return runCatching {
         GraphicsEnvironment.getLocalGraphicsEnvironment()
             .screenDevices
             .any { device ->
@@ -633,12 +646,6 @@ internal fun resolveInitialWindowPosition(bounds: WindowBounds): WindowPosition 
                 !intersection.isEmpty && intersection.width >= 100 && intersection.height >= 40
             }
     }.getOrDefault(false)
-
-    return if (isVisibleOnAnyScreen) {
-        WindowPosition.Absolute(x.dp, y.dp)
-    } else {
-        WindowPosition.Aligned(Alignment.Center)
-    }
 }
 
 private fun loadMainWindowPlacement(prefs: Settings): WindowPlacement {
@@ -672,6 +679,39 @@ private fun resolveMaximizedScreenBounds(lastFloating: WindowBounds): WindowBoun
             height = (screenBounds.height - insets.top - insets.bottom).coerceAtLeast(480).toFloat(),
         )
     }.getOrNull()
+}
+
+private fun clampBoundsToUsableArea(bounds: WindowBounds, usable: WindowBounds): WindowBounds {
+    val bx = bounds.x
+    val by = bounds.y
+    // 첫 실행이거나 화면 밖에서 중앙 정렬로 복구되는 경우에만 타이틀바가 잘리지 않도록 크기를 제한한다.
+    if (bx == null || by == null || !isWindowVisibleOnAnyScreen(bounds)) {
+        val w = bounds.width.coerceAtMost(usable.width).coerceAtLeast(640f.coerceAtMost(usable.width))
+        val h = bounds.height.coerceAtMost(usable.height).coerceAtLeast(480f.coerceAtMost(usable.height))
+        return WindowBounds(x = bx, y = by, width = w, height = h)
+    }
+    // 어느 모니터의 사용 가능 영역 안에 타이틀바(상단 40px)가 보이면 위치·크기(하단/듀얼 모니터 걸침 포함)를 그대로 유지한다.
+    val titleBar = Rectangle(bx.toInt(), by.toInt(), bounds.width.toInt().coerceAtLeast(1), 40)
+    val hasVisibleTitleBar = runCatching {
+        GraphicsEnvironment.getLocalGraphicsEnvironment()
+            .screenDevices
+            .any { device ->
+                val gc = device.defaultConfiguration
+                val sb = gc.bounds
+                val insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(gc)
+                val usableRect = Rectangle(
+                    sb.x + insets.left,
+                    sb.y + insets.top,
+                    (sb.width - insets.left - insets.right).coerceAtLeast(1),
+                    (sb.height - insets.top - insets.bottom).coerceAtLeast(1),
+                )
+                val inter = usableRect.intersection(titleBar)
+                !inter.isEmpty && inter.width >= 100 && inter.height >= 20
+            }
+    }.getOrDefault(true)
+    if (hasVisibleTitleBar) return bounds
+    val uy = usable.y ?: 0f
+    return bounds.copy(y = by.coerceAtLeast(uy))
 }
 
 private fun loadMainWindowBounds(prefs: Settings): WindowBounds {

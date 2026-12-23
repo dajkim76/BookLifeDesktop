@@ -55,7 +55,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.GalleryImageItem
 import java.io.File
@@ -192,13 +195,28 @@ fun ImageLightboxWindow(
         },
     ) {
         val thumbListState = rememberLazyListState()
+        val platformContext = LocalPlatformContext.current
+        val imageLoader = remember(platformContext) { SingletonImageLoader.get(platformContext) }
         LaunchedEffect(Unit) {
             focusRequester.requestFocus()
         }
-        LaunchedEffect(currentIndex) {
+        LaunchedEffect(currentIndex, effectiveEntries) {
             if (currentIndex in effectiveEntries.indices) {
-                thumbListState.animateScrollToItem(currentIndex)
+                val isVisible = thumbListState.layoutInfo.visibleItemsInfo.any { it.index == currentIndex }
+                if (!isVisible) {
+                    thumbListState.scrollToItem(currentIndex)
+                }
             }
+            // 이전/다음 이미지를 미리 디코딩해 전환 지연을 줄인다.
+            listOf(currentIndex - 1, currentIndex + 1)
+                .filter { it in effectiveEntries.indices }
+                .forEach { idx ->
+                    val req = ImageRequest.Builder(platformContext)
+                        .data(effectiveEntries[idx].file)
+                        .size(1600)
+                        .build()
+                    imageLoader.enqueue(req)
+                }
         }
         Column(
             modifier = Modifier
@@ -211,8 +229,14 @@ fun ImageLightboxWindow(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
+                val mainRequest = remember(current.file, platformContext) {
+                    ImageRequest.Builder(platformContext)
+                        .data(current.file)
+                        .size(1600)
+                        .build()
+                }
                 AsyncImage(
-                    model = current.file,
+                    model = mainRequest,
                     contentDescription = current.file.name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
@@ -283,8 +307,14 @@ fun ImageLightboxWindow(
                 ) {
                     itemsIndexed(effectiveEntries, key = { _, item -> item.file.absolutePath }) { idx, item ->
                         val isSelected = idx == currentIndex
+                        val thumbRequest = remember(item.file, platformContext) {
+                            ImageRequest.Builder(platformContext)
+                                .data(item.file)
+                                .size(128)
+                                .build()
+                        }
                         AsyncImage(
-                            model = item.file,
+                            model = thumbRequest,
                             contentDescription = item.file.name,
                             contentScale = ContentScale.Crop,
                             alpha = if (isSelected) 1f else 0.6f,
@@ -398,7 +428,7 @@ fun ImageGalleryPane(
                                     .clip(RoundedCornerShape(6.dp)),
                             )
                             Text(
-                                text = item.post.title.ifBlank { item.file.name },
+                                text = item.post.title.ifBlank { diaryLocalDate(item.post).format(DIARY_FULL_FMT) },
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -412,7 +442,7 @@ fun ImageGalleryPane(
 
     lightboxItem?.let { current ->
         val entries = remember(items) {
-            items.map { LightboxImageEntry(file = it.file, title = it.post.title.ifBlank { it.file.name }) }
+            items.map { LightboxImageEntry(file = it.file, title = it.post.title.ifBlank { diaryLocalDate(it.post).format(DIARY_FULL_FMT) }) }
         }
         ImageLightboxWindow(
             entries = entries,

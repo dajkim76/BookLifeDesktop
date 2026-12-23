@@ -378,10 +378,10 @@ fun BookLifeDesktopApp(
                                 state.activeSection == NavSection.BOOK_NOTES)
                         if (showsMiddlePane) {
                             when (state.activeSection) {
-                                NavSection.BOOKSHELF -> BookshelfListPane(state = state, modifier = Modifier.width(435.dp))
+                                NavSection.BOOKSHELF -> BookshelfListPane(state = state, modifier = Modifier.width(420.dp))
                                 NavSection.WRITING -> WritingListPane(state = state, modifier = Modifier.width(420.dp))
                                 NavSection.DIARY -> DiaryListPane(state = state, modifier = Modifier.width(420.dp))
-                                NavSection.BOOK_NOTES -> BookNotesFeedPane(state = state, modifier = Modifier.width(620.dp))
+                                NavSection.BOOK_NOTES -> BookNotesFeedPane(state = state, modifier = Modifier.width(420.dp))
                                 else -> Unit
                             }
                             VerticalDivider()

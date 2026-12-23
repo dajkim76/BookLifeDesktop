@@ -188,11 +188,11 @@ private val DIARY_DAY_FMT: DateTimeFormatter
         DateTimeFormatter.ofPattern("MMM d (EEE)", Locale.getDefault())
     }
 
-private val DIARY_FULL_FMT: DateTimeFormatter
+internal val DIARY_FULL_FMT: DateTimeFormatter
     get() = if (Locale.getDefault().language == "ko") {
         DateTimeFormatter.ofPattern("yyyy년 M월 d일 EEEE", Locale.KOREAN)
     } else {
-        DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault())
+        DateTimeFormatter.ofPattern("MMMM d, yyyy (EEEE)", Locale.getDefault())
     }
 
 private val DIARY_FIVE_FMT: DateTimeFormatter
@@ -209,7 +209,7 @@ private val DIARY_DATE_DIALOG_FMT: DateTimeFormatter
         DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault())
     }
 
-private fun diaryLocalDate(post: PostRecord): LocalDate {
+internal fun diaryLocalDate(post: PostRecord): LocalDate {
     val ts = if (post.calendarTime > 0L) post.calendarTime else post.createdTime
     return Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).toLocalDate()
 }

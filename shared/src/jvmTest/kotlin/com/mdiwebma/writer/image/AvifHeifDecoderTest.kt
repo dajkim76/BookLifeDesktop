@@ -1,7 +1,10 @@
 package com.mdiwebma.writer.image
 
+import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class AvifHeifDecoderTest {
@@ -37,5 +40,20 @@ class AvifHeifDecoderTest {
         assertFalse(isAvifOrHeifHeader(jpeg))
         assertFalse(isAvifOrHeifHeader(mp4))
         assertFalse(isAvifOrHeifHeader(short))
+    }
+
+    @Test
+    fun buildsDeterministicSipsCacheKeys() {
+        val bytes = "sample-avif-bytes".toByteArray()
+        assertEquals(sipsCacheKeyForBytes(bytes), sipsCacheKeyForBytes(bytes))
+        assertNotEquals(sipsCacheKeyForBytes(bytes), sipsCacheKeyForBytes("other-bytes".toByteArray()))
+
+        val tmp = File.createTempFile("sips_key_test_", ".avif")
+        try {
+            tmp.writeBytes(bytes)
+            assertEquals(sipsCacheKeyForFile(tmp), sipsCacheKeyForFile(tmp))
+        } finally {
+            tmp.delete()
+        }
     }
 }

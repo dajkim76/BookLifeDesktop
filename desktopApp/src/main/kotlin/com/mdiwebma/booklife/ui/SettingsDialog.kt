@@ -381,7 +381,8 @@ private fun DesktopSyncInfoDialog(
     val none = stringResource(Res.string.bl_sync_info_none)
     val deviceId = info.deviceId ?: none
     val hasSnapshot = !info.lastSnapshotId.isNullOrBlank() || info.lastSnapshotRevision > 0L
-    val snapRevision = if (info.lastSnapshotRevision > 0L) "#${info.lastSnapshotRevision}" else none
+    val snapRevisionBase = if (info.lastSnapshotRevision > 0L) "#${info.lastSnapshotRevision}" else none
+    val snapRevision = "$snapRevisionBase (Operation Sequence: ${info.localOpSeq})"
     val snapDeviceId = info.lastSnapshotDeviceId ?: none
     val snapSize = if (info.lastSnapshotSizeBytes > 0L) formatSyncByteSize(info.lastSnapshotSizeBytes) else none
     val snapTime = if (info.lastSnapshotTimeMs > 0L) dateFormat.format(Date(info.lastSnapshotTimeMs)) else none

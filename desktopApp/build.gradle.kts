@@ -37,7 +37,7 @@ val proxyHmacSecret: String = run {
     }
 }
 
-val appVersion = "1.0.2"
+val appVersion = "1.0.3"
 val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
 val releaseBuildTime: String = if (isReleaseBuild) {
     ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
@@ -53,11 +53,13 @@ val generateBookLifeConfig by tasks.registering {
     val hmacSecret = proxyHmacSecret
     val releaseFlag = isReleaseBuild
     val currentAppVersion = appVersion
+    val currentReleaseBuildTime = releaseBuildTime
     inputs.property("clientId", clientId)
     inputs.property("clientSecret", clientSecret)
     inputs.property("hmacSecret", hmacSecret)
     inputs.property("isReleaseBuild", releaseFlag)
     inputs.property("appVersion", currentAppVersion)
+    inputs.property("releaseBuildTime", currentReleaseBuildTime)
     outputs.dir(outDir)
     doLast {
         val dir = outDir.get().asFile.resolve("com/mdiwebma/booklife/config")
@@ -78,6 +80,9 @@ val generateBookLifeConfig by tasks.registering {
         val dataDirName = if (releaseFlag) "BookLife" else "BookLife-Debug"
         val keychainService = if (releaseFlag) "com.mdiwebma.booklife.desktop.oauth" else "com.mdiwebma.booklife.desktop.debug.oauth"
         val prefsNodeName = if (releaseFlag) "com.mdiwebma.booklife.desktop" else "com.mdiwebma.booklife.desktop.debug"
+        val buildTimeStr = currentReleaseBuildTime.ifEmpty {
+            ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
+        }
         dir.resolve("BookLifeBuildConfig.kt").writeText(
             """
             package com.mdiwebma.booklife.config
@@ -85,6 +90,7 @@ val generateBookLifeConfig by tasks.registering {
             internal object BookLifeBuildConfig {
                 const val IS_RELEASE: Boolean = $releaseFlag
                 const val APP_VERSION: String = "$currentAppVersion"
+                const val BUILD_TIME: String = "${esc(buildTimeStr)}"
                 const val APP_NAME: String = "$appName"
                 const val DATA_DIR_NAME: String = "$dataDirName"
                 const val KEYCHAIN_SERVICE: String = "$keychainService"

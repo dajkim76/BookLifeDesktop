@@ -59,6 +59,7 @@ internal fun showSaveMarkdownDialog(
 internal fun registerDesktopAppHandlers(
     onOpenFiles: (List<String>) -> Unit,
     onOpenPreferences: () -> Unit,
+    onOpenAbout: () -> Unit = {},
     canQuit: () -> Boolean = { true },
     onQuitBlocked: () -> Unit = {},
 ) {
@@ -78,6 +79,13 @@ internal fun registerDesktopAppHandlers(
         if (desktop.isSupported(Desktop.Action.APP_PREFERENCES)) {
             desktop.setPreferencesHandler {
                 onOpenPreferences()
+            }
+        }
+    }
+    runCatching {
+        if (desktop.isSupported(Desktop.Action.APP_ABOUT)) {
+            desktop.setAboutHandler {
+                onOpenAbout()
             }
         }
     }

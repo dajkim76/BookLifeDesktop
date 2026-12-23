@@ -1,6 +1,7 @@
 package com.mdiwebma.booklife.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,8 +50,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -57,6 +62,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
@@ -144,6 +150,7 @@ import writer.shared.generated.resources.bl_unsaved_changes_msg
 import writer.shared.generated.resources.bl_unsaved_changes_title
 import writer.shared.generated.resources.bl_update_available_msg
 import writer.shared.generated.resources.bl_update_available_title
+import writer.shared.generated.resources.bl_update_current_version
 import writer.shared.generated.resources.bl_update_download
 import writer.shared.generated.resources.bl_update_failed_msg
 import writer.shared.generated.resources.bl_update_failed_title
@@ -167,6 +174,7 @@ fun BookLifeDesktopApp(
     syncManager: DesktopSyncManager,
     onOpenExternalEditor: () -> Unit,
     onCheckForUpdates: () -> Unit = {},
+    appIconPainter: Painter? = null,
 ) {
     val isDark = when (state.themePreference) {
         ThemePreference.SYSTEM -> isSystemInDarkTheme()
@@ -536,6 +544,13 @@ fun BookLifeDesktopApp(
                     },
                 )
             }
+        }
+
+        if (state.showAboutDialog) {
+            BookLifeAboutDialog(
+                appIconPainter = appIconPainter,
+                onDismiss = { state.showAboutDialog = false },
+            )
         }
 
         if (state.showSettingsDialog) {
@@ -2003,6 +2018,103 @@ private fun CategoryManageDialog(
             )
         }
     }
+}
+
+@Composable
+private fun BookLifeAboutDialog(
+    appIconPainter: Painter?,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (appIconPainter != null) {
+                    Image(
+                        painter = appIconPainter,
+                        contentDescription = BookLifeBuildConfig.APP_NAME,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                Text(
+                    text = "BookLife",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = stringResource(Res.string.bl_update_current_version, BookLifeBuildConfig.APP_VERSION),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (BookLifeBuildConfig.BUILD_TIME.isNotBlank()) {
+                    Text(
+                        text = BookLifeBuildConfig.BUILD_TIME,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                ClickableAboutLink(
+                    label = "Github",
+                    url = "https://github.com/dajkim76/BookLifeDesktop",
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Developed by:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ClickableAboutLink(
+                    label = "Daejeong Kim",
+                    url = "https://solutionapps2025.blogspot.com/",
+                )
+                ClickableAboutLink(
+                    label = "kimdaejeong@gmail.com",
+                    url = "mailto:kimdaejeong@gmail.com",
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(Res.string.bl_close))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ClickableAboutLink(
+    label: String,
+    url: String,
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodyMedium.copy(
+            color = MaterialTheme.colorScheme.primary,
+            textDecoration = TextDecoration.Underline,
+        ),
+        modifier = Modifier
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable {
+                runCatching {
+                    if (!Desktop.isDesktopSupported()) return@runCatching
+                    val desktop = Desktop.getDesktop()
+                    val uri = URI(url)
+                    if (url.startsWith("mailto:") && desktop.isSupported(Desktop.Action.MAIL)) {
+                        desktop.mail(uri)
+                    } else if (desktop.isSupported(Desktop.Action.BROWSE)) {
+                        desktop.browse(uri)
+                    }
+                }
+            },
+    )
 }
 
 @Composable

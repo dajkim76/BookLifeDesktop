@@ -364,6 +364,11 @@ fun main(args: Array<String>) = application {
                     appState.showSettingsDialog = true
                 }
             },
+            onOpenAbout = {
+                SwingUtilities.invokeLater {
+                    appState.showAboutDialog = true
+                }
+            },
             canQuit = { !syncManager.uiState.value.isSyncing && !appState.hasUnsavedPostChanges },
             onQuitBlocked = {
                 SwingUtilities.invokeLater {
@@ -589,6 +594,7 @@ fun main(args: Array<String>) = application {
                 syncManager = syncManager,
                 onOpenExternalEditor = { openExternalEditor() },
                 onCheckForUpdates = { runUpdateCheck(manual = true) },
+                appIconPainter = appIconPainter,
             )
             }
         }

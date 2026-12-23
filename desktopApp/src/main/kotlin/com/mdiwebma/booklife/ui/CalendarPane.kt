@@ -185,18 +185,18 @@ fun CalendarWorkspacePane(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TextButton(onClick = { state.reloadCalendarMonth(ym.minusMonths(1)) }) { Text("◀") }
-                Text(
-                    text = ym.format(CAL_MONTH_FMT),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                TextButton(onClick = { state.reloadCalendarMonth(ym.plusMonths(1)) }) { Text("▶") }
                 OutlinedButton(onClick = {
                     val today = LocalDate.now()
                     state.calendarSelectedDate = today
                     state.reloadCalendarMonth(YearMonth.from(today))
                 }) { Text(stringResource(Res.string.bl_today), style = MaterialTheme.typography.labelSmall) }
+                TextButton(onClick = { state.reloadCalendarMonth(ym.minusMonths(1)) }) { Text("◀") }
+                TextButton(onClick = { state.reloadCalendarMonth(ym.plusMonths(1)) }) { Text("▶") }
+                Text(
+                    text = ym.format(CAL_MONTH_FMT),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
                 Spacer(Modifier.weight(1f))
                 FilterChip(
                     selected = showBooksLayer,
@@ -323,28 +323,6 @@ fun CalendarWorkspacePane(
                                                 .padding(horizontal = 6.dp, vertical = 3.dp),
                                             verticalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
-                                            if (showBooksLayer && dayActivityBooks.isNotEmpty()) {
-                                                Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    dayActivityBooks.take(4).forEach { book ->
-                                                        BookCoverThumbnail(
-                                                            book = book,
-                                                            imagesRootDir = state.repository.imagesRootDir,
-                                                            width = 20.dp,
-                                                            height = 28.dp,
-                                                        )
-                                                    }
-                                                    if (dayActivityBooks.size > 4) {
-                                                        Text(
-                                                            text = "+${dayActivityBooks.size - 4}",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        )
-                                                    }
-                                                }
-                                            }
                                             if (showDiaryLayer && dayDiaries.isNotEmpty()) {
                                                 val fallbackDiaryLabel = stringResource(Res.string.bl_layer_diary)
                                                 Text(
@@ -354,6 +332,37 @@ fun CalendarWorkspacePane(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
+                                            }
+                                            if (showBooksLayer && dayActivityBooks.isNotEmpty()) {
+                                                val bookRows = dayActivityBooks.take(4).chunked(2)
+                                                bookRows.forEachIndexed { rowIndex, rowBooks ->
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        rowBooks.forEach { book ->
+                                                            BookCoverThumbnail(
+                                                                book = book,
+                                                                imagesRootDir = state.repository.imagesRootDir,
+                                                                width = 40.dp,
+                                                                height = 56.dp,
+                                                                modifier = Modifier
+                                                                    .clip(RoundedCornerShape(6.dp))
+                                                                    .clickable {
+                                                                        state.activeSection = NavSection.BOOKSHELF
+                                                                        state.selectBook(book)
+                                                                    },
+                                                            )
+                                                        }
+                                                        if (rowIndex == bookRows.lastIndex && dayActivityBooks.size > 4) {
+                                                            Text(
+                                                                text = "+${dayActivityBooks.size - 4}",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -603,10 +612,22 @@ fun CalendarWorkspacePane(
                                         state.selectBook(book)
                                     },
                             ) {
-                                Column(Modifier.padding(10.dp)) {
-                                    Text(book.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                                    val doneDate = Instant.ofEpochMilli(book.calendarTime).atZone(zone).toLocalDate()
-                                    Text(doneDate.format(CAL_DAY_DETAIL_FMT), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    BookCoverThumbnail(
+                                        book = book,
+                                        imagesRootDir = state.repository.imagesRootDir,
+                                        width = 28.dp,
+                                        height = 40.dp,
+                                    )
+                                    Column {
+                                        Text(book.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        val doneDate = Instant.ofEpochMilli(book.calendarTime).atZone(zone).toLocalDate()
+                                        Text(doneDate.format(CAL_DAY_DETAIL_FMT), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }

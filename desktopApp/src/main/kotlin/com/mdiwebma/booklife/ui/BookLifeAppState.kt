@@ -183,6 +183,7 @@ class BookLifeAppState(
     var showDiaryMonthly by mutableStateOf(true)
     var showDiaryWeekly by mutableStateOf(true)
     var showSettingsDialog by mutableStateOf(false)
+    var showAboutDialog by mutableStateOf(false)
     var showMarkdownEditorSettingsDialog by mutableStateOf(false)
     var showAddBookDialog by mutableStateOf(false)
     var showCommandPalette by mutableStateOf(false)

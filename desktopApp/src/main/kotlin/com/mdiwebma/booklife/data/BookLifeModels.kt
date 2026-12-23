@@ -57,6 +57,17 @@ object BookLifeConst {
         else -> id.toString()
     }
 
+    /** Android TagHelper.toDbValue와 동일한 포맷: 중복/# 제거 후 앞뒤 공백 1칸 포함 저장 */
+    fun normalizePostTagDbValue(text: String): String {
+        if (text.trim().isEmpty()) return ""
+        val tagList = mutableListOf<String>()
+        text.split(' ', '\t').forEach { token ->
+            val trimmed = token.trim().trimStart('#')
+            if (trimmed.isNotEmpty() && trimmed !in tagList) tagList.add(trimmed)
+        }
+        return if (tagList.isEmpty()) "" else tagList.joinToString(" ", prefix = " ", postfix = " ")
+    }
+
     private val LEGACY_POST_DIR_PREFIX = Regex("^(?:\\./)?(?:[bdw]\\d+)/+")
 
     /**

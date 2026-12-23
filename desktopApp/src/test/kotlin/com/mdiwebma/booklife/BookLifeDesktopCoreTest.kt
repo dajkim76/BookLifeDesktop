@@ -415,6 +415,121 @@ class BookLifeDesktopCoreTest {
         }
     }
 
+    @Test
+    fun `post tags normalize like TagHelper and save for book, writing, and diary`() {
+        assertEquals("", BookLifeConst.normalizePostTagDbValue("   "))
+        assertEquals("", BookLifeConst.normalizePostTagDbValue("# ## "))
+        assertEquals(" 에세이 독서 ", BookLifeConst.normalizePostTagDbValue("#에세이  독서 에세이 #독서"))
+
+        val dir = tempFolder.newFolder("post_tags")
+        BookLifeDatabase.open(dir).use { db ->
+            val repo = BookLifeRepository(db)
+
+            val book = repo.createBook(title = "테스트 책")
+            repo.updateBookTitleAndText(book.id, "메모 제목", "메모 본문", tag = "#소설  명작 소설")
+            val savedBook = repo.getPostById(book.id)!!
+            assertEquals(" 소설 명작 ", savedBook.tag)
+
+            val beforeNoopTime = savedBook.updatedTime
+            repo.updateBookTitleAndText(book.id, "메모 제목", "메모 본문", tag = "소설 명작")
+            assertEquals(beforeNoopTime, repo.getPostById(book.id)!!.updatedTime)
+
+            val writing = repo.createWriting(title = "글 제목", text = "글 본문")
+            repo.updateWritingContent(writing.id, "글 제목", "글 본문", tag = "#일상 #회고")
+            assertEquals(" 일상 회고 ", repo.getPostById(writing.id)!!.tag)
+
+            // tag 파라미터 생략 시 기존 태그 유지
+            repo.updateWritingContent(writing.id, "글 제목 수정", "글 본문")
+            assertEquals(" 일상 회고 ", repo.getPostById(writing.id)!!.tag)
+
+            val diary = repo.createDiary(title = "일기 제목", text = "일기 본문")
+            repo.updateDiaryContent(diary.id, "일기 제목", "일기 본문", tag = "감사 기록")
+            assertEquals(" 감사 기록 ", repo.getPostById(diary.id)!!.tag)
+
+            // 빈 태그 저장 시 ""로 초기화
+            repo.updateDiaryContent(diary.id, "일기 제목", "일기 본문", tag = "  ")
+            assertEquals("", repo.getPostById(diary.id)!!.tag)
+        }
+    }
+
+    @Test
+    fun `html export embeds book metadata, cover, markdown custom styles, and base64 images`() {
+        val dataDir = tempFolder.newFolder("html_export_data")
+        val exportFile = File(tempFolder.newFolder("html_export_out"), "book.html")
+        val fakeAvif = byteArrayOf(0, 0, 0, 0x1C, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(), 'a'.code.toByte(), 'v'.code.toByte(), 'i'.code.toByte(), 'f'.code.toByte(), 0, 1, 2, 3)
+        val fakePng = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 1)
+
+        BookLifeDatabase.open(dataDir).use { db ->
+            val repo = BookLifeRepository(db)
+            val book = repo.createBook(
+                title = "내보내기 테스트",
+                author = "김작가",
+                publisher = "테스트출판사",
+                isbn = "9781234567890",
+                totalPages = 320,
+            )
+            val info = book.parsedBookInfo()!!.let {
+                it.copy(
+                    bookItem = it.bookItem!!.copy(description = "<b>핵심</b> 설명입니다."),
+                    upToPage = 120,
+                )
+            }
+            repo.updateBookMeta(
+                postId = book.id,
+                title = book.title,
+                rating = 9,
+                favorite = false,
+                readState = BookLifeConst.READ_STATE_READING,
+                bookshelfTokens = emptyList(),
+                bookInfo = info,
+            )
+            repo.updateBookTitleAndText(book.id, book.title, "메모 **강조** --s성공--", tag = "소설 추천")
+
+            val postDir = File(db.imagesRootDir, book.postDir).apply { mkdirs() }
+            File(postDir, "book_cover").writeBytes(fakeAvif)
+            File(postDir, "inline.avif").writeBytes(fakeAvif)
+            File(postDir, "attached.png").writeBytes(fakePng)
+
+            val note = repo.createBookNote(
+                post = repo.getPostById(book.id)!!,
+                text = "## 요약\n**굵게** --s성공-- ==하이라이트==\n![예시](./inline.avif)",
+                page = 42,
+                filename = "attached.png",
+            )
+            val refreshed = repo.getPostById(book.id)!!
+
+            com.mdiwebma.booklife.data.BookLifeExportUtils.exportBookNotesHtml(
+                book = refreshed,
+                comments = listOf(note),
+                outputFile = exportFile,
+                imagesRootDir = db.imagesRootDir,
+                categoryName = "에세이",
+                bookshelfNames = listOf("인생책"),
+            )
+        }
+
+        val html = exportFile.readText(Charsets.UTF_8)
+        assertTrue(html.contains("data:image/avif;base64,"))
+        assertTrue(html.contains("data:image/png;base64,"))
+        assertTrue(html.contains("BookLife Reading Notes"))
+        assertTrue(html.contains("<span class='meta-label'>Tag</span>"))
+        assertTrue(html.contains("<h2>Book Memo</h2>"))
+        assertTrue(html.contains("<h2>Book Notes (1)</h2>"))
+        assertTrue(html.contains("9781234567890"))
+        assertTrue(html.contains("핵심 설명입니다."))
+        assertTrue(html.contains("120 / 320p"))
+        assertTrue(html.contains("에세이"))
+        assertTrue(html.contains("인생책"))
+        assertTrue(html.contains("#소설 #추천"))
+        assertTrue(html.contains("<h2 class=\"md-h2\">요약</h2>"))
+        assertTrue(html.contains("<strong>굵게</strong>"))
+        assertTrue(html.contains("color:#2e7d32;background-color:#e8f5e9;font-weight:bold"))
+        assertTrue(html.contains("<mark class=\"md-highlight\">하이라이트</mark>"))
+        assertTrue(html.contains("class='note-image'"))
+        // 텍스트가 첨부 이미지보다 먼저 나오는지 검증
+        assertTrue(html.indexOf("요약") < html.indexOf("class='note-image'"))
+    }
+
     private class InMemorySyncStorage : SyncStorageProvider {
         private val files = LinkedHashMap<String, ByteArray>()
 

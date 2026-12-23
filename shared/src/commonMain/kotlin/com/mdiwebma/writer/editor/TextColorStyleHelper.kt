@@ -93,4 +93,50 @@ object TextColorStyleHelper {
 
         return null
     }
+
+    fun getCssStyle(colorCode: Char): String? {
+        val style = getStyle(colorCode)
+        if (colorCode.isUpperCase() && style == null) {
+            val lowerStyle = getStyle(colorCode.lowercaseChar()) ?: return null
+            return "background-color:${lowerStyle.textColor.toCssColor()};"
+        }
+        style ?: return null
+        return buildList {
+            val alpha = (style.textColor ushr 24) and 0xFF
+            if (alpha > 0) add("color:${style.textColor.toCssColor()}")
+            style.bgColor?.let { add("background-color:${it.toCssColor()}") }
+            if (style.isBold) add("font-weight:bold")
+            if (style.isItalic) add("font-style:italic")
+            val decorations = buildList {
+                if (style.isUnderline) add("underline")
+                if (style.isStrike) add("line-through")
+            }
+            if (decorations.isNotEmpty()) add("text-decoration:${decorations.joinToString(" ")}")
+            if (style.isBigSize) add("font-size:1.2em")
+        }.joinToString(";")
+    }
+
+    private fun Long.toCssColor(): String {
+        val rgb = (this and 0xFFFFFFL).toInt()
+        val hex = rgb.toString(16).padStart(6, '0')
+        val alpha = ((this ushr 24) and 0xFFL).toInt()
+        return if (alpha == 0xFF) {
+            "#$hex"
+        } else {
+            val r = (rgb ushr 16) and 0xFF
+            val g = (rgb ushr 8) and 0xFF
+            val b = rgb and 0xFF
+            val a = ((alpha / 255.0) * 100.0).toInt() / 100.0
+            "rgba($r,$g,$b,$a)"
+        }
+    }
 }
+
+fun renderBookLineMarkdownToHtml(
+    markdown: String,
+    imageSrcResolver: (String) -> String = { it },
+): String = com.denser.hyphen.markdown.HyphenMarkdownHtmlRenderer.render(
+    markdown = markdown,
+    customColorCssResolver = { colorCode -> TextColorStyleHelper.getCssStyle(colorCode) },
+    imageSrcResolver = imageSrcResolver,
+)

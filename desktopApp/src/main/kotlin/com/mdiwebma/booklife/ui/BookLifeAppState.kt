@@ -514,8 +514,8 @@ class BookLifeAppState(
         }
     }
 
-    fun saveWriting(postId: Long, title: String, text: String) {
-        repository.updateWritingContent(postId, title, text)
+    fun saveWriting(postId: Long, title: String, text: String, tag: String? = null) {
+        repository.updateWritingContent(postId, title, text, tag)
         val updated = repository.getPostById(postId)
         if (updated != null) {
             writings = writings.map { if (it.id == postId) updated else it }
@@ -601,8 +601,8 @@ class BookLifeAppState(
         }
     }
 
-    fun saveDiary(postId: Long, title: String, text: String) {
-        repository.updateDiaryContent(postId, title, text)
+    fun saveDiary(postId: Long, title: String, text: String, tag: String? = null) {
+        repository.updateDiaryContent(postId, title, text, tag)
         val updated = repository.getPostById(postId)
         if (updated != null) {
             diaries = diaries.map { if (it.id == postId) updated else it }

@@ -578,4 +578,13 @@
     <string name="bl_reset_default">기본값</string>
     <string name="bl_delete_image_title">이미지 삭제</string>
     <string name="bl_delete_image_msg">'%1$s' 이미지를 삭제하시겠습니까?</string>
+    <string name="bl_tag_hint">태그 (공백으로 분리)</string>
+    <string name="bl_export_html_title_fmt">%1$s - BookLife 독서 노트</string>
+    <string name="bl_export_read_state">독서 상태</string>
+    <string name="bl_export_rating">평점</string>
+    <string name="bl_export_read_time">누적 독서</string>
+    <string name="bl_export_read_minutes_fmt">%1$d분</string>
+    <string name="bl_export_link">링크</string>
+    <string name="bl_export_book_memo">책 메모</string>
+    <string name="bl_export_book_notes_fmt">독서 노트 (%1$d)</string>
 </resources>

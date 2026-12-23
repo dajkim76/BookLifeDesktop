@@ -411,16 +411,17 @@ class BookLifeRepository(
         )
     }
 
-    fun updateBookTitleAndText(postId: Long, title: String, text: String) {
-        updatePostTitleAndTextIfChanged(postId, title, text)
+    fun updateBookTitleAndText(postId: Long, title: String, text: String, tag: String? = null) {
+        updatePostTitleAndTextIfChanged(postId, title, text, tag)
     }
 
-    private fun updatePostTitleAndTextIfChanged(postId: Long, title: String, text: String) {
+    private fun updatePostTitleAndTextIfChanged(postId: Long, title: String, text: String, tag: String? = null) {
         val existing = getPostById(postId) ?: return
-        if (existing.title == title && existing.text == text) return
+        val newTag = if (tag != null) BookLifeConst.normalizePostTagDbValue(tag) else existing.tag
+        if (existing.title == title && existing.text == text && existing.tag == newTag) return
         driver.exec(
-            "UPDATE post SET title = ?, text = ?, updated_time = ? WHERE id = ?",
-            arrayOf(title, text, System.currentTimeMillis(), postId),
+            "UPDATE post SET title = ?, text = ?, tag = ?, updated_time = ? WHERE id = ?",
+            arrayOf(title, text, newTag, System.currentTimeMillis(), postId),
         )
     }
 
@@ -476,8 +477,8 @@ class BookLifeRepository(
         return getPostById(id)!!
     }
 
-    fun updateWritingContent(postId: Long, title: String, text: String) {
-        updatePostTitleAndTextIfChanged(postId, title, text)
+    fun updateWritingContent(postId: Long, title: String, text: String, tag: String? = null) {
+        updatePostTitleAndTextIfChanged(postId, title, text, tag)
     }
 
     fun moveWritingToFolder(postId: Long, folderToken: String?) {
@@ -717,8 +718,8 @@ class BookLifeRepository(
         }
     }
 
-    fun updateDiaryContent(postId: Long, title: String, text: String) {
-        updatePostTitleAndTextIfChanged(postId, title, text)
+    fun updateDiaryContent(postId: Long, title: String, text: String, tag: String? = null) {
+        updatePostTitleAndTextIfChanged(postId, title, text, tag)
     }
 
     fun updateDiaryInfo(postId: Long, diaryInfo: DiaryInfoData) {

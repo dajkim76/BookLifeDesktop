@@ -3,6 +3,7 @@ package com.mdiwebma.booklife.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,6 +93,7 @@ import com.denser.hyphen.ui.HyphenViewer
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.image.HyphenImageTarget
 import com.denser.hyphen.ui.link.HyphenLinkConfig
+import com.mdiwebma.booklife.data.BookExportLabels
 import com.mdiwebma.booklife.data.BookInfoData
 import com.mdiwebma.booklife.data.BookItemData
 import com.mdiwebma.booklife.data.BookLifeConst
@@ -127,11 +129,13 @@ import writer.shared.generated.resources.bl_book_search_guide
 import writer.shared.generated.resources.bl_book_title
 import writer.shared.generated.resources.bl_book_title_required
 import writer.shared.generated.resources.bl_bookshelf_label
+import writer.shared.generated.resources.bl_bookshelf_tab
 import writer.shared.generated.resources.bl_bookshelves_multi
 import writer.shared.generated.resources.bl_cancel
 import writer.shared.generated.resources.bl_card
 import writer.shared.generated.resources.bl_category_label
 import writer.shared.generated.resources.bl_category_section
+import writer.shared.generated.resources.bl_category_tab
 import writer.shared.generated.resources.bl_close
 import writer.shared.generated.resources.bl_custom_add_book
 import writer.shared.generated.resources.bl_delete
@@ -144,7 +148,15 @@ import writer.shared.generated.resources.bl_edit_book_meta_title
 import writer.shared.generated.resources.bl_edit_book_note_title
 import writer.shared.generated.resources.bl_edit_info
 import writer.shared.generated.resources.bl_export
+import writer.shared.generated.resources.bl_export_book_memo
+import writer.shared.generated.resources.bl_export_book_notes_fmt
+import writer.shared.generated.resources.bl_export_html_title_fmt
+import writer.shared.generated.resources.bl_export_link
 import writer.shared.generated.resources.bl_export_notes_dialog_title
+import writer.shared.generated.resources.bl_export_rating
+import writer.shared.generated.resources.bl_export_read_minutes_fmt
+import writer.shared.generated.resources.bl_export_read_state
+import writer.shared.generated.resources.bl_export_read_time
 import writer.shared.generated.resources.bl_favorite
 import writer.shared.generated.resources.bl_favorite_star
 import writer.shared.generated.resources.bl_finish_reading
@@ -165,9 +177,15 @@ import writer.shared.generated.resources.bl_pubdate_label
 import writer.shared.generated.resources.bl_publisher
 import writer.shared.generated.resources.bl_publisher_label
 import writer.shared.generated.resources.bl_read_pages
+import writer.shared.generated.resources.bl_read_state_done
+import writer.shared.generated.resources.bl_read_state_none
+import writer.shared.generated.resources.bl_read_state_reading
+import writer.shared.generated.resources.bl_read_state_ready
+import writer.shared.generated.resources.bl_read_state_stop
 import writer.shared.generated.resources.bl_save
 import writer.shared.generated.resources.bl_save_note
 import writer.shared.generated.resources.bl_search_action
+import writer.shared.generated.resources.bl_tag_hint
 import writer.shared.generated.resources.bl_search_books_hint
 import writer.shared.generated.resources.bl_searching
 import writer.shared.generated.resources.bl_sort_newest
@@ -645,18 +663,57 @@ fun BookDetailPane(
                                 Text(stringResource(Res.string.bl_edit_info))
                             }
                             val exportTitle = stringResource(Res.string.bl_export_notes_dialog_title)
+                            val exportDisplayTitle = bookInfo.bookItem?.title?.takeIf { it.isNotBlank() } ?: book.title
+                            val exportPageTitle = stringResource(Res.string.bl_export_html_title_fmt, exportDisplayTitle)
+                            val exportReadMinutes = stringResource(Res.string.bl_export_read_minutes_fmt, bookInfo.readMinutes)
+                            val exportBookNotesTitle = stringResource(Res.string.bl_export_book_notes_fmt, comments.size)
+                            val exportReadStateLabels = mapOf(
+                                BookLifeConst.READ_STATE_READING to stringResource(Res.string.bl_read_state_reading),
+                                BookLifeConst.READ_STATE_DONE to stringResource(Res.string.bl_read_state_done),
+                                BookLifeConst.READ_STATE_READY to stringResource(Res.string.bl_read_state_ready),
+                                BookLifeConst.READ_STATE_STOP to stringResource(Res.string.bl_read_state_stop),
+                                BookLifeConst.READ_STATE_NONE to stringResource(Res.string.bl_read_state_none),
+                            )
+                            val exportLabels = BookExportLabels(
+                                lang = Locale.getDefault().language.ifBlank { "en" },
+                                pageTitle = { exportPageTitle },
+                                isbn = stringResource(Res.string.bl_isbn),
+                                readState = stringResource(Res.string.bl_export_read_state),
+                                readStateValue = { exportReadStateLabels[it] ?: exportReadStateLabels[BookLifeConst.READ_STATE_NONE].orEmpty() },
+                                rating = stringResource(Res.string.bl_export_rating),
+                                page = stringResource(Res.string.bl_page_short),
+                                readTime = stringResource(Res.string.bl_export_read_time),
+                                readMinutes = { exportReadMinutes },
+                                category = stringResource(Res.string.bl_category_tab),
+                                tag = stringResource(Res.string.bl_bookshelf_tab),
+                                link = stringResource(Res.string.bl_export_link),
+                                bookMemo = stringResource(Res.string.bl_export_book_memo),
+                                bookNotes = { exportBookNotesTitle },
+                            )
                             TextButton(
                                 onClick = {
                                     val fd = FileDialog(null as Frame?, exportTitle, FileDialog.SAVE)
-                                    val safeTitle = book.title.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
+                                    val safeTitle = exportDisplayTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "book_notes" }
                                     fd.file = "$safeTitle.html"
                                     fd.isVisible = true
                                     val dir = fd.directory
                                     val fileName = fd.file
                                     if (dir != null && fileName != null) {
                                         val out = File(dir, if (fileName.endsWith(".html", true)) fileName else "$fileName.html")
-                                        BookLifeExportUtils.exportBookNotesHtml(book, comments, out)
-                                        runCatching { if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(out.toURI()) }
+                                        BookLifeExportUtils.exportBookNotesHtml(
+                                            book = book,
+                                            comments = comments,
+                                            outputFile = out,
+                                            imagesRootDir = state.repository.imagesRootDir,
+                                            categoryName = bookInfo.category.takeIf { it.isNotBlank() }?.let { categoryNameMap[it] ?: it },
+                                            bookshelfNames = book.bookshelfTokens().map { bookshelfNameMap[it] ?: it },
+                                            labels = exportLabels,
+                                        )
+                                        runCatching {
+                                            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+                                                Desktop.getDesktop().open(out)
+                                            }
+                                        }
                                     }
                                 },
                                 contentPadding = compactActionPadding,
@@ -813,6 +870,62 @@ fun BookDetailPane(
         var lightboxImageFile by remember(book.id) { mutableStateOf<File?>(null) }
         var editingNote by remember(book.id) { mutableStateOf<CommentRecord?>(null) }
         var activeDetailTab by remember(book.id) { mutableStateOf(0) } // 0 = 독서 노트, 1 = 책 메모 (마크다운)
+        var memoTitleDraft by remember(book.id) { mutableStateOf(book.title) }
+        var memoTagDraft by remember(book.id) { mutableStateOf(book.tag.trim()) }
+        val bookMemoState = remember(book.id) {
+            createBookLineHyphenState().apply { setMarkdown(normalizeLegacyMarkdownImagePaths(book.text)) }
+        }
+        var lastSavedMemoTitle by remember(book.id) { mutableStateOf(book.title) }
+        var lastSavedMemoTag by remember(book.id) { mutableStateOf(book.tag.trim()) }
+        var lastSavedMemoMarkdown by remember(book.id) { mutableStateOf(bookMemoState.toMarkdownClean()) }
+        var memoIsRaw by remember(book.id) { mutableStateOf(false) }
+        val memoRawState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(book.text))
+        var memoDirtyCounter by remember(book.id) { mutableStateOf(0) }
+
+        val currentMemoMd = remember(book.id, memoDirtyCounter, memoIsRaw) {
+            if (memoIsRaw) memoRawState.text.toString() else bookMemoState.toMarkdownClean()
+        }
+        val normalizedMemoTag = BookLifeConst.normalizePostTagDbValue(memoTagDraft)
+        val normalizedLastSavedMemoTag = BookLifeConst.normalizePostTagDbValue(lastSavedMemoTag)
+        val isTitleOrTagDirty = memoTitleDraft != lastSavedMemoTitle ||
+            normalizedMemoTag != normalizedLastSavedMemoTag
+        val isMemoDirty = isTitleOrTagDirty || currentMemoMd != lastSavedMemoMarkdown
+
+        val saveMemoNow: () -> Unit = {
+            val md = if (memoIsRaw) memoRawState.text.toString() else bookMemoState.toMarkdownClean()
+            val tagToSave = BookLifeConst.normalizePostTagDbValue(memoTagDraft)
+            val prevTag = BookLifeConst.normalizePostTagDbValue(lastSavedMemoTag)
+            if (md != lastSavedMemoMarkdown || memoTitleDraft != lastSavedMemoTitle || tagToSave != prevTag) {
+                state.repository.updateBookTitleAndText(book.id, memoTitleDraft, md, tag = memoTagDraft)
+                lastSavedMemoTitle = memoTitleDraft
+                lastSavedMemoMarkdown = md
+                lastSavedMemoTag = tagToSave.trim()
+                memoTagDraft = tagToSave.trim()
+                if (memoIsRaw) {
+                    bookMemoState.rawInitialMarkdown = md
+                }
+                val refreshed = state.repository.getPostById(book.id)
+                if (refreshed != null) {
+                    state.books = state.books.map { if (it.id == book.id) refreshed else it }
+                    if (state.selectedBook?.id == book.id) state.selectedBook = refreshed
+                }
+                state.refreshPendingSyncCount()
+            }
+        }
+        val discardMemoNow: () -> Unit = {
+            memoTitleDraft = lastSavedMemoTitle
+            memoTagDraft = lastSavedMemoTag
+            if (memoIsRaw) {
+                memoRawState.edit { replace(0, length, lastSavedMemoMarkdown) }
+                bookMemoState.rawInitialMarkdown = lastSavedMemoMarkdown
+                bookMemoState.currentRawMarkdown = lastSavedMemoMarkdown
+            } else {
+                bookMemoState.setMarkdown(lastSavedMemoMarkdown)
+            }
+            memoDirtyCounter++
+        }
+        val currentSaveMemoNow by rememberUpdatedState(saveMemoNow)
+        val currentDiscardMemoNow by rememberUpdatedState(discardMemoNow)
 
         val bookImageConfig = remember(bookImagesDir) {
             HyphenImageConfig(
@@ -833,6 +946,51 @@ fun BookDetailPane(
                 },
             )
         }
+
+        // Always-visible book memo title (post.title) + save button above sub-tabs
+        val isSaveEnabled = if (activeDetailTab == 1) isMemoDirty else isTitleOrTagDirty
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.isMetaPressed || event.isCtrlPressed) &&
+                        event.key == Key.S
+                    ) {
+                        currentSaveMemoNow()
+                        true
+                    } else {
+                        false
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PostTitleInputField(
+                value = memoTitleDraft,
+                onValueChange = { memoTitleDraft = it },
+                placeholder = stringResource(Res.string.bl_memo_title_hint),
+                textStyle = MaterialTheme.typography.titleMedium.copy(
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                enabled = isSaveEnabled,
+                onClick = { saveMemoNow() },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                modifier = Modifier.heightIn(min = 26.dp),
+            ) {
+                Text(
+                    text = if (isSaveEnabled) "${stringResource(Res.string.bl_save)} *" else stringResource(Res.string.bl_save),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+        HorizontalDivider()
 
         // Sub-tab switcher: 독서 노트 vs 책 메모 (마크다운)
         Row(
@@ -867,62 +1025,27 @@ fun BookDetailPane(
                     currentOrder = state.bookNoteSortOrder,
                     onSelectOrder = { state.bookNoteSortOrder = it },
                 )
+            } else {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    PostTagInputField(
+                        value = memoTagDraft,
+                        onValueChange = { memoTagDraft = it },
+                        modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(),
+                    )
+                }
             }
         }
         HorizontalDivider()
 
         if (activeDetailTab == 1) {
             // ==================== Book Markdown Memo (post.title + post.text) ====================
-            var memoTitleDraft by remember(book.id) { mutableStateOf(book.title) }
-            val bookMemoState = remember(book.id) {
-                createBookLineHyphenState().apply { setMarkdown(normalizeLegacyMarkdownImagePaths(book.text)) }
-            }
-            var lastSavedMemoTitle by remember(book.id) { mutableStateOf(book.title) }
-            var lastSavedMemoMarkdown by remember(book.id) { mutableStateOf(bookMemoState.toMarkdownClean()) }
-            var memoIsRaw by remember(book.id) { mutableStateOf(false) }
-            val memoRawState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(book.text))
-            var memoDirtyCounter by remember(book.id) { mutableStateOf(0) }
-
-            val currentMemoMd = remember(book.id, memoDirtyCounter, memoIsRaw) {
-                if (memoIsRaw) memoRawState.text.toString() else bookMemoState.toMarkdownClean()
-            }
-            val isMemoDirty = memoTitleDraft != lastSavedMemoTitle || currentMemoMd != lastSavedMemoMarkdown
-
-            val saveMemoNow: () -> Unit = {
-                val md = if (memoIsRaw) memoRawState.text.toString() else bookMemoState.toMarkdownClean()
-                if (md != lastSavedMemoMarkdown || memoTitleDraft != lastSavedMemoTitle) {
-                    state.repository.updateBookTitleAndText(book.id, memoTitleDraft, md)
-                    lastSavedMemoTitle = memoTitleDraft
-                    lastSavedMemoMarkdown = md
-                    if (memoIsRaw) {
-                        bookMemoState.rawInitialMarkdown = md
-                    }
-                    val refreshed = state.repository.getPostById(book.id)
-                    if (refreshed != null) {
-                        state.books = state.books.map { if (it.id == book.id) refreshed else it }
-                        if (state.selectedBook?.id == book.id) state.selectedBook = refreshed
-                    }
-                    state.refreshPendingSyncCount()
-                }
-            }
-            val discardMemoNow: () -> Unit = {
-                memoTitleDraft = lastSavedMemoTitle
-                if (memoIsRaw) {
-                    memoRawState.edit { replace(0, length, lastSavedMemoMarkdown) }
-                    bookMemoState.rawInitialMarkdown = lastSavedMemoMarkdown
-                    bookMemoState.currentRawMarkdown = lastSavedMemoMarkdown
-                } else {
-                    bookMemoState.setMarkdown(lastSavedMemoMarkdown)
-                }
-                memoDirtyCounter++
-            }
-            val currentSaveMemoNow by rememberUpdatedState(saveMemoNow)
-            val currentDiscardMemoNow by rememberUpdatedState(discardMemoNow)
-
-            LaunchedEffect(book.id, isMemoDirty) {
+            LaunchedEffect(book.id, activeDetailTab, isMemoDirty) {
                 state.hasUnsavedPostChanges = isMemoDirty
             }
-            DisposableEffect(book.id) {
+            DisposableEffect(book.id, activeDetailTab) {
                 state.registerEditorDirtyHandlers(
                     onSave = { currentSaveMemoNow() },
                     onDiscard = { currentDiscardMemoNow() },
@@ -948,47 +1071,6 @@ fun BookDetailPane(
                         }
                     },
             ) {
-                // 메모 제목 입력 (post.title) + 명시적 저장 버튼
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    BasicTextField(
-                        value = memoTitleDraft,
-                        onValueChange = { memoTitleDraft = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(
-                            color = MaterialTheme.colorScheme.onBackground,
-                            fontWeight = FontWeight.SemiBold,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.weight(1f),
-                        decorationBox = { inner ->
-                            if (memoTitleDraft.isEmpty()) {
-                                Text(
-                                    stringResource(Res.string.bl_memo_title_hint),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                )
-                            }
-                            inner()
-                        },
-                    )
-                    Button(
-                        enabled = isMemoDirty,
-                        onClick = { saveMemoNow() },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier.heightIn(min = 26.dp),
-                    ) {
-                        Text(
-                            text = if (isMemoDirty) "${stringResource(Res.string.bl_save)} *" else stringResource(Res.string.bl_save),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                }
-                HorizontalDivider()
-
                 val memoScroll = rememberScrollState()
                 BookLineMarkdownEditor(
                     state = bookMemoState,
@@ -1044,13 +1126,20 @@ fun BookDetailPane(
             val currentSaveNoteNow by rememberUpdatedState(saveNoteNow)
             val currentDiscardNoteNow by rememberUpdatedState(discardNoteNow)
 
-            LaunchedEffect(book.id, isNoteDirty) {
-                state.hasUnsavedPostChanges = isNoteDirty
+            val isNoteOrTitleDirty = isNoteDirty || isTitleOrTagDirty
+            LaunchedEffect(book.id, activeDetailTab, isNoteOrTitleDirty) {
+                state.hasUnsavedPostChanges = isNoteOrTitleDirty
             }
-            DisposableEffect(book.id) {
+            DisposableEffect(book.id, activeDetailTab) {
                 state.registerEditorDirtyHandlers(
-                    onSave = { currentSaveNoteNow() },
-                    onDiscard = { currentDiscardNoteNow() },
+                    onSave = {
+                        currentSaveNoteNow()
+                        currentSaveMemoNow()
+                    },
+                    onDiscard = {
+                        currentDiscardNoteNow()
+                        currentDiscardMemoNow()
+                    },
                 )
                 onDispose {
                     state.clearEditorDirtyHandlers()
@@ -1552,6 +1641,72 @@ private fun BookNoteSortIconButton(
 internal fun List<CommentRecord>.sortedByNoteDateOrder(order: AllBookNotesSortOrder): List<CommentRecord> = when (order) {
     AllBookNotesSortOrder.OLDEST -> sortedWith(compareBy<CommentRecord> { it.createdTime }.thenBy { it.id })
     AllBookNotesSortOrder.NEWEST -> sortedWith(compareByDescending<CommentRecord> { it.createdTime }.thenByDescending { it.id })
+}
+
+@Composable
+internal fun PostTitleInputField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    textStyle: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(6.dp)
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = textStyle,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier.fillMaxWidth(),
+            decorationBox = { inner ->
+                if (value.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = textStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                inner()
+            },
+        )
+    }
+}
+
+@Composable
+internal fun PostTagInputField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = "#",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        CompactOutlinedInput(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = stringResource(Res.string.bl_tag_hint),
+            showClearButton = true,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 @Composable

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -636,10 +637,12 @@ fun DiaryDetailPane(
     modifier: Modifier = Modifier,
 ) {
     var titleDraft by remember(diary.id) { mutableStateOf(diary.title) }
+    var tagDraft by remember(diary.id) { mutableStateOf(diary.tag.trim()) }
     val hyphenState = remember(diary.id) {
         createBookLineHyphenState().apply { setMarkdown(normalizeLegacyMarkdownImagePaths(diary.text)) }
     }
     var lastSavedTitle by remember(diary.id) { mutableStateOf(diary.title) }
+    var lastSavedTag by remember(diary.id) { mutableStateOf(diary.tag.trim()) }
     var lastSavedMarkdown by remember(diary.id) { mutableStateOf(hyphenState.toMarkdownClean()) }
     var isRawMode by remember(diary.id) { mutableStateOf(false) }
     val rawTextFieldState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(diary.text))
@@ -676,14 +679,22 @@ fun DiaryDetailPane(
     val currentMarkdown = remember(diary.id, dirtyCounter, isRawMode) {
         if (isRawMode) rawTextFieldState.text.toString() else hyphenState.toMarkdownClean()
     }
-    val isDirty = titleDraft != lastSavedTitle || currentMarkdown != lastSavedMarkdown
+    val normalizedTag = BookLifeConst.normalizePostTagDbValue(tagDraft)
+    val normalizedLastSavedTag = BookLifeConst.normalizePostTagDbValue(lastSavedTag)
+    val isDirty = titleDraft != lastSavedTitle ||
+        currentMarkdown != lastSavedMarkdown ||
+        normalizedTag != normalizedLastSavedTag
 
     val saveNow: () -> Unit = {
         val mdToSave = if (isRawMode) rawTextFieldState.text.toString() else hyphenState.toMarkdownClean()
-        if (mdToSave != lastSavedMarkdown || titleDraft != lastSavedTitle) {
-            state.saveDiary(diary.id, titleDraft, mdToSave)
+        val tagToSave = BookLifeConst.normalizePostTagDbValue(tagDraft)
+        val prevTag = BookLifeConst.normalizePostTagDbValue(lastSavedTag)
+        if (mdToSave != lastSavedMarkdown || titleDraft != lastSavedTitle || tagToSave != prevTag) {
+            state.saveDiary(diary.id, titleDraft, mdToSave, tag = tagDraft)
             lastSavedTitle = titleDraft
             lastSavedMarkdown = mdToSave
+            lastSavedTag = tagToSave.trim()
+            tagDraft = tagToSave.trim()
             if (isRawMode) {
                 hyphenState.rawInitialMarkdown = mdToSave
             }
@@ -691,6 +702,7 @@ fun DiaryDetailPane(
     }
     val discardNow: () -> Unit = {
         titleDraft = lastSavedTitle
+        tagDraft = lastSavedTag
         if (isRawMode) {
             rawTextFieldState.edit { replace(0, length, lastSavedMarkdown) }
             hyphenState.rawInitialMarkdown = lastSavedMarkdown
@@ -816,23 +828,14 @@ fun DiaryDetailPane(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
                 )
-                BasicTextField(
+                PostTitleInputField(
                     value = titleDraft,
                     onValueChange = { titleDraft = it },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.titleSmall.copy(color = MaterialTheme.colorScheme.onBackground),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    placeholder = stringResource(Res.string.bl_diary_title_hint),
+                    textStyle = MaterialTheme.typography.titleSmall.copy(
+                        color = MaterialTheme.colorScheme.onBackground,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
-                    decorationBox = { inner ->
-                        if (titleDraft.isEmpty()) {
-                            Text(
-                                stringResource(Res.string.bl_diary_title_hint),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                            )
-                        }
-                        inner()
-                    },
                 )
             }
         }
@@ -871,6 +874,17 @@ fun DiaryDetailPane(
                     currentOrder = state.diaryNoteSortOrder,
                     onSelectOrder = { state.diaryNoteSortOrder = it },
                 )
+            } else {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    PostTagInputField(
+                        value = tagDraft,
+                        onValueChange = { tagDraft = it },
+                        modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(),
+                    )
+                }
             }
         }
         HorizontalDivider()
@@ -1098,19 +1112,6 @@ fun DiaryDetailPane(
                                     )
                                 }
 
-                                if (attachedFile != null) {
-                                    AsyncImage(
-                                        model = attachedFile,
-                                        contentDescription = attachedFile.name,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 260.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { lightboxImageFile = attachedFile },
-                                    )
-                                }
-
                                 if (renderedMd.isNotBlank()) {
                                     HyphenViewer(
                                         markdown = renderedMd,
@@ -1133,6 +1134,19 @@ fun DiaryDetailPane(
                                             )
                                             if (resolved.exists()) lightboxImageFile = resolved
                                         },
+                                    )
+                                }
+
+                                if (attachedFile != null) {
+                                    AsyncImage(
+                                        model = attachedFile,
+                                        contentDescription = attachedFile.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 260.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { lightboxImageFile = attachedFile },
                                     )
                                 }
                             }

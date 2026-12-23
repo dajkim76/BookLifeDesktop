@@ -1,6 +1,7 @@
 package com.mdiwebma.booklife.data
 
 import com.mdiwebma.gsync.sql.GSyncStore
+import com.mdiwebma.writer.editor.renderBookLineMarkdownToHtml
 import java.awt.Color
 import java.awt.Font
 import java.awt.GradientPaint
@@ -14,6 +15,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
+import java.util.Base64
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipEntry
@@ -27,6 +29,31 @@ data class TextCardTheme(
     val bgBottom: Color,
     val textColor: Color,
     val accentColor: Color,
+)
+
+data class BookExportLabels(
+    val lang: String = "en",
+    val pageTitle: (bookTitle: String) -> String = { "$it - BookLife Reading Notes" },
+    val isbn: String = "ISBN",
+    val readState: String = "Status",
+    val readStateValue: (String) -> String = { state ->
+        when (state) {
+            BookLifeConst.READ_STATE_READING -> "Reading"
+            BookLifeConst.READ_STATE_DONE -> "Completed"
+            BookLifeConst.READ_STATE_READY -> "Want to Read"
+            BookLifeConst.READ_STATE_STOP -> "Stopped"
+            else -> "No Status"
+        }
+    },
+    val rating: String = "Rating",
+    val page: String = "Page",
+    val readTime: String = "Reading Time",
+    val readMinutes: (Int) -> String = { "$it min" },
+    val category: String = "Category",
+    val tag: String = "Tag",
+    val link: String = "Link",
+    val bookMemo: String = "Book Memo",
+    val bookNotes: (Int) -> String = { "Book Notes ($it)" },
 )
 
 object BookLifeExportUtils {
@@ -208,44 +235,287 @@ object BookLifeExportUtils {
 
     // ==================== Print-Ready HTML/PDF Export ====================
 
-    fun exportBookNotesHtml(book: PostRecord, comments: List<CommentRecord>, outputFile: File) {
+    fun exportBookNotesHtml(
+        book: PostRecord,
+        comments: List<CommentRecord>,
+        outputFile: File,
+        imagesRootDir: File? = null,
+        categoryName: String? = null,
+        bookshelfNames: List<String> = emptyList(),
+        labels: BookExportLabels = BookExportLabels(
+            lang = Locale.getDefault().language.ifBlank { "en" },
+        ),
+    ) {
         val bookInfo = book.parsedBookInfo()
+        val bookItem = bookInfo?.bookItem
         val dateFmt = SimpleDateFormat("yyyy.MM.dd HH:mm", Locale.getDefault())
+        val displayTitle = bookItem?.title?.takeIf { it.isNotBlank() } ?: book.title
+
         fun esc(s: String) = s
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
             .replace("\n", "<br/>")
 
+        fun escAttr(s: String) = s
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&#39;")
+
+        fun cleanDescription(raw: String): String = raw
+            .replace(Regex("<[^>]+>"), "")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&nbsp;", " ")
+            .trim()
+
+        val resolveImageSrc: (String) -> String = { rawUrl ->
+            val trimmed = rawUrl.trim()
+            when {
+                trimmed.isEmpty() -> trimmed
+                trimmed.startsWith("data:", ignoreCase = true) ||
+                    trimmed.startsWith("http://", ignoreCase = true) ||
+                    trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+                trimmed.startsWith("file://", ignoreCase = true) -> {
+                    val file = runCatching { File(java.net.URI(trimmed)) }.getOrNull()
+                    if (file != null) fileToDataUri(file) ?: trimmed else trimmed
+                }
+                imagesRootDir != null -> {
+                    val file = BookLifeConst.resolvePostImageFile(imagesRootDir, book.type, book.id, trimmed)
+                    fileToDataUri(file) ?: trimmed
+                }
+                else -> trimmed
+            }
+        }
+
+        val coverSrc = imagesRootDir
+            ?.let { BookLifeConst.resolveBookCoverFile(it, book.id) }
+            ?.let(::fileToDataUri)
+            ?: bookItem?.image?.trim()?.takeIf { it.isNotBlank() }
+
+        val resolvedCategory = categoryName?.takeIf { it.isNotBlank() }
+            ?: bookInfo?.category?.takeIf { it.isNotBlank() }
+        val description = cleanDescription(bookItem?.description.orEmpty())
+        val tagText = book.tag.trim()
+        val readState = book.readState()
+        val hasReadState = readState in BookLifeConst.ALL_READ_STATES
+
         val html = buildString {
-            append("<!DOCTYPE html><html lang='ko'><head><meta charset='utf-8'/>")
-            append("<title>${esc(book.title)} - BookLife 독서 노트</title>")
+            append("<!DOCTYPE html><html lang='${escAttr(labels.lang)}'><head><meta charset='utf-8'/>")
+            append("<title>${esc(labels.pageTitle(displayTitle))}</title>")
             append("<style>")
-            append("body{font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif;max-width:760px;margin:40px auto;padding:0 24px;color:#222;line-height:1.7;}")
-            append("h1{margin-bottom:4px;} .meta{color:#666;font-size:14px;margin-bottom:24px;}")
-            append(".note{border:1px solid #e5e5e5;border-radius:8px;padding:14px 16px;margin-bottom:14px;page-break-inside:avoid;}")
-            append(".note-meta{font-size:12px;color:#888;margin-bottom:6px;}")
-            append("@media print{body{margin:16px;}}")
+            append("body{font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo',sans-serif;max-width:780px;margin:40px auto;padding:0 24px;color:#222;line-height:1.7;background:#fff;}")
+            append(".book-header{display:flex;gap:20px;align-items:flex-start;margin-bottom:20px;}")
+            append(".book-cover{width:130px;max-width:130px;flex-shrink:0;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,0.12);}")
+            append(".book-details{flex:1;min-width:0;}")
+            append("h1{margin:0 0 6px;font-size:24px;line-height:1.3;}")
+            append(".meta{color:#555;font-size:14px;margin-bottom:6px;}")
+            append(".meta-grid{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;color:#444;margin-top:10px;}")
+            append(".meta-label{color:#888;white-space:nowrap;}")
+            append(".book-link{color:#1565c0;text-decoration:none;word-break:break-all;}")
+            append(".book-desc{margin-top:14px;padding:12px 14px;background:#f7f7f9;border-radius:8px;font-size:13px;color:#444;line-height:1.65;}")
+            append(".book-tags{margin-top:10px;font-size:13px;color:#1565c0;}")
+            append("h2{font-size:18px;margin:24px 0 12px;}")
+            append(".book-memo,.note{border:1px solid #e5e5e5;border-radius:8px;padding:14px 16px;margin-bottom:14px;page-break-inside:avoid;}")
+            append(".book-memo{background:#fafafa;}")
+            append(".note-meta{font-size:12px;color:#888;margin-bottom:8px;}")
+            append(".note-image{display:block;max-width:100%;height:auto;border-radius:6px;margin-top:10px;}")
+            append(".md-p{margin:0 0 8px;} .md-p:last-child{margin-bottom:0;}")
+            append(".md-spacer{height:8px;}")
+            append(".md-h1{font-size:22px;margin:14px 0 6px;} .md-h2{font-size:19px;margin:12px 0 6px;} .md-h3{font-size:16px;margin:10px 0 4px;} .md-h4,.md-h5,.md-h6{font-size:15px;margin:8px 0 4px;}")
+            append(".md-blockquote{margin:8px 0;padding:6px 12px;border-left:3px solid #cbd5e1;background:#f8fafc;color:#475569;border-radius:0 4px 4px 0;}")
+            append(".md-bq-2{border-left-width:5px;} .md-bq-3{border-left-width:7px;}")
+            append(".md-ul,.md-ol{margin:6px 0;padding-left:22px;} .md-checkbox-list{margin:6px 0;}")
+            append(".md-checkbox-item{display:flex;align-items:baseline;gap:6px;margin:2px 0;} .md-checkbox-checked{text-decoration:line-through;color:#888;}")
+            append(".md-inline-code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.9em;}")
+            append(".md-code-block{background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.5;}")
+            append(".md-highlight{background:#fff59d;padding:0 2px;border-radius:2px;}")
+            append(".md-custom-style{padding:0 2px;border-radius:3px;}")
+            append(".md-table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px;}")
+            append(".md-table th,.md-table td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;vertical-align:top;}")
+            append(".md-table th{background:#f3f4f6;font-weight:600;}")
+            append(".md-hr{border:none;border-top:1px solid #e5e5e5;margin:12px 0;}")
+            append(".md-image-wrap{margin:8px 0;} .md-image-wrap img{display:block;}")
+            append(".md-footnotes{margin-top:12px;font-size:12px;color:#666;}")
+            append("@media print{body{margin:16px;} .book-cover{box-shadow:none;}}")
             append("</style></head><body>")
-            append("<h1>${esc(book.title)}</h1>")
-            val meta = listOfNotNull(
-                bookInfo?.bookItem?.author?.takeIf { it.isNotBlank() },
-                bookInfo?.bookItem?.publisher?.takeIf { it.isNotBlank() },
-                bookInfo?.bookItem?.pubdate?.takeIf { it.isNotBlank() },
+
+            append("<div class='book-header'>")
+            if (!coverSrc.isNullOrBlank()) {
+                append("<img class='book-cover' src='${escAttr(coverSrc)}' alt='${escAttr(displayTitle)}'/>")
+            }
+            append("<div class='book-details'>")
+            append("<h1>${esc(displayTitle)}</h1>")
+            val metaLine = listOfNotNull(
+                bookItem?.author?.takeIf { it.isNotBlank() },
+                bookItem?.publisher?.takeIf { it.isNotBlank() },
+                bookItem?.pubdate?.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
-            if (meta.isNotBlank()) append("<div class='meta'>${esc(meta)}</div>")
-            append("<hr/>")
-            comments.forEach { c ->
-                val page = c.parsedBookNoteInfo()?.page ?: 0
-                val head = buildList {
-                    if (page > 0) add("p.$page")
-                    add(dateFmt.format(Date(c.createdTime)))
-                }.joinToString(" · ")
-                append("<div class='note'><div class='note-meta'>${esc(head)}</div><div>${esc(c.text)}</div></div>")
+            if (metaLine.isNotBlank()) append("<div class='meta'>${esc(metaLine)}</div>")
+
+            val infoRows = buildList {
+                bookItem?.isbn?.takeIf { it.isNotBlank() }?.let { add(labels.isbn to it) }
+                if (hasReadState) add(labels.readState to labels.readStateValue(readState))
+                if (book.rating > 0) {
+                    val full = book.rating / 2
+                    val half = if (book.rating % 2 == 1) "½" else ""
+                    add(labels.rating to "${"★".repeat(full)}$half (${String.format(Locale.US, "%.1f", book.rating / 2.0)} / 5.0)")
+                }
+                if ((bookInfo?.page ?: 0) > 0) {
+                    val pageText = if (bookInfo!!.upToPage > 0) {
+                        "${bookInfo.upToPage} / ${bookInfo.page}p"
+                    } else {
+                        "${bookInfo.page}p"
+                    }
+                    add(labels.page to pageText)
+                }
+                if ((bookInfo?.readMinutes ?: 0) > 0) add(labels.readTime to labels.readMinutes(bookInfo!!.readMinutes))
+                resolvedCategory?.let { add(labels.category to it) }
+                if (bookshelfNames.isNotEmpty()) add(labels.tag to bookshelfNames.joinToString(", "))
+                bookItem?.link?.trim()?.takeIf { it.isNotBlank() }?.let { add(labels.link to it) }
+            }
+            if (infoRows.isNotEmpty()) {
+                append("<div class='meta-grid'>")
+                infoRows.forEach { (label, value) ->
+                    append("<span class='meta-label'>${esc(label)}</span>")
+                    if (label == labels.link && (value.startsWith("http://", true) || value.startsWith("https://", true))) {
+                        append("<a class='book-link' href='${escAttr(value)}' target='_blank' rel='noopener noreferrer'>${esc(value)}</a>")
+                    } else {
+                        append("<span>${esc(value)}</span>")
+                    }
+                }
+                append("</div>")
+            }
+            if (tagText.isNotBlank()) {
+                append("<div class='book-tags'>")
+                append(esc(tagText.split(Regex("\\s+")).filter { it.isNotBlank() }.joinToString(" ") { "#$it" }))
+                append("</div>")
+            }
+            append("</div></div>")
+
+            if (description.isNotBlank()) {
+                append("<div class='book-desc'>${esc(description)}</div>")
+            }
+
+            if (book.text.isNotBlank()) {
+                append("<h2>${esc(labels.bookMemo)}</h2>")
+                append("<div class='book-memo'>")
+                append(renderBookLineMarkdownToHtml(book.text, imageSrcResolver = resolveImageSrc))
+                append("</div>")
+            }
+
+            append("<hr class='md-hr'/>")
+            if (comments.isNotEmpty()) {
+                append("<h2>${esc(labels.bookNotes(comments.size))}</h2>")
+                comments.forEach { c ->
+                    val noteInfo = c.parsedBookNoteInfo()
+                    val page = noteInfo?.page ?: 0
+                    val head = buildList {
+                        if (page > 0) add("p.$page")
+                        add(dateFmt.format(Date(c.createdTime)))
+                    }.joinToString(" · ")
+                    append("<div class='note'><div class='note-meta'>${esc(head)}</div>")
+                    if (c.text.isNotBlank()) {
+                        append("<div class='note-content'>")
+                        append(renderBookLineMarkdownToHtml(c.text, imageSrcResolver = resolveImageSrc))
+                        append("</div>")
+                    }
+                    val attachedFilename = noteInfo?.filename?.takeIf { it.isNotBlank() }
+                    if (attachedFilename != null && imagesRootDir != null) {
+                        val imgFile = BookLifeConst.resolvePostImageFile(imagesRootDir, book.type, book.id, attachedFilename)
+                        val dataUri = fileToDataUri(imgFile)
+                        if (dataUri != null) {
+                            append("<img class='note-image' src='${escAttr(dataUri)}' alt='${escAttr(attachedFilename)}'/>")
+                        }
+                    }
+                    append("</div>")
+                }
             }
             append("</body></html>")
         }
         outputFile.parentFile?.mkdirs()
         outputFile.writeText(html, Charsets.UTF_8)
+    }
+
+    internal fun fileToDataUri(file: File): String? {
+        if (!file.exists() || !file.isFile) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (bytes.isEmpty()) return null
+        val mime = detectImageMimeType(file, bytes)
+        val encoded = Base64.getEncoder().encodeToString(bytes)
+        return "data:$mime;base64,$encoded"
+    }
+
+    internal fun detectImageMimeType(file: File, bytes: ByteArray): String {
+        if (bytes.size >= 12 &&
+            bytes[4] == 'f'.code.toByte() &&
+            bytes[5] == 't'.code.toByte() &&
+            bytes[6] == 'y'.code.toByte() &&
+            bytes[7] == 'p'.code.toByte()
+        ) {
+            val brand = String(bytes, 8, 4, Charsets.US_ASCII)
+            when (brand) {
+                "avif", "avis" -> return "image/avif"
+                "heic", "heix", "hevc", "hevx", "msf1" -> return "image/heic"
+                "mif1" -> {
+                    val ext = file.extension.lowercase(Locale.US)
+                    return if (ext == "heic" || ext == "heif") "image/heic" else "image/avif"
+                }
+            }
+        }
+        if (bytes.size >= 3 &&
+            (bytes[0].toInt() and 0xFF) == 0xFF &&
+            (bytes[1].toInt() and 0xFF) == 0xD8 &&
+            (bytes[2].toInt() and 0xFF) == 0xFF
+        ) {
+            return "image/jpeg"
+        }
+        if (bytes.size >= 8 &&
+            (bytes[0].toInt() and 0xFF) == 0x89 &&
+            bytes[1] == 'P'.code.toByte() &&
+            bytes[2] == 'N'.code.toByte() &&
+            bytes[3] == 'G'.code.toByte() &&
+            bytes[4] == 0x0D.toByte() &&
+            bytes[5] == 0x0A.toByte() &&
+            bytes[6] == 0x1A.toByte() &&
+            bytes[7] == 0x0A.toByte()
+        ) {
+            return "image/png"
+        }
+        if (bytes.size >= 6) {
+            val header = String(bytes, 0, 6, Charsets.US_ASCII)
+            if (header == "GIF87a" || header == "GIF89a") return "image/gif"
+        }
+        if (bytes.size >= 12 &&
+            String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP"
+        ) {
+            return "image/webp"
+        }
+        if (bytes.size >= 2 && bytes[0] == 'B'.code.toByte() && bytes[1] == 'M'.code.toByte()) {
+            return "image/bmp"
+        }
+        val textPrefix = String(bytes, 0, minOf(bytes.size, 256), Charsets.UTF_8).trimStart()
+        if (textPrefix.startsWith("<svg", ignoreCase = true) ||
+            (textPrefix.startsWith("<?xml", ignoreCase = true) && textPrefix.contains("<svg", ignoreCase = true))
+        ) {
+            return "image/svg+xml"
+        }
+        return when (file.extension.lowercase(Locale.US)) {
+            "avif" -> "image/avif"
+            "heic", "heif" -> "image/heic"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "bmp" -> "image/bmp"
+            "svg" -> "image/svg+xml"
+            else -> "application/octet-stream"
+        }
     }
 }

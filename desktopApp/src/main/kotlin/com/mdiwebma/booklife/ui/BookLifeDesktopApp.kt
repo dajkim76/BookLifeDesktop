@@ -231,7 +231,7 @@ fun BookLifeDesktopApp(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        TextButton(onClick = {
+                        TopBarButton(onClick = {
                             state.showSidebar = !state.showSidebar
                             if (!state.showSidebar) state.activeSidebarLayer = null
                         }) {
@@ -242,29 +242,29 @@ fun BookLifeDesktopApp(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                         )
-                        TextButton(onClick = { state.showCommandPalette = true }) {
+                        TopBarButton(onClick = { state.showCommandPalette = true }) {
                             Text(stringResource(Res.string.bl_search_cmd_k), style = MaterialTheme.typography.labelMedium)
                         }
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { state.openOrCreateDiary() }) {
+                        TopBarButton(onClick = { state.openOrCreateDiary() }) {
                             Text(stringResource(Res.string.bl_today_diary), style = MaterialTheme.typography.labelMedium)
                         }
-                        TextButton(onClick = { state.createNewWriting() }) {
+                        TopBarButton(onClick = { state.createNewWriting() }) {
                             Text(stringResource(Res.string.bl_new_writing), style = MaterialTheme.typography.labelMedium)
                         }
-                        TextButton(onClick = { state.showAddBookDialog = true }) {
+                        TopBarButton(onClick = { state.showAddBookDialog = true }) {
                             Text(stringResource(Res.string.bl_add_book), style = MaterialTheme.typography.labelMedium)
                         }
-                        TextButton(onClick = { state.toggleFocusMode() }) {
+                        TopBarButton(onClick = { state.toggleFocusMode() }) {
                             Text(
                                 text = stringResource(if (state.isFocusMode) Res.string.bl_focus_off else Res.string.bl_focus_on),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         }
-                        TextButton(onClick = onOpenExternalEditor) {
+                        TopBarButton(onClick = onOpenExternalEditor) {
                             Text(stringResource(Res.string.bl_external_editor), style = MaterialTheme.typography.labelMedium)
                         }
-                        TextButton(
+                        TopBarButton(
                             enabled = !syncState.isSyncing,
                             onClick = {
                                 if (syncState.isSignedIn) {
@@ -1998,6 +1998,36 @@ private fun CategoryManageDialog(
                 },
                 onDismiss = { deletingCategory = null },
             )
+        }
+    }
+}
+
+@Composable
+private fun TopBarButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val contentColor = if (enabled) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(6.dp),
+        color = Color.Transparent,
+        contentColor = contentColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.height(28.dp),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
         }
     }
 }

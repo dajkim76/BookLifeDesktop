@@ -578,4 +578,13 @@
     <string name="bl_reset_default">Default</string>
     <string name="bl_delete_image_title">Delete Image</string>
     <string name="bl_delete_image_msg">Delete '%1$s'?</string>
+    <string name="bl_tag_hint">Tags (space-separated)</string>
+    <string name="bl_export_html_title_fmt">%1$s - BookLife Reading Notes</string>
+    <string name="bl_export_read_state">Status</string>
+    <string name="bl_export_rating">Rating</string>
+    <string name="bl_export_read_time">Reading Time</string>
+    <string name="bl_export_read_minutes_fmt">%1$d min</string>
+    <string name="bl_export_link">Link</string>
+    <string name="bl_export_book_memo">Book Memo</string>
+    <string name="bl_export_book_notes_fmt">Book Notes (%1$d)</string>
 </resources>

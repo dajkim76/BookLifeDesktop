@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -233,10 +234,12 @@ fun WritingEditorPane(
     modifier: Modifier = Modifier,
 ) {
     var titleDraft by remember(post.id) { mutableStateOf(post.title) }
+    var tagDraft by remember(post.id) { mutableStateOf(post.tag.trim()) }
     val hyphenState = remember(post.id) {
         createBookLineHyphenState().apply { setMarkdown(normalizeLegacyMarkdownImagePaths(post.text)) }
     }
     var lastSavedTitle by remember(post.id) { mutableStateOf(post.title) }
+    var lastSavedTag by remember(post.id) { mutableStateOf(post.tag.trim()) }
     var lastSavedMarkdown by remember(post.id) { mutableStateOf(hyphenState.toMarkdownClean()) }
     var isRawMode by remember(post.id) { mutableStateOf(false) }
     val rawTextFieldState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(post.text))
@@ -287,7 +290,11 @@ fun WritingEditorPane(
     val currentMarkdown = remember(post.id, dirtyCounter, isRawMode) {
         if (isRawMode) rawTextFieldState.text.toString() else hyphenState.toMarkdownClean()
     }
-    val isDirty = titleDraft != lastSavedTitle || currentMarkdown != lastSavedMarkdown
+    val normalizedTag = BookLifeConst.normalizePostTagDbValue(tagDraft)
+    val normalizedLastSavedTag = BookLifeConst.normalizePostTagDbValue(lastSavedTag)
+    val isDirty = titleDraft != lastSavedTitle ||
+        currentMarkdown != lastSavedMarkdown ||
+        normalizedTag != normalizedLastSavedTag
 
     LaunchedEffect(post.id, currentMarkdown) {
         onMarkdownSnapshotChanged(currentMarkdown)
@@ -295,11 +302,15 @@ fun WritingEditorPane(
 
     val saveNow: () -> Unit = {
         val md = if (isRawMode) rawTextFieldState.text.toString() else hyphenState.toMarkdownClean()
-        if (md != lastSavedMarkdown || titleDraft != lastSavedTitle) {
+        val tagToSave = BookLifeConst.normalizePostTagDbValue(tagDraft)
+        val prevTag = BookLifeConst.normalizePostTagDbValue(lastSavedTag)
+        if (md != lastSavedMarkdown || titleDraft != lastSavedTitle || tagToSave != prevTag) {
             onMarkdownSnapshotChanged(md)
-            state.saveWriting(post.id, titleDraft, md)
+            state.saveWriting(post.id, titleDraft, md, tag = tagDraft)
             lastSavedTitle = titleDraft
             lastSavedMarkdown = md
+            lastSavedTag = tagToSave.trim()
+            tagDraft = tagToSave.trim()
             if (isRawMode) {
                 hyphenState.rawInitialMarkdown = md
             }
@@ -307,6 +318,7 @@ fun WritingEditorPane(
     }
     val discardNow: () -> Unit = {
         titleDraft = lastSavedTitle
+        tagDraft = lastSavedTag
         if (isRawMode) {
             rawTextFieldState.edit { replace(0, length, lastSavedMarkdown) }
             hyphenState.rawInitialMarkdown = lastSavedMarkdown
@@ -432,26 +444,15 @@ fun WritingEditorPane(
                     )
                 }
             }
-            BasicTextField(
+            PostTitleInputField(
                 value = titleDraft,
                 onValueChange = { titleDraft = it },
-                singleLine = true,
+                placeholder = stringResource(Res.string.bl_writing_title_hint),
                 textStyle = MaterialTheme.typography.headlineSmall.copy(
                     color = MaterialTheme.colorScheme.onBackground,
                     fontWeight = FontWeight.Bold,
                 ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                 modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
-                decorationBox = { inner ->
-                    if (titleDraft.isEmpty()) {
-                        Text(
-                            stringResource(Res.string.bl_writing_title_hint),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                        )
-                    }
-                    inner()
-                },
             )
         }
         HorizontalDivider()
@@ -489,6 +490,17 @@ fun WritingEditorPane(
                     currentOrder = state.writingNoteSortOrder,
                     onSelectOrder = { state.writingNoteSortOrder = it },
                 )
+            } else {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    PostTagInputField(
+                        value = tagDraft,
+                        onValueChange = { tagDraft = it },
+                        modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(),
+                    )
+                }
             }
         }
         HorizontalDivider()
@@ -665,19 +677,6 @@ fun WritingEditorPane(
                                     )
                                 }
 
-                                if (attachedFile != null) {
-                                    AsyncImage(
-                                        model = attachedFile,
-                                        contentDescription = attachedFile.name,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 260.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { lightboxImageFile = attachedFile },
-                                    )
-                                }
-
                                 if (renderedMd.isNotBlank()) {
                                     HyphenViewer(
                                         markdown = renderedMd,
@@ -700,6 +699,19 @@ fun WritingEditorPane(
                                             )
                                             if (resolved.exists()) lightboxImageFile = resolved
                                         },
+                                    )
+                                }
+
+                                if (attachedFile != null) {
+                                    AsyncImage(
+                                        model = attachedFile,
+                                        contentDescription = attachedFile.name,
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 260.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable { lightboxImageFile = attachedFile },
                                     )
                                 }
                             }

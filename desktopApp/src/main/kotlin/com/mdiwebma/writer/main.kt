@@ -157,6 +157,7 @@ fun main(args: Array<String>) = application {
             PlanTab.entries.firstOrNull { it.name == savedPlanTab }?.let {
                 activePlanTab = it
             }
+            showSidebar = prefs.getBoolean("booklife_show_sidebar", true)
             showPlanningMission = prefs.getBoolean("booklife_planning_show_mission", true)
             showPlanningAnnual = prefs.getBoolean("booklife_planning_show_annual", true)
             showDiaryMission = prefs.getBoolean("booklife_diary_show_mission", true)
@@ -243,6 +244,11 @@ fun main(args: Array<String>) = application {
     LaunchedEffect(appState) {
         snapshotFlow { appState.activePlanTab }.collectLatest { tab ->
             prefs.putString("booklife_plan_tab", tab.name)
+        }
+    }
+    LaunchedEffect(appState) {
+        snapshotFlow { if (appState.isFocusMode) null else appState.showSidebar }.collectLatest { show ->
+            if (show != null) prefs.putBoolean("booklife_show_sidebar", show)
         }
     }
     LaunchedEffect(appState) {

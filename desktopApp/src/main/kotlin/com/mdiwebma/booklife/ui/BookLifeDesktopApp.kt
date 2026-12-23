@@ -313,6 +313,9 @@ fun BookLifeDesktopApp(
                                 }
                             }
                         }
+                        TopBarButton(onClick = { state.showSettingsDialog = true }) {
+                            Text(stringResource(Res.string.bl_settings), style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
                 HorizontalDivider()

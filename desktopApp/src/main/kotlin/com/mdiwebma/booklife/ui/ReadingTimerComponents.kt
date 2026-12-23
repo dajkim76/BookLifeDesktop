@@ -40,6 +40,7 @@ import writer.shared.generated.resources.bl_timer_finish
 import writer.shared.generated.resources.bl_timer_pause
 import writer.shared.generated.resources.bl_timer_paused
 import writer.shared.generated.resources.bl_timer_resume
+import writer.shared.generated.resources.bl_untitled
 
 @Composable
 fun SidebarReadingTimerWidget(
@@ -70,7 +71,7 @@ fun SidebarReadingTimerWidget(
     ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "⏱ ${timer.bookTitle}",
+                text = "⏱ ${timer.bookTitle.ifBlank { stringResource(Res.string.bl_untitled) }}",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -117,7 +118,7 @@ fun ReadingFinishConfirmDialog(
         title = { Text(stringResource(Res.string.bl_save_reading_log_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("📖 ${timer.bookTitle}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text("📖 ${timer.bookTitle.ifBlank { stringResource(Res.string.bl_untitled) }}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(
                     value = minutesDraft,
                     onValueChange = { minutesDraft = it.filter(Char::isDigit) },

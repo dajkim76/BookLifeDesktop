@@ -462,7 +462,7 @@ class BookLifeRepository(
         )
     }
 
-    fun createWriting(title: String = "제목 없음", text: String = "", folderToken: String? = null): PostRecord {
+    fun createWriting(title: String = "", text: String = "", folderToken: String? = null): PostRecord {
         val now = System.currentTimeMillis()
         val syncId = SyncIdGenerator.newId(now)
         val appTag = folderToken?.trim().orEmpty()

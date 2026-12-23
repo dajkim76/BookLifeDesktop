@@ -93,14 +93,6 @@ object BookLifeConst {
             it.isFile && (it.name == "book_cover" || it.name.startsWith("book_cover."))
         }
     }
-
-    fun readStateLabel(state: String): String = when (state) {
-        READ_STATE_READING -> "읽는 중"
-        READ_STATE_DONE -> "완독"
-        READ_STATE_READY -> "읽고 싶은"
-        READ_STATE_STOP -> "중단"
-        else -> "미지정"
-    }
 }
 
 val bookLifeJson = Json {

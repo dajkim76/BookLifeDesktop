@@ -9,7 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-const val UPDATE_REPO_URL = "https://github.com/dajkim76/BookLineDesktop"
+const val UPDATE_REPO_URL = "https://github.com/dajkim76/BookLifeDesktop"
 const val UPDATE_LATEST_JSON_URL = "$UPDATE_REPO_URL/releases/latest/download/latest.json"
 const val UPDATE_RELEASES_LATEST_URL = "$UPDATE_REPO_URL/releases/latest"
 const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L

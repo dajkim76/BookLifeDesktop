@@ -507,7 +507,7 @@ class BookLifeAppState(
     fun createNewWriting() {
         requestLeaveIfDirty {
             val folderToken = selectedFolderFilter?.takeIf { it.startsWith(BookLifeConst.FOLDER_PREFIX) }
-            val created = repository.createWriting(title = "제목 없음", text = "", folderToken = folderToken)
+            val created = repository.createWriting(title = "", text = "", folderToken = folderToken)
             activeSection = NavSection.WRITING
             reloadWritings()
             selectWriting(created, force = true)
@@ -666,7 +666,7 @@ class BookLifeAppState(
         val now = System.currentTimeMillis()
         readingTimer = ReadingTimerState(
             bookId = book.id,
-            bookTitle = book.title.ifBlank { "(제목 없음)" },
+            bookTitle = book.title,
             accumulatedMillis = 0L,
             startTimestampMs = now,
             resumeTimestampMs = now,

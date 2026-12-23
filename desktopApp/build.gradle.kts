@@ -219,7 +219,7 @@ compose.desktop {
 
 val releaseDmgSourceDir = layout.buildDirectory.dir("compose/binaries/main-release/dmg")
 val releaseDmgOutputDir = rootProject.layout.projectDirectory.dir("output")
-val releaseRepoUrl = "https://github.com/dajkim76/BookLineDesktop"
+val releaseRepoUrl = "https://github.com/dajkim76/BookLifeDesktop"
 
 tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
     val srcDirProvider = releaseDmgSourceDir

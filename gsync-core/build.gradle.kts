@@ -7,13 +7,13 @@ kotlin {
     jvmToolchain(17)
 }
 
-// BookLine 저장소의 순수 JVM :gsync-core 소스를 코드 수정 없이 직접 참조한다.
+// BookLife 저장소의 순수 JVM :gsync-core 소스를 코드 수정 없이 직접 참조한다.
 sourceSets {
     main {
-        kotlin.srcDir("../../BookLine/gsync-core/src/main/kotlin")
+        kotlin.srcDir("../../BookLife/gsync-core/src/main/kotlin")
     }
     test {
-        kotlin.srcDir("../../BookLine/gsync-core/src/test/kotlin")
+        kotlin.srcDir("../../BookLife/gsync-core/src/test/kotlin")
     }
 }
 

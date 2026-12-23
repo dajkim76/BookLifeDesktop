@@ -10,7 +10,8 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 const val UPDATE_REPO_URL = "https://github.com/dajkim76/BookLifeDesktop"
-const val UPDATE_LATEST_JSON_URL = "$UPDATE_REPO_URL/releases/latest/download/latest.json"
+const val UPDATE_APPCAST_MAC_URL = "$UPDATE_REPO_URL/releases/latest/download/appcast_mac.json"
+const val UPDATE_APPCAST_WIN_URL = "$UPDATE_REPO_URL/releases/latest/download/appcast_win.json"
 const val UPDATE_RELEASES_LATEST_URL = "$UPDATE_REPO_URL/releases/latest"
 const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
@@ -18,9 +19,13 @@ const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 data class ReleaseManifest(
     val version: String,
     val dmgUrl: String = "",
+    val msiUrl: String = "",
     val sha256: String = "",
     val notes: String = "",
-)
+) {
+    fun resolvedDownloadUrl(isWindows: Boolean): String =
+        if (isWindows) msiUrl.ifBlank { dmgUrl } else dmgUrl.ifBlank { msiUrl }
+}
 
 sealed interface UpdateCheckResult {
     data class UpdateAvailable(
@@ -45,9 +50,15 @@ object DesktopUpdateChecker {
             .build()
     }
 
+    internal fun isWindowsOs(osName: String = System.getProperty("os.name").orEmpty()): Boolean =
+        osName.contains("win", ignoreCase = true)
+
+    internal fun defaultManifestUrl(isWindows: Boolean = isWindowsOs()): String =
+        if (isWindows) UPDATE_APPCAST_WIN_URL else UPDATE_APPCAST_MAC_URL
+
     suspend fun checkForUpdates(
         currentVersion: String = BookLifeBuildConfig.APP_VERSION,
-        manifestUrl: String = UPDATE_LATEST_JSON_URL,
+        manifestUrl: String = defaultManifestUrl(),
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
         try {
             val request = Request.Builder()
@@ -71,7 +82,7 @@ object DesktopUpdateChecker {
                     UpdateCheckResult.UpdateAvailable(
                         currentVersion = currentVersion,
                         latestVersion = latest,
-                        downloadUrl = manifest.dmgUrl.ifBlank { UPDATE_RELEASES_LATEST_URL },
+                        downloadUrl = manifest.resolvedDownloadUrl(isWindowsOs()).ifBlank { UPDATE_RELEASES_LATEST_URL },
                         notes = manifest.notes,
                     )
                 } else {

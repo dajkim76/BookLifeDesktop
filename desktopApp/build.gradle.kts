@@ -28,7 +28,7 @@ val proxyHmacSecret: String = run {
     if (fromWriter.isNotEmpty()) return@run fromWriter
     val fromEnv = System.getenv("PROXY_HMAC_SECRET")?.trim().orEmpty()
     if (fromEnv.isNotEmpty()) return@run fromEnv
-    val bookLinePropsFile = rootProject.file("../BookLine/local.properties")
+    val bookLinePropsFile = rootProject.file("../BookLife/local.properties")
     if (bookLinePropsFile.exists()) {
         val blProps = Properties().apply { bookLinePropsFile.inputStream().use { load(it) } }
         blProps.getProperty("PROXY_HMAC_SECRET")?.trim().orEmpty()
@@ -218,50 +218,85 @@ compose.desktop {
 }
 
 val releaseDmgSourceDir = layout.buildDirectory.dir("compose/binaries/main-release/dmg")
-val releaseDmgOutputDir = rootProject.layout.projectDirectory.dir("output")
+val releaseMsiSourceDir = layout.buildDirectory.dir("compose/binaries/main-release/msi")
+val releaseOutputDir = rootProject.layout.projectDirectory.dir("output")
 val releaseRepoUrl = "https://github.com/dajkim76/BookLifeDesktop"
+
+fun copyReleaseArtifactAndWriteAppcast(
+    srcDir: java.io.File,
+    outDir: java.io.File,
+    extension: String,
+    urlFieldName: String,
+    manifestFileName: String,
+    version: String,
+    repoUrl: String,
+) {
+    if (!srcDir.exists()) return
+    outDir.mkdirs()
+    val copied = srcDir.listFiles { file -> file.isFile && file.extension.equals(extension, ignoreCase = true) }
+        ?.map { artifact ->
+            val dest = outDir.resolve(artifact.name)
+            artifact.copyTo(dest, overwrite = true)
+            dest
+        }
+        .orEmpty()
+    val primary = copied.maxByOrNull { it.lastModified() } ?: return
+    val digest = MessageDigest.getInstance("SHA-256")
+    primary.inputStream().use { input ->
+        val buffer = ByteArray(8192)
+        while (true) {
+            val read = input.read(buffer)
+            if (read <= 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
+    fun escJson(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+    val downloadUrl = "$repoUrl/releases/download/v$version/${primary.name}"
+    outDir.resolve(manifestFileName).writeText(
+        """
+        {
+          "version": "${escJson(version)}",
+          "$urlFieldName": "${escJson(downloadUrl)}",
+          "sha256": "$sha256",
+          "notes": ""
+        }
+        """.trimIndent() + "\n"
+    )
+}
 
 tasks.matching { it.name == "packageReleaseDmg" }.configureEach {
     val srcDirProvider = releaseDmgSourceDir
-    val outDir = releaseDmgOutputDir.asFile
+    val outDir = releaseOutputDir.asFile
     val version = appVersion
     val repoUrl = releaseRepoUrl
     doLast {
-        val srcDir = srcDirProvider.get().asFile
-        if (srcDir.exists()) {
-            outDir.mkdirs()
-            val copiedDmgs = srcDir.listFiles { file -> file.isFile && file.extension.equals("dmg", ignoreCase = true) }
-                ?.map { dmg ->
-                    val dest = outDir.resolve(dmg.name)
-                    dmg.copyTo(dest, overwrite = true)
-                    dest
-                }
-                .orEmpty()
-            val primaryDmg = copiedDmgs.maxByOrNull { it.lastModified() }
-            if (primaryDmg != null) {
-                val digest = MessageDigest.getInstance("SHA-256")
-                primaryDmg.inputStream().use { input ->
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        digest.update(buffer, 0, read)
-                    }
-                }
-                val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
-                fun escJson(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
-                val dmgUrl = "$repoUrl/releases/download/v$version/${primaryDmg.name}"
-                outDir.resolve("latest.json").writeText(
-                    """
-                    {
-                      "version": "${escJson(version)}",
-                      "dmgUrl": "${escJson(dmgUrl)}",
-                      "sha256": "$sha256",
-                      "notes": ""
-                    }
-                    """.trimIndent() + "\n"
-                )
-            }
-        }
+        copyReleaseArtifactAndWriteAppcast(
+            srcDir = srcDirProvider.get().asFile,
+            outDir = outDir,
+            extension = "dmg",
+            urlFieldName = "dmgUrl",
+            manifestFileName = "appcast_mac.json",
+            version = version,
+            repoUrl = repoUrl,
+        )
+    }
+}
+
+tasks.matching { it.name == "packageReleaseMsi" }.configureEach {
+    val srcDirProvider = releaseMsiSourceDir
+    val outDir = releaseOutputDir.asFile
+    val version = appVersion
+    val repoUrl = releaseRepoUrl
+    doLast {
+        copyReleaseArtifactAndWriteAppcast(
+            srcDir = srcDirProvider.get().asFile,
+            outDir = outDir,
+            extension = "msi",
+            urlFieldName = "msiUrl",
+            manifestFileName = "appcast_win.json",
+            version = version,
+            repoUrl = repoUrl,
+        )
     }
 }

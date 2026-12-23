@@ -1,3 +1,46 @@
+# BookLife Desktop
+
+A cross-platform desktop companion for reading logs, book notes, diaries, and Markdown writing — seamlessly synced with the **BookLife Android app** via Google Drive.
+
+![BookLife Desktop Screenshot](docs/ss.png)
+
+## Downloads & Companion App
+
+- **Desktop (macOS & Windows)**: [GitHub Releases](https://github.com/dajkim76/BookLifeDesktop/releases) (`.dmg` for macOS, `.msi` for Windows)
+- **Android App (Google Drive Sync Compatible)**: [Google Play](https://play.google.com/store/apps/details?id=com.mdiwebma.bookline)
+
+## Supported Platforms
+
+| Platform | Status | Distribution |
+| --- | --- | --- |
+| **macOS** | Supported | `.dmg` installer (Apple Silicon & Intel) |
+| **Windows** | Supported | `.msi` installer |
+| **Android** | Supported | Syncs via Google Drive ([BookLife on Google Play](https://play.google.com/store/apps/details?id=com.mdiwebma.bookline)) |
+| **Linux / iOS / Web** | Experimental (KMP targets) | Build from source |
+
+## Supported Languages
+
+- **Desktop UI**: English, Korean (supports System default)
+- **Android App & Shared Editor Resources**: English, Korean, Japanese, Chinese, German, Spanish, French, Indonesian, Russian, Turkish, Arabic
+
+## Key Features
+
+- **Google Drive Sync**: Two-way sync of books, notes, diaries, writings, settings, and attached images across **macOS, Windows, and Android** using your own Google Drive (`appDataFolder`). Includes remote/local change badges, conflict handling, and sync info diagnostics.
+- **Bookshelf & Reading Tracker**: Manage bookshelves and categories, reading status, star ratings, reading progress, favorites, tags, and drag-and-drop ordering. Search and add books via Kakao, YES24, Google Books, Open Library, and National Library APIs.
+- **Book Notes & Memo**: Write Markdown notes with page numbers, attached images, styled cards, and browse them all in a unified Book Notes view.
+- **Calendar & Reading Timer**: Monthly calendar showing completed books, noted books, diaries, and continuous reading-log bars with customizable colors, plus a built-in reading timer.
+- **Diary & Writing**: Enhanced Markdown editor based on [Hyphen](https://github.com/DenserMeerkat/hyphen), with live formatting toolbar, slash menu, heading outline, find & replace, tables, code blocks, checklists, focus mode, explicit save (`Cmd/Ctrl+S`), and a standalone external `.md` editor window.
+- **Planning & Reports**: Mission/values, annual/monthly/weekly planning, daily routines, and reading statistics/reports.
+- **Image Gallery & Viewer**: Browse all attached images across books, diaries, and writings with a fast lightbox viewer (keyboard navigation, thumbnails, preloading, delete) and macOS AVIF/HEIF decoding with disk caching.
+- **Command Palette & Themes**: Quick search and navigation (`Cmd/Ctrl+K`), light/dark/system themes, and adjustable UI font scaling.
+- **Backup, Export & Updates**: Local ZIP backup export, HTML export, and built-in GitHub Releases update checking for macOS and Windows.
+
+---
+
+## Development
+
+> **Note:** This repository does **not** include the `gsync-core` source code (`gsync-core/build.gradle.kts` references `../../BookLife/gsync-core` externally). As a result, this project cannot be built from source on its own without the companion `BookLife` repository.
+
 This is a Kotlin Multiplatform project targeting Android, iOS, Web, Desktop (JVM).
 
 * [/iosApp](./iosApp/iosApp) contains an iOS application. Even if you’re sharing your UI with Compose Multiplatform,

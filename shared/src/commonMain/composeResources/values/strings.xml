@@ -105,7 +105,7 @@
     <string name="settings_selected">Selected</string>
     <string name="settings_file_association">File Association</string>
     <string name="settings_set_default_md_app">Set as default app for .md files</string>
-    <string name="settings_default_app_desktop_only">Supported on BookLife Desktop.</string>
+    <string name="settings_default_app_desktop_only">Supported on the BookLife desktop app.</string>
     <string name="text_size_very_small">Very Small</string>
     <string name="text_size_small">Small</string>
     <string name="text_size_normal">Normal</string>
@@ -135,7 +135,7 @@
     <string name="default_app_unsupported_os">On this OS, please set the default app for .md files in your file explorer.</string>
     <string name="default_app_linux_success">Set as default app for .md / .markdown files.</string>
     <string name="default_app_mac_success">Set as default app for .md files.</string>
-    <string name="default_app_mac_manual">Automatic assignment is restricted by system policy or not running as a .app bundle.\nIn Finder, select a .md file > Cmd+I (Get Info) > 'Open with' > choose BookLife Desktop and click 'Change All...'.</string>
+    <string name="default_app_mac_manual">Automatic assignment is restricted by system policy or not running as a .app bundle.\nIn Finder, select a .md file > Cmd+I (Get Info) > 'Open with' > choose BookLife and click 'Change All...'.</string>
 
     <!-- BookLife Desktop Common & Shell -->
     <string name="bl_app_title">BookLife Desktop</string>
@@ -482,7 +482,7 @@
     <string name="bl_save_png_dialog_title">Save Text Card PNG</string>
     <string name="bl_saved_file_ok">Saved: %1$s ✓</string>
 
-    <string name="bl_settings_dialog_title">BookLife Desktop Settings</string>
+    <string name="bl_settings_dialog_title">BookLife Settings</string>
     <string name="bl_sync_section_title">Google Drive Sync (appDataFolder)</string>
     <string name="bl_oauth_not_configured">Google OAuth Client ID/Secret is not configured in local.properties.</string>
     <string name="bl_connected_account">Connected account: %1$s</string>
@@ -560,6 +560,10 @@
     <string name="bl_sync_error_sign_in_failed">Sign-in failed</string>
     <string name="bl_sync_error_generic">Sync error</string>
     <string name="bl_sync_error_account_mismatch">This device is already synced with %1$s. Syncing with a different account (%2$s) is blocked.</string>
+    <string name="bl_sync_delete_all_btn">Delete all Drive files</string>
+    <string name="bl_sync_delete_all_confirm_msg">All sync files on Google Drive will be deleted and this device's sync state will be reset. Your books and notes on this device will remain.\n\nPlease also delete Drive data and disconnect on all other linked devices. Continue?</string>
+    <string name="bl_sync_delete_all_type_confirm_msg">To confirm deletion, type DELETE ALL below.</string>
+    <string name="bl_sync_delete_all_done">All Drive files deleted and sync state reset.</string>
     <string name="bl_open_website">Open Website</string>
     <string name="bl_sync_exit_blocked_title">Sync in Progress</string>
     <string name="bl_sync_exit_blocked_msg">Google Drive sync is currently in progress. Please wait until sync finishes before quitting.</string>

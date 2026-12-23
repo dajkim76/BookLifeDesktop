@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit
 const val UPDATE_REPO_URL = "https://github.com/dajkim76/BookLifeDesktop"
 const val UPDATE_APPCAST_MAC_URL = "$UPDATE_REPO_URL/releases/latest/download/appcast_mac.json"
 const val UPDATE_APPCAST_WIN_URL = "$UPDATE_REPO_URL/releases/latest/download/appcast_win.json"
+const val UPDATE_RELEASES_URL = "$UPDATE_REPO_URL/releases"
 const val UPDATE_RELEASES_LATEST_URL = "$UPDATE_REPO_URL/releases/latest"
 const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
@@ -82,7 +83,7 @@ object DesktopUpdateChecker {
                     UpdateCheckResult.UpdateAvailable(
                         currentVersion = currentVersion,
                         latestVersion = latest,
-                        downloadUrl = manifest.resolvedDownloadUrl(isWindowsOs()).ifBlank { UPDATE_RELEASES_LATEST_URL },
+                        downloadUrl = UPDATE_RELEASES_URL,
                         notes = manifest.notes,
                     )
                 } else {

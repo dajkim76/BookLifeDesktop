@@ -19,6 +19,7 @@ class DesktopUpdateCheckerTest {
 
     @Test
     fun selectsPlatformSpecificAppcastAndDownloadUrl() {
+        assertEquals("https://github.com/dajkim76/BookLifeDesktop/releases", UPDATE_RELEASES_URL)
         assertEquals(UPDATE_APPCAST_WIN_URL, DesktopUpdateChecker.defaultManifestUrl(isWindows = true))
         assertEquals(UPDATE_APPCAST_MAC_URL, DesktopUpdateChecker.defaultManifestUrl(isWindows = false))
         assertTrue(DesktopUpdateChecker.isWindowsOs("Windows 11"))

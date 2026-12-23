@@ -22,6 +22,7 @@ import writer.shared.generated.resources.bl_read_state_none
 import writer.shared.generated.resources.bl_read_state_reading
 import writer.shared.generated.resources.bl_read_state_ready
 import writer.shared.generated.resources.bl_read_state_stop
+import writer.shared.generated.resources.bl_sync_delete_all_done
 import writer.shared.generated.resources.bl_sync_error_account_mismatch
 import writer.shared.generated.resources.bl_sync_error_generic
 import writer.shared.generated.resources.bl_sync_error_not_signed_in
@@ -72,6 +73,7 @@ fun LanguagePreference.labelRes(): String = when (this) {
 fun SyncSummary.labelRes(): String = when (this) {
     SyncSummary.SignedIn -> stringResource(Res.string.bl_sync_signed_in)
     SyncSummary.SignedOut -> stringResource(Res.string.bl_sync_signed_out)
+    SyncSummary.DeletedAll -> stringResource(Res.string.bl_sync_delete_all_done)
     is SyncSummary.Synced -> stringResource(Res.string.bl_sync_summary_fmt, pushed, pulled, conflicts)
 }
 

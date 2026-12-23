@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
@@ -29,6 +30,7 @@ import java.util.concurrent.TimeUnit
 sealed interface SyncSummary {
     data object SignedIn : SyncSummary
     data object SignedOut : SyncSummary
+    data object DeletedAll : SyncSummary
     data class Synced(val pushed: Int, val pulled: Int, val conflicts: Int) : SyncSummary
 }
 
@@ -378,6 +380,75 @@ class DesktopSyncManager(
         val store = GSyncStore(db.driver)
         store.setSyncedAccountEmail(accountEmail)
         return res
+    }
+
+    /**
+     * Google Drive appDataFolder의 모든 동기화 파일을 삭제하고,
+     * 로컬 DB의 gsync 동기화 정보(sync_settings, change_log 등)를 초기화한다.
+     * Google 계정 인증 상태는 유지된다.
+     */
+    suspend fun deleteAllGoogleDriveFilesAndResetSyncState(): Result<Int> = withContext(Dispatchers.IO) {
+        if (!auth.isSignedIn()) {
+            val err = IllegalStateException("Not signed in to Google Drive.")
+            _uiState.value = _uiState.value.copy(lastError = SyncError.NotSignedIn)
+            return@withContext Result.failure(err)
+        }
+        _uiState.value = _uiState.value.copy(
+            isSyncing = true,
+            completedFiles = 0,
+            totalFiles = 0,
+            lastError = null,
+            reauthPromptMessage = null,
+        )
+        runCatching {
+            SyncEngine.processLock.withLock {
+                val storage = GoogleDriveStorageProvider(
+                    tokenProvider = auth,
+                    client = httpClient,
+                    rootDir = getDriveRootDir(),
+                )
+                val deletedCount = storage.deleteAllAppDataFiles()
+                val store = GSyncStore(db.driver)
+                store.initSchema()
+                store.resetSyncState()
+                deletedCount
+            }
+        }.onSuccess {
+            _uiState.value = _uiState.value.copy(
+                isSyncing = false,
+                completedFiles = 0,
+                totalFiles = 0,
+                lastSyncTimeMs = 0L,
+                hasRemoteChanges = false,
+                lastSummary = SyncSummary.DeletedAll,
+                lastError = null,
+                reauthPromptMessage = null,
+            )
+        }.onFailure { err ->
+            when (err) {
+                is SyncAuthException -> {
+                    val detail = err.message?.takeIf { it.isNotBlank() }
+                        ?: "OAuth token expired. Please re-authenticate."
+                    _uiState.value = _uiState.value.copy(
+                        isSyncing = false,
+                        completedFiles = 0,
+                        totalFiles = 0,
+                        lastError = SyncError.Message(detail),
+                        reauthPromptMessage = detail,
+                    )
+                }
+                else -> {
+                    val detail = err.message?.takeIf { it.isNotBlank() }
+                    _uiState.value = _uiState.value.copy(
+                        isSyncing = false,
+                        completedFiles = 0,
+                        totalFiles = 0,
+                        lastError = if (detail != null) SyncError.Message(detail) else SyncError.SyncFailed,
+                        reauthPromptMessage = null,
+                    )
+                }
+            }
+        }
     }
 
     companion object {

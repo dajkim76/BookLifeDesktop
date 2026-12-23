@@ -3,21 +3,26 @@ package com.mdiwebma.booklife.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.mdiwebma.booklife.config.BookLifeBuildConfig
 import com.mdiwebma.booklife.data.BookLifeExportUtils
 import com.mdiwebma.booklife.data.BookLifePaths
@@ -55,8 +61,10 @@ import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_backup_done
 import writer.shared.generated.resources.bl_backup_failed
+import writer.shared.generated.resources.bl_cancel
 import writer.shared.generated.resources.bl_close
 import writer.shared.generated.resources.bl_connected_account
+import writer.shared.generated.resources.bl_delete
 import writer.shared.generated.resources.bl_export_zip_backup
 import writer.shared.generated.resources.bl_google_account
 import writer.shared.generated.resources.bl_google_drive_sign_in
@@ -71,6 +79,9 @@ import writer.shared.generated.resources.bl_open_markdown_editor_settings
 import writer.shared.generated.resources.bl_save_zip_dialog_title
 import writer.shared.generated.resources.bl_settings_dialog_title
 import writer.shared.generated.resources.bl_sign_out
+import writer.shared.generated.resources.bl_sync_delete_all_btn
+import writer.shared.generated.resources.bl_sync_delete_all_confirm_msg
+import writer.shared.generated.resources.bl_sync_delete_all_type_confirm_msg
 import writer.shared.generated.resources.bl_sync_guide_msg
 import writer.shared.generated.resources.bl_sync_in_progress
 import writer.shared.generated.resources.bl_sync_info_blobs_empty
@@ -114,6 +125,9 @@ fun BookLifeSettingsDialog(
     val density = LocalDensity.current
     var viewportHeightPx by remember { mutableStateOf(0) }
     var syncInfoForDialog by remember { mutableStateOf<SyncInfo?>(null) }
+    var showDeleteAllConfirmDialog by remember { mutableStateOf(false) }
+    var showDeleteAllTypeConfirmDialog by remember { mutableStateOf(false) }
+    var deleteAllConfirmInput by remember { mutableStateOf("") }
 
     val openSyncInfo: () -> Unit = {
         scope.launch {
@@ -123,8 +137,16 @@ fun BookLifeSettingsDialog(
         }
     }
 
+    val buttonTextStyle = MaterialTheme.typography.labelSmall
+    val buttonContentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+    val buttonModifier = Modifier.heightIn(min = 32.dp)
+
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .widthIn(max = 650.dp)
+            .fillMaxWidth(),
         title = { Text(stringResource(Res.string.bl_settings_dialog_title), fontWeight = FontWeight.Bold) },
         text = {
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -159,10 +181,12 @@ fun BookLifeSettingsDialog(
                     syncState.lastSummary?.let { summary ->
                         Text(summary.labelRes(), style = MaterialTheme.typography.bodySmall)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(
                             enabled = !syncState.isSyncing,
                             onClick = { state.requestLeaveIfDirty { syncManager.startSyncInBackground() } },
+                            contentPadding = buttonContentPadding,
+                            modifier = buttonModifier,
                         ) {
                             val syncLabel = if (syncState.isSyncing) {
                                 syncProgressText(
@@ -173,16 +197,33 @@ fun BookLifeSettingsDialog(
                             } else {
                                 AnnotatedString(stringResource(Res.string.bl_sync_now_btn))
                             }
-                            Text(syncLabel)
+                            Text(syncLabel, style = buttonTextStyle, maxLines = 1)
                         }
-                        OutlinedButton(onClick = openSyncInfo) {
-                            Text(stringResource(Res.string.bl_sync_info_btn))
+                        OutlinedButton(
+                            onClick = openSyncInfo,
+                            contentPadding = buttonContentPadding,
+                            modifier = buttonModifier,
+                        ) {
+                            Text(stringResource(Res.string.bl_sync_info_btn), style = buttonTextStyle, maxLines = 1)
                         }
                         OutlinedButton(
                             enabled = !syncState.isSyncing,
                             onClick = { syncManager.signOut() },
+                            contentPadding = buttonContentPadding,
+                            modifier = buttonModifier,
                         ) {
-                            Text(stringResource(Res.string.bl_sign_out))
+                            Text(stringResource(Res.string.bl_sign_out), style = buttonTextStyle, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            enabled = !syncState.isSyncing,
+                            onClick = { showDeleteAllConfirmDialog = true },
+                            contentPadding = buttonContentPadding,
+                            modifier = buttonModifier,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
+                        ) {
+                            Text(stringResource(Res.string.bl_sync_delete_all_btn), style = buttonTextStyle, maxLines = 1)
                         }
                     }
                 } else {
@@ -191,15 +232,25 @@ fun BookLifeSettingsDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(
                             enabled = !syncState.isSyncing,
                             onClick = { scope.launch { syncManager.signIn() } },
+                            contentPadding = buttonContentPadding,
+                            modifier = buttonModifier,
                         ) {
-                            Text(if (syncState.isSyncing) stringResource(Res.string.bl_waiting_browser_auth) else stringResource(Res.string.bl_google_drive_sign_in))
+                            Text(
+                                if (syncState.isSyncing) stringResource(Res.string.bl_waiting_browser_auth) else stringResource(Res.string.bl_google_drive_sign_in),
+                                style = buttonTextStyle,
+                                maxLines = 1,
+                            )
                         }
-                        OutlinedButton(onClick = openSyncInfo) {
-                            Text(stringResource(Res.string.bl_sync_info_btn))
+                        OutlinedButton(
+                            onClick = openSyncInfo,
+                            contentPadding = buttonContentPadding,
+                            modifier = buttonModifier,
+                        ) {
+                            Text(stringResource(Res.string.bl_sync_info_btn), style = buttonTextStyle, maxLines = 1)
                         }
                     }
                 }
@@ -246,8 +297,10 @@ fun BookLifeSettingsDialog(
                     OutlinedButton(
                         enabled = state.uiFontScale > 0.81f,
                         onClick = { state.stepUiFontScale(-1) },
+                        contentPadding = buttonContentPadding,
+                        modifier = buttonModifier,
                     ) {
-                        Text(stringResource(Res.string.bl_text_size_smaller))
+                        Text(stringResource(Res.string.bl_text_size_smaller), style = buttonTextStyle)
                     }
                     Text(
                         text = "${(state.uiFontScale * 100f).roundToInt()}%",
@@ -257,12 +310,14 @@ fun BookLifeSettingsDialog(
                     OutlinedButton(
                         enabled = state.uiFontScale < 1.49f,
                         onClick = { state.stepUiFontScale(+1) },
+                        contentPadding = buttonContentPadding,
+                        modifier = buttonModifier,
                     ) {
-                        Text(stringResource(Res.string.bl_text_size_larger))
+                        Text(stringResource(Res.string.bl_text_size_larger), style = buttonTextStyle)
                     }
                     if ((state.uiFontScale * 100f).roundToInt() != 100) {
                         TextButton(onClick = { state.uiFontScale = 1.0f }) {
-                            Text(stringResource(Res.string.bl_text_size_reset))
+                            Text(stringResource(Res.string.bl_text_size_reset), style = buttonTextStyle)
                         }
                     }
                 }
@@ -273,8 +328,10 @@ fun BookLifeSettingsDialog(
                 Text(stringResource(Res.string.bl_markdown_editor_settings_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 OutlinedButton(
                     onClick = { state.showMarkdownEditorSettingsDialog = true },
+                    contentPadding = buttonContentPadding,
+                    modifier = buttonModifier,
                 ) {
-                    Text(stringResource(Res.string.bl_open_markdown_editor_settings))
+                    Text(stringResource(Res.string.bl_open_markdown_editor_settings), style = buttonTextStyle)
                 }
 
                 HorizontalDivider()
@@ -301,8 +358,10 @@ fun BookLifeSettingsDialog(
                 OutlinedButton(
                     enabled = !state.isCheckingForUpdates,
                     onClick = onCheckForUpdates,
+                    contentPadding = buttonContentPadding,
+                    modifier = buttonModifier,
                 ) {
-                    Text(stringResource(Res.string.bl_menu_check_updates))
+                    Text(stringResource(Res.string.bl_menu_check_updates), style = buttonTextStyle)
                 }
 
                 HorizontalDivider()
@@ -319,8 +378,10 @@ fun BookLifeSettingsDialog(
                                 if (Desktop.isDesktopSupported()) Desktop.getDesktop().open(dataDir)
                             }
                         },
+                        contentPadding = buttonContentPadding,
+                        modifier = buttonModifier,
                     ) {
-                        Text(stringResource(Res.string.bl_open_folder))
+                        Text(stringResource(Res.string.bl_open_folder), style = buttonTextStyle)
                     }
                     OutlinedButton(
                         onClick = {
@@ -339,8 +400,10 @@ fun BookLifeSettingsDialog(
                                 }
                             }
                         },
+                        contentPadding = buttonContentPadding,
+                        modifier = buttonModifier,
                     ) {
-                        Text(stringResource(Res.string.bl_export_zip_backup))
+                        Text(stringResource(Res.string.bl_export_zip_backup), style = buttonTextStyle)
                     }
                 }
                 backupResult?.let { (ok, detail) ->
@@ -360,7 +423,7 @@ fun BookLifeSettingsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_close)) }
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_close), style = buttonTextStyle) }
         },
     )
 
@@ -370,7 +433,73 @@ fun BookLifeSettingsDialog(
             onDismiss = { syncInfoForDialog = null },
         )
     }
+
+    if (showDeleteAllConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAllConfirmDialog = false },
+            title = { Text(stringResource(Res.string.bl_sync_delete_all_btn), fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(Res.string.bl_sync_delete_all_confirm_msg)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteAllConfirmDialog = false
+                        deleteAllConfirmInput = ""
+                        showDeleteAllTypeConfirmDialog = true
+                    },
+                ) {
+                    Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAllConfirmDialog = false }) {
+                    Text(stringResource(Res.string.bl_cancel))
+                }
+            },
+        )
+    }
+
+    if (showDeleteAllTypeConfirmDialog) {
+        val isMatch = deleteAllConfirmInput == DELETE_ALL_CONFIRM_TEXT
+        AlertDialog(
+            onDismissRequest = { showDeleteAllTypeConfirmDialog = false },
+            title = { Text(stringResource(Res.string.bl_sync_delete_all_btn), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(Res.string.bl_sync_delete_all_type_confirm_msg))
+                    OutlinedTextField(
+                        value = deleteAllConfirmInput,
+                        onValueChange = { deleteAllConfirmInput = it.uppercase(Locale.ROOT) },
+                        singleLine = true,
+                        placeholder = { Text(DELETE_ALL_CONFIRM_TEXT) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = isMatch,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                    ),
+                    onClick = {
+                        showDeleteAllTypeConfirmDialog = false
+                        deleteAllConfirmInput = ""
+                        scope.launch { syncManager.deleteAllGoogleDriveFilesAndResetSyncState() }
+                    },
+                ) {
+                    Text(stringResource(Res.string.bl_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAllTypeConfirmDialog = false }) {
+                    Text(stringResource(Res.string.bl_cancel))
+                }
+            },
+        )
+    }
 }
+
+private const val DELETE_ALL_CONFIRM_TEXT = "DELETE ALL"
 
 @Composable
 private fun DesktopSyncInfoDialog(
@@ -456,7 +585,7 @@ private fun DesktopSyncInfoDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_close)) }
+            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.bl_close), style = MaterialTheme.typography.labelSmall) }
         },
     )
 }

@@ -13,28 +13,46 @@ A cross-platform desktop companion for reading logs, book notes, diaries, and Ma
 
 | Platform | Status | Distribution |
 | --- | --- | --- |
-| **macOS** | Supported | `.dmg` installer (Apple Silicon & Intel) |
+| **macOS** | Supported | `.dmg` installer |
 | **Windows** | Supported | `.msi` installer |
 | **Android** | Supported | Syncs via Google Drive ([BookLife on Google Play](https://play.google.com/store/apps/details?id=com.mdiwebma.bookline)) |
 | **Linux / iOS / Web** | Experimental (KMP targets) | Build from source |
 
 ## Supported Languages
 
-- **Desktop UI**: English, Korean (supports System default)
-- **Android App & Shared Editor Resources**: English, Korean, Japanese, Chinese, German, Spanish, French, Indonesian, Russian, Turkish, Arabic
+- **Desktop UI & Shared Editor Resources**: English, Korean (supports System default)
+- **Android App**: English, Korean, Japanese, Chinese, German, Spanish, French, Indonesian, Russian, Turkish, Arabic
 
 ## Key Features
 
 - **Google Drive Sync**: Two-way sync of books, notes, diaries, writings, settings, and attached images across **macOS, Windows, and Android** using your own Google Drive (`appDataFolder`). Includes remote/local change badges, conflict handling, and sync info diagnostics.
-- **Bookshelf & Reading Tracker**: Manage bookshelves and categories, reading status, star ratings, reading progress, favorites, tags, and drag-and-drop ordering. Search and add books via Kakao, YES24, Google Books, Open Library, and National Library APIs.
+- **Bookshelf & Reading Tracker**: Manage bookshelves and categories, reading status, star ratings, reading progress, favorites, tags, and drag-and-drop ordering for bookshelves, folders, and categories. Search and add books via Kakao, YES24, Google Books, Open Library, and National Library APIs.
 - **Book Notes & Memo**: Write Markdown notes with page numbers, attached images, styled cards, and browse them all in a unified Book Notes view.
 - **Calendar & Reading Timer**: Monthly calendar showing completed books, noted books, diaries, and continuous reading-log bars with customizable colors, plus a built-in reading timer.
 - **Diary & Writing**: Enhanced Markdown editor based on [Hyphen](https://github.com/DenserMeerkat/hyphen), with live formatting toolbar, slash menu, heading outline, find & replace, tables, code blocks, checklists, focus mode, explicit save (`Cmd/Ctrl+S`), and a standalone external `.md` editor window.
 - **Planning & Reports**: Mission/values, annual/monthly/weekly planning, daily routines, and reading statistics/reports.
 - **Image Gallery & Viewer**: Browse all attached images across books, diaries, and writings with a fast lightbox viewer (keyboard navigation, thumbnails, preloading, delete) and macOS AVIF/HEIF decoding with disk caching.
 - **Command Palette & Themes**: Quick search and navigation (`Cmd/Ctrl+K`), light/dark/system themes, and adjustable UI font scaling.
-- **Backup, Export & Updates**: Local ZIP backup export, HTML export, and built-in GitHub Releases update checking for macOS and Windows.
+- **Backup, Export & Updates**: Local ZIP backup export and built-in GitHub Releases update checking for macOS and Windows.
 
+## Installation & First Launch
+
+### macOS
+Download the latest `.dmg` from [Releases](https://github.com/dajkim76/BookLifeDesktop/releases) and drag **BookLife.app** into `/Applications`.
+Because **BookLife** is not notarized with an Apple Developer ID, macOS Gatekeeper may block it on first launch. You can allow it using either method:
+
+1. **System Settings**:
+   - Try launching **BookLife** once (dismiss the warning dialog).
+   - Open **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the message about *BookLife*.
+2. **Terminal (`xattr`)**:
+   Remove the macOS quarantine attribute from the installed app bundle:
+   ```bash
+   xattr -cr "/Applications/BookLife.app"
+   ```
+
+### Windows
+Download the latest `.msi` from [Releases](https://github.com/dajkim76/BookLifeDesktop/releases) and run the installer.
+Because the installer is not code-signed, Windows Defender SmartScreen may show a warning on first launch — click **More info → Run anyway** to proceed.
 ---
 
 ## Development

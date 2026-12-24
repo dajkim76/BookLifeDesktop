@@ -1,5 +1,17 @@
 package com.mdiwebma.writer
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -9,13 +21,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
@@ -43,9 +61,11 @@ import com.mdiwebma.booklife.ui.PostSortOrder
 import com.mdiwebma.writer.settings.WindowBounds
 import com.mdiwebma.writer.settings.WriterSettings
 import com.russhwolf.settings.Settings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_menu_add_book
@@ -69,39 +89,91 @@ import writer.shared.generated.resources.bl_nav_writing
 import writer.shared.generated.resources.bl_save
 import writer.shared.generated.resources.menu_file
 import writer.shared.generated.resources.menu_settings
+import java.awt.Component
+import java.awt.Container
 import java.awt.GraphicsEnvironment
 import java.awt.Rectangle
 import java.awt.Taskbar
+import java.awt.image.BufferedImage
 import java.util.Locale
 import javax.imageio.ImageIO
+import javax.swing.JMenuBar
 import javax.swing.SwingUtilities
 
-private val SYSTEM_DEFAULT_LOCALE: Locale = Locale.getDefault()
-
-private fun applyLanguageLocale(preference: LanguagePreference) {
-    val target = when (preference) {
-        LanguagePreference.SYSTEM -> SYSTEM_DEFAULT_LOCALE
-        LanguagePreference.EN -> Locale.ENGLISH
-        LanguagePreference.KO -> Locale.KOREAN
-    }
-    if (Locale.getDefault() != target) {
-        Locale.setDefault(target)
+private fun applyWindowBackgroundRecursive(component: Component, color: java.awt.Color) {
+    // Windows 메뉴바(JMenuBar)와 그 하위 메뉴는 OS/LookAndFeel 기본 색을 유지한다.
+    if (component is JMenuBar) return
+    component.background = color
+    if (component is Container) {
+        for (child in component.components) {
+            applyWindowBackgroundRecursive(child, color)
+        }
     }
 }
 
-fun main(args: Array<String>) = application {
-    System.setProperty("booklife.dataDirName", BookLifeBuildConfig.DATA_DIR_NAME)
+private class LoadedDesktopSession(
+    val bookLifeDb: BookLifeDatabase,
+    val appState: BookLifeAppState,
+    val syncManager: DesktopSyncManager,
+    val appIconImage: BufferedImage?,
+)
 
-    val isMac = remember {
-        System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+@Composable
+private fun StartupLoadingScreen(
+    appName: String,
+    isKorean: Boolean,
+) {
+    val isDark = isSystemInDarkTheme()
+    val bgColor = if (isDark) Color(0xFF141518) else Color(0xFFFFFFFF)
+    val accentColor = if (isDark) Color(0xFF8AB4F8) else Color(0xFF1967D2)
+    val trackColor = if (isDark) Color(0xFF2B2D30) else Color(0xFFE5EAF2)
+    val titleColor = if (isDark) Color(0xFFECEFF4) else Color(0xFF1F2329)
+    val subtitleColor = if (isDark) Color(0xFF9AA0A6) else Color(0xFF5F6368)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            BasicText(
+                text = appName,
+                style = TextStyle(
+                    color = titleColor,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                color = accentColor,
+                trackColor = trackColor,
+                strokeWidth = 3.dp,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            BasicText(
+                text = if (isKorean) "불러오는 중..." else "Loading...",
+                style = TextStyle(
+                    color = subtitleColor,
+                    fontSize = 13.sp,
+                ),
+            )
+        }
     }
+}
 
-    // BookLife Desktop DB & Sync (외부 편집기 로직과 완전 분리)
-    val prefs = remember { BookLifePaths.createAppSettings() }
-    val bookLifeDb = remember { BookLifeDatabase.open() }
-    val repository = remember { BookLifeRepository(bookLifeDb) }
-    val appState = remember {
-        BookLifeAppState(repository, WriterSettings(prefs)).apply {
+private fun initializeDesktopSession(prefs: Settings): LoadedDesktopSession {
+    val appIconImage = Thread.currentThread().contextClassLoader
+        ?.getResourceAsStream("app_icon.png")
+        ?.use { ImageIO.read(it) }
+    val bookLifeDb = BookLifeDatabase.open()
+    val repository = BookLifeRepository(bookLifeDb)
+    val appState = BookLifeAppState(repository, WriterSettings(prefs)).apply {
             val savedSectionName = prefs.getStringOrNull("booklife_last_section")
             NavSection.entries.firstOrNull { it.name == savedSectionName }?.let {
                 activeSection = it
@@ -172,136 +244,67 @@ fun main(args: Array<String>) = application {
             reloadBooks()
             reloadWritings()
             reloadAllBookNotes()
-            applyLanguageLocale(languagePreference)
+        }
+    val syncManager = DesktopSyncManager(
+        db = bookLifeDb,
+        onDataChanged = {
+            SwingUtilities.invokeLater { appState.reloadAll() }
+        },
+    )
+    return LoadedDesktopSession(
+        bookLifeDb = bookLifeDb,
+        appState = appState,
+        syncManager = syncManager,
+        appIconImage = appIconImage,
+    )
+}
+
+private val SYSTEM_DEFAULT_LOCALE: Locale = Locale.getDefault()
+
+private fun applyLanguageLocale(preference: LanguagePreference) {
+    val target = when (preference) {
+        LanguagePreference.SYSTEM -> SYSTEM_DEFAULT_LOCALE
+        LanguagePreference.EN -> Locale.ENGLISH
+        LanguagePreference.KO -> Locale.KOREAN
+    }
+    if (Locale.getDefault() != target) {
+        Locale.setDefault(target)
+    }
+}
+
+fun main(args: Array<String>) = application {
+    System.setProperty("booklife.dataDirName", BookLifeBuildConfig.DATA_DIR_NAME)
+
+    val isMac = remember {
+        System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+    }
+
+    // 첫 프레임을 즉시 띄우기 위해 prefs와 언어/창 위치만 동기로 읽고,
+    // DB·상태·동기화 매니저·아이콘 로딩은 로딩 화면 첫 프레임 이후 백그라운드에서 수행한다.
+    val prefs = remember { BookLifePaths.createAppSettings() }
+    val initialLanguage = remember {
+        val savedLangName = prefs.getStringOrNull("booklife_language")
+        LanguagePreference.entries.firstOrNull { it.name == savedLangName } ?: LanguagePreference.SYSTEM
+    }
+    remember(initialLanguage) {
+        applyLanguageLocale(initialLanguage)
+        true
+    }
+    val initialIsKorean = remember(initialLanguage) {
+        when (initialLanguage) {
+            LanguagePreference.KO -> true
+            LanguagePreference.EN -> false
+            LanguagePreference.SYSTEM -> SYSTEM_DEFAULT_LOCALE.language.equals("ko", ignoreCase = true)
         }
     }
 
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.activeSection }.collectLatest { section ->
-            prefs.putString("booklife_last_section", section.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.languagePreference }.collectLatest { lang ->
-            prefs.putString("booklife_language", lang.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.uiFontScale }.collectLatest { scale ->
-            prefs.putFloat("booklife_ui_font_scale", scale)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.bookshelfLayerTab }.collectLatest { tab ->
-            prefs.putString("booklife_bookshelf_layer_tab", tab.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.bookshelfSortOrder }.collectLatest { order ->
-            prefs.putString("booklife_bookshelf_sort", order.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.categorySortOrder }.collectLatest { order ->
-            prefs.putString("booklife_category_sort", order.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.folderSortOrder }.collectLatest { order ->
-            prefs.putString("booklife_folder_sort", order.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.bookSortOrder }.collectLatest { order ->
-            prefs.putString("booklife_book_sort", order.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.writingSortOrder }.collectLatest { order ->
-            prefs.putString("booklife_writing_sort", order.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.bookNoteSortOrder }.collectLatest { order ->
-            prefs.putString("booklife_book_note_sort", order.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.allBookNotesSortOrder }.collectLatest { order ->
-            prefs.putString("booklife_all_book_notes_sort", order.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.diaryNoteSortOrder }.collectLatest { order ->
-            prefs.putString("booklife_diary_note_sort", order.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.writingNoteSortOrder }.collectLatest { order ->
-            prefs.putString("booklife_writing_note_sort", order.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.activePlanTab }.collectLatest { tab ->
-            prefs.putString("booklife_plan_tab", tab.name)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { if (appState.isFocusMode) null else appState.showSidebar }.collectLatest { show ->
-            if (show != null) prefs.putBoolean("booklife_show_sidebar", show)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.showPlanningMission }.collectLatest { show ->
-            prefs.putBoolean("booklife_planning_show_mission", show)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.showPlanningAnnual }.collectLatest { show ->
-            prefs.putBoolean("booklife_planning_show_annual", show)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.showDiaryMission }.collectLatest { show ->
-            prefs.putBoolean("booklife_diary_show_mission", show)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.showDiaryAnnual }.collectLatest { show ->
-            prefs.putBoolean("booklife_diary_show_annual", show)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.showDiaryMonthly }.collectLatest { show ->
-            prefs.putBoolean("booklife_diary_show_monthly", show)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.showDiaryWeekly }.collectLatest { show ->
-            prefs.putBoolean("booklife_diary_show_weekly", show)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.showFiveYearDiary }.collectLatest { show ->
-            prefs.putBoolean("booklife_show_five_year_diary", show)
-        }
-    }
-    LaunchedEffect(appState) {
-        snapshotFlow { appState.autoCheckUpdates }.collectLatest { enabled ->
-            prefs.putBoolean("booklife_auto_check_updates", enabled)
-        }
-    }
-    val syncManager = remember {
-        DesktopSyncManager(
-            db = bookLifeDb,
-            onDataChanged = {
-                SwingUtilities.invokeLater { appState.reloadAll() }
-            },
-        )
-    }
+    var loadedSession by remember { mutableStateOf<LoadedDesktopSession?>(null) }
+    var bgInitStarted by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun runUpdateCheck(manual: Boolean) {
+        val session = loadedSession ?: return
+        val appState = session.appState
         if (appState.isCheckingForUpdates) return
         appState.isCheckingForUpdates = true
         scope.launch {
@@ -317,26 +320,148 @@ fun main(args: Array<String>) = application {
         }
     }
 
-    LaunchedEffect(Unit) {
-        if (appState.autoCheckUpdates) {
-            val lastCheckMs = prefs.getLong("booklife_last_update_check_ms", 0L)
-            if (System.currentTimeMillis() - lastCheckMs >= UPDATE_CHECK_INTERVAL_MS) {
-                runUpdateCheck(manual = false)
+    loadedSession?.let { session ->
+        val appState = session.appState
+        val syncManager = session.syncManager
+        val bookLifeDb = session.bookLifeDb
+
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.activeSection }.collectLatest { section ->
+                prefs.putString("booklife_last_section", section.name)
             }
         }
-    }
-
-    LaunchedEffect(syncManager) {
-        DesktopSyncManager.remoteCheckIntervalMs.collectLatest { intervalMs ->
-            while (true) {
-                syncManager.checkRemoteChangesIfNeeded()
-                delay(intervalMs)
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.languagePreference }.collectLatest { lang ->
+                prefs.putString("booklife_language", lang.name)
             }
         }
-    }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.uiFontScale }.collectLatest { scale ->
+                prefs.putFloat("booklife_ui_font_scale", scale)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.bookshelfLayerTab }.collectLatest { tab ->
+                prefs.putString("booklife_bookshelf_layer_tab", tab.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.bookshelfSortOrder }.collectLatest { order ->
+                prefs.putString("booklife_bookshelf_sort", order.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.categorySortOrder }.collectLatest { order ->
+                prefs.putString("booklife_category_sort", order.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.folderSortOrder }.collectLatest { order ->
+                prefs.putString("booklife_folder_sort", order.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.bookSortOrder }.collectLatest { order ->
+                prefs.putString("booklife_book_sort", order.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.writingSortOrder }.collectLatest { order ->
+                prefs.putString("booklife_writing_sort", order.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.bookNoteSortOrder }.collectLatest { order ->
+                prefs.putString("booklife_book_note_sort", order.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.allBookNotesSortOrder }.collectLatest { order ->
+                prefs.putString("booklife_all_book_notes_sort", order.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.diaryNoteSortOrder }.collectLatest { order ->
+                prefs.putString("booklife_diary_note_sort", order.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.writingNoteSortOrder }.collectLatest { order ->
+                prefs.putString("booklife_writing_note_sort", order.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.activePlanTab }.collectLatest { tab ->
+                prefs.putString("booklife_plan_tab", tab.name)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { if (appState.isFocusMode) null else appState.showSidebar }.collectLatest { show ->
+                if (show != null) prefs.putBoolean("booklife_show_sidebar", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.showPlanningMission }.collectLatest { show ->
+                prefs.putBoolean("booklife_planning_show_mission", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.showPlanningAnnual }.collectLatest { show ->
+                prefs.putBoolean("booklife_planning_show_annual", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.showDiaryMission }.collectLatest { show ->
+                prefs.putBoolean("booklife_diary_show_mission", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.showDiaryAnnual }.collectLatest { show ->
+                prefs.putBoolean("booklife_diary_show_annual", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.showDiaryMonthly }.collectLatest { show ->
+                prefs.putBoolean("booklife_diary_show_monthly", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.showDiaryWeekly }.collectLatest { show ->
+                prefs.putBoolean("booklife_diary_show_weekly", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.showFiveYearDiary }.collectLatest { show ->
+                prefs.putBoolean("booklife_show_five_year_diary", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.autoCheckUpdates }.collectLatest { enabled ->
+                prefs.putBoolean("booklife_auto_check_updates", enabled)
+            }
+        }
 
-    DisposableEffect(bookLifeDb) {
-        onDispose { bookLifeDb.close() }
+        LaunchedEffect(appState) {
+            if (appState.autoCheckUpdates) {
+                val lastCheckMs = prefs.getLong("booklife_last_update_check_ms", 0L)
+                if (System.currentTimeMillis() - lastCheckMs >= UPDATE_CHECK_INTERVAL_MS) {
+                    runUpdateCheck(manual = false)
+                }
+            }
+        }
+
+        LaunchedEffect(syncManager) {
+            DesktopSyncManager.remoteCheckIntervalMs.collectLatest { intervalMs ->
+                while (true) {
+                    syncManager.checkRemoteChangesIfNeeded()
+                    delay(intervalMs)
+                }
+            }
+        }
+
+        DisposableEffect(bookLifeDb) {
+            onDispose { bookLifeDb.close() }
+        }
     }
 
     // 외부 마크다운(.md) 편집기 별도 윈도우 상태
@@ -361,21 +486,25 @@ fun main(args: Array<String>) = application {
             },
             onOpenPreferences = {
                 SwingUtilities.invokeLater {
-                    appState.showSettingsDialog = true
+                    loadedSession?.appState?.showSettingsDialog = true
                 }
             },
             onOpenAbout = {
                 SwingUtilities.invokeLater {
-                    appState.showAboutDialog = true
+                    loadedSession?.appState?.showAboutDialog = true
                 }
             },
-            canQuit = { !syncManager.uiState.value.isSyncing && !appState.hasUnsavedPostChanges },
+            canQuit = {
+                val session = loadedSession ?: return@registerDesktopAppHandlers true
+                !session.syncManager.uiState.value.isSyncing && !session.appState.hasUnsavedPostChanges
+            },
             onQuitBlocked = {
                 SwingUtilities.invokeLater {
-                    if (syncManager.uiState.value.isSyncing) {
-                        appState.showSyncExitBlockedDialog = true
-                    } else if (appState.hasUnsavedPostChanges) {
-                        appState.requestLeaveIfDirty { exitApplication() }
+                    val session = loadedSession ?: return@invokeLater
+                    if (session.syncManager.uiState.value.isSyncing) {
+                        session.appState.showSyncExitBlockedDialog = true
+                    } else if (session.appState.hasUnsavedPostChanges) {
+                        session.appState.requestLeaveIfDirty { exitApplication() }
                     }
                 }
             },
@@ -383,11 +512,7 @@ fun main(args: Array<String>) = application {
         onDispose {}
     }
 
-    val appIconImage = remember {
-        Thread.currentThread().contextClassLoader
-            ?.getResourceAsStream("app_icon.png")
-            ?.use { ImageIO.read(it) }
-    }
+    val appIconImage = loadedSession?.appIconImage
     val appIconPainter = remember(appIconImage) {
         appIconImage?.let { BitmapPainter(it.toComposeImageBitmap()) }
     }
@@ -461,16 +586,22 @@ fun main(args: Array<String>) = application {
             }
         }
 
-        applyLanguageLocale(appState.languagePreference)
         val appTitle = BookLifeBuildConfig.APP_NAME
 
         Window(
             onCloseRequest = {
-                if (syncManager.uiState.value.isSyncing) {
-                    appState.showSyncExitBlockedDialog = true
+                val session = loadedSession
+                if (session == null) {
+                    persistMainWindowBounds()
+                    showBookLifeMainWindow = false
+                    checkExitIfNoWindows()
                     return@Window
                 }
-                appState.requestLeaveIfDirty {
+                if (session.syncManager.uiState.value.isSyncing) {
+                    session.appState.showSyncExitBlockedDialog = true
+                    return@Window
+                }
+                session.appState.requestLeaveIfDirty {
                     persistMainWindowBounds()
                     showBookLifeMainWindow = false
                     checkExitIfNoWindows()
@@ -480,125 +611,174 @@ fun main(args: Array<String>) = application {
             title = appTitle,
             icon = appIconPainter,
         ) {
-            key(appState.languagePreference) {
-                MenuBar {
-                Menu(stringResource(Res.string.menu_file)) {
-                    Item(
-                        text = stringResource(Res.string.bl_menu_today_diary),
-                        shortcut = KeyShortcut(Key.D, shift = true, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.openOrCreateDiary() },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_menu_new_writing),
-                        shortcut = KeyShortcut(Key.N, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.createNewWriting() },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_menu_add_book),
-                        shortcut = KeyShortcut(Key.B, shift = true, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.showAddBookDialog = true },
-                    )
-                    Separator()
-                    Item(
-                        text = stringResource(Res.string.bl_menu_open_external_editor),
-                        shortcut = KeyShortcut(Key.E, shift = true, meta = isMac, ctrl = !isMac),
-                        onClick = { openExternalEditor() },
-                    )
-                    Separator()
-                    Item(
-                        text = stringResource(Res.string.bl_save),
-                        shortcut = KeyShortcut(Key.S, meta = isMac, ctrl = !isMac),
-                        enabled = appState.hasUnsavedPostChanges,
-                        onClick = { appState.saveCurrentEditor() },
-                    )
-                    Separator()
-                    Item(
-                        text = stringResource(Res.string.bl_menu_sync_now),
-                        shortcut = KeyShortcut(Key.R, meta = isMac, ctrl = !isMac),
-                        onClick = {
-                            if (syncManager.auth.isSignedIn()) {
-                                appState.requestLeaveIfDirty { syncManager.startSyncInBackground() }
-                            } else {
-                                appState.showSettingsDialog = true
-                            }
-                        },
-                    )
-                }
-                Menu(stringResource(Res.string.bl_menu_view)) {
-                    Item(
-                        text = stringResource(Res.string.bl_menu_command_palette),
-                        shortcut = KeyShortcut(Key.K, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.showCommandPalette = true },
-                    )
-                    Separator()
-                    Item(
-                        text = stringResource(Res.string.bl_nav_bookshelf),
-                        shortcut = KeyShortcut(Key.One, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.navigateToSection(NavSection.BOOKSHELF) },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_nav_calendar),
-                        shortcut = KeyShortcut(Key.Two, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.navigateToSection(NavSection.CALENDAR) },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_nav_diary),
-                        shortcut = KeyShortcut(Key.Three, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.navigateToSection(NavSection.DIARY) },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_nav_writing),
-                        shortcut = KeyShortcut(Key.Four, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.navigateToSection(NavSection.WRITING) },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_nav_book_notes),
-                        shortcut = KeyShortcut(Key.Five, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.navigateToSection(NavSection.BOOK_NOTES) },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_nav_report),
-                        shortcut = KeyShortcut(Key.Six, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.navigateToSection(NavSection.REPORT) },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_nav_planning),
-                        shortcut = KeyShortcut(Key.Seven, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.navigateToSection(NavSection.PLANNING) },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_nav_images),
-                        shortcut = KeyShortcut(Key.Eight, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.navigateToSection(NavSection.IMAGES) },
-                    )
-                    Separator()
-                    Item(
-                        text = stringResource(Res.string.bl_menu_focus_mode),
-                        shortcut = KeyShortcut(Key.Backslash, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.toggleFocusMode() },
-                    )
-                }
-                Menu(stringResource(Res.string.menu_settings)) {
-                    Item(
-                        text = stringResource(Res.string.bl_menu_preferences),
-                        shortcut = KeyShortcut(Key.Comma, meta = isMac, ctrl = !isMac),
-                        onClick = { appState.showSettingsDialog = true },
-                    )
-                    Item(
-                        text = stringResource(Res.string.bl_menu_check_updates),
-                        enabled = !appState.isCheckingForUpdates,
-                        onClick = { runUpdateCheck(manual = true) },
-                    )
+            val isDarkSystem = isSystemInDarkTheme()
+            val awtBg = remember(isDarkSystem) {
+                if (isDarkSystem) java.awt.Color(0x14, 0x15, 0x18) else java.awt.Color(0xFF, 0xFF, 0xFF)
+            }
+            val session = loadedSession
+            LaunchedEffect(window, awtBg, session != null) {
+                applyWindowBackgroundRecursive(window, awtBg)
+                window.rootPane?.let { applyWindowBackgroundRecursive(it, awtBg) }
+                window.contentPane?.let { applyWindowBackgroundRecursive(it, awtBg) }
+            }
+            LaunchedEffect(Unit) {
+                if (!bgInitStarted) {
+                    bgInitStarted = true
+                    // Window 자체 FrameClock 기준으로 로딩 화면이 먼저 그려진 뒤 백그라운드 초기화를 시작한다.
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    val loaded = withContext(Dispatchers.IO) {
+                        initializeDesktopSession(prefs)
+                    }
+                    applyLanguageLocale(loaded.appState.languagePreference)
+                    loadedSession = loaded
                 }
             }
 
-            BookLifeDesktopApp(
-                state = appState,
-                syncManager = syncManager,
-                onOpenExternalEditor = { openExternalEditor() },
-                onCheckForUpdates = { runUpdateCheck(manual = true) },
-                appIconPainter = appIconPainter,
-            )
+            val currentLanguage = session?.appState?.languagePreference ?: initialLanguage
+            val isReady = session != null
+            key(currentLanguage) {
+                MenuBar {
+                    Menu(stringResource(Res.string.menu_file)) {
+                        Item(
+                            text = stringResource(Res.string.bl_menu_today_diary),
+                            shortcut = KeyShortcut(Key.D, shift = true, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.openOrCreateDiary() },
+                        )
+                        Item(
+                            text = stringResource(Res.string.bl_menu_new_writing),
+                            shortcut = KeyShortcut(Key.N, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.createNewWriting() },
+                        )
+                        Item(
+                            text = stringResource(Res.string.bl_menu_add_book),
+                            shortcut = KeyShortcut(Key.B, shift = true, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.showAddBookDialog = true },
+                        )
+                        Separator()
+                        Item(
+                            text = stringResource(Res.string.bl_menu_open_external_editor),
+                            shortcut = KeyShortcut(Key.E, shift = true, meta = isMac, ctrl = !isMac),
+                            onClick = { openExternalEditor() },
+                        )
+                        Separator()
+                        Item(
+                            text = stringResource(Res.string.bl_save),
+                            shortcut = KeyShortcut(Key.S, meta = isMac, ctrl = !isMac),
+                            enabled = session?.appState?.hasUnsavedPostChanges == true,
+                            onClick = { session?.appState?.saveCurrentEditor() },
+                        )
+                        Separator()
+                        Item(
+                            text = stringResource(Res.string.bl_menu_sync_now),
+                            shortcut = KeyShortcut(Key.R, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = {
+                                val current = session ?: return@Item
+                                if (current.syncManager.auth.isSignedIn()) {
+                                    current.appState.requestLeaveIfDirty { current.syncManager.startSyncInBackground() }
+                                } else {
+                                    current.appState.showSettingsDialog = true
+                                }
+                            },
+                        )
+                    }
+                    Menu(stringResource(Res.string.bl_menu_view)) {
+                        Item(
+                            text = stringResource(Res.string.bl_menu_command_palette),
+                            shortcut = KeyShortcut(Key.K, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.showCommandPalette = true },
+                        )
+                        Separator()
+                        Item(
+                            text = stringResource(Res.string.bl_nav_bookshelf),
+                            shortcut = KeyShortcut(Key.One, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.navigateToSection(NavSection.BOOKSHELF) },
+                        )
+                        Item(
+                            text = stringResource(Res.string.bl_nav_calendar),
+                            shortcut = KeyShortcut(Key.Two, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.navigateToSection(NavSection.CALENDAR) },
+                        )
+                        Item(
+                            text = stringResource(Res.string.bl_nav_diary),
+                            shortcut = KeyShortcut(Key.Three, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.navigateToSection(NavSection.DIARY) },
+                        )
+                        Item(
+                            text = stringResource(Res.string.bl_nav_writing),
+                            shortcut = KeyShortcut(Key.Four, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.navigateToSection(NavSection.WRITING) },
+                        )
+                        Item(
+                            text = stringResource(Res.string.bl_nav_book_notes),
+                            shortcut = KeyShortcut(Key.Five, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.navigateToSection(NavSection.BOOK_NOTES) },
+                        )
+                        Item(
+                            text = stringResource(Res.string.bl_nav_report),
+                            shortcut = KeyShortcut(Key.Six, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.navigateToSection(NavSection.REPORT) },
+                        )
+                        Item(
+                            text = stringResource(Res.string.bl_nav_planning),
+                            shortcut = KeyShortcut(Key.Seven, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.navigateToSection(NavSection.PLANNING) },
+                        )
+                        Item(
+                            text = stringResource(Res.string.bl_nav_images),
+                            shortcut = KeyShortcut(Key.Eight, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.navigateToSection(NavSection.IMAGES) },
+                        )
+                        Separator()
+                        Item(
+                            text = stringResource(Res.string.bl_menu_focus_mode),
+                            shortcut = KeyShortcut(Key.Backslash, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.toggleFocusMode() },
+                        )
+                    }
+                    Menu(stringResource(Res.string.menu_settings)) {
+                        Item(
+                            text = stringResource(Res.string.bl_menu_preferences),
+                            shortcut = KeyShortcut(Key.Comma, meta = isMac, ctrl = !isMac),
+                            enabled = isReady,
+                            onClick = { session?.appState?.showSettingsDialog = true },
+                        )
+                        Item(
+                            text = stringResource(Res.string.bl_menu_check_updates),
+                            enabled = session != null && !session.appState.isCheckingForUpdates,
+                            onClick = { runUpdateCheck(manual = true) },
+                        )
+                    }
+                }
+
+                if (session == null) {
+                    StartupLoadingScreen(
+                        appName = appTitle,
+                        isKorean = initialIsKorean,
+                    )
+                } else {
+                    BookLifeDesktopApp(
+                        state = session.appState,
+                        syncManager = session.syncManager,
+                        onOpenExternalEditor = { openExternalEditor() },
+                        onCheckForUpdates = { runUpdateCheck(manual = true) },
+                        appIconPainter = appIconPainter,
+                    )
+                }
             }
         }
     }

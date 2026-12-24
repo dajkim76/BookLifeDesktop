@@ -67,11 +67,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import coil3.compose.setSingletonImageLoaderFactory
 import com.mdiwebma.booklife.config.BookLifeBuildConfig
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.SettingRecord
-import com.mdiwebma.writer.image.createWriterImageLoader
+import com.mdiwebma.writer.image.InstallWriterImageLoader
 import com.mdiwebma.writer.registerDefaultMarkdownHandler
 import com.mdiwebma.writer.settings.WriterSettingsDialog
 import com.mdiwebma.booklife.sync.DesktopSyncManager
@@ -216,9 +215,7 @@ fun BookLifeDesktopApp(
     var renamingSetting by remember { mutableStateOf<SettingRecord?>(null) }
     var pendingDeleteSetting by remember { mutableStateOf<SettingRecord?>(null) }
 
-    setSingletonImageLoaderFactory { context ->
-        createWriterImageLoader(context)
-    }
+    InstallWriterImageLoader()
 
     val baseDensity = LocalDensity.current
     val scaledDensity = remember(baseDensity, state.uiFontScale) {

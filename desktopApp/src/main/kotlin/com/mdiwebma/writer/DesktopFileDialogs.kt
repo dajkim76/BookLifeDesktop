@@ -12,6 +12,7 @@ import writer.shared.generated.resources.dialog_save_as_title
 import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Frame
+import java.awt.desktop.AppReopenedListener
 import java.io.File
 import java.io.FilenameFilter
 
@@ -60,6 +61,7 @@ internal fun registerDesktopAppHandlers(
     onOpenFiles: (List<String>) -> Unit,
     onOpenPreferences: () -> Unit,
     onOpenAbout: () -> Unit = {},
+    onReopen: () -> Unit = {},
     canQuit: () -> Boolean = { true },
     onQuitBlocked: () -> Unit = {},
 ) {
@@ -100,6 +102,11 @@ internal fun registerDesktopAppHandlers(
                 }
             }
         }
+    }
+    runCatching {
+        desktop.addAppEventListener(AppReopenedListener {
+            onReopen()
+        })
     }
 }
 

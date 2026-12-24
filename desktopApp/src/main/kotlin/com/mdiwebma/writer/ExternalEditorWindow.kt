@@ -19,6 +19,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.mdiwebma.writer.document.WriterTabManager
 import com.mdiwebma.writer.document.createPlatformDocumentStorage
 import com.mdiwebma.booklife.data.BookLifePaths
+import com.mdiwebma.writer.image.InstallWriterImageLoader
 import com.mdiwebma.writer.settings.WriterSettings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -241,7 +242,9 @@ fun ExternalEditorWindow(
             }
         }
 
-        WriterScreen(
+        InstallWriterImageLoader()
+
+    WriterScreen(
             writerSettings = writerSettings,
             documentStorage = documentStorage,
             tabManager = tabManager,

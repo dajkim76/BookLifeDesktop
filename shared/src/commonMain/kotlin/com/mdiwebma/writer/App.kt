@@ -51,7 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import coil3.compose.setSingletonImageLoaderFactory
 import com.denser.hyphen.markdown.MarkdownConstants
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.link.HyphenLinkConfig
@@ -64,7 +63,7 @@ import com.mdiwebma.writer.editor.BookLineMarkdownEditor
 import com.mdiwebma.writer.editor.HeadingOutlineDrawerPanel
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.writerEditorColorScheme
-import com.mdiwebma.writer.image.createWriterImageLoader
+import com.mdiwebma.writer.image.InstallWriterImageLoader
 import com.mdiwebma.writer.settings.EditorFontFamily
 import com.mdiwebma.writer.settings.EditorLineHeightPreset
 import com.mdiwebma.writer.settings.EditorTextSizePreset
@@ -117,9 +116,7 @@ fun main() {
 @Composable
 @Preview
 fun App() {
-    setSingletonImageLoaderFactory { context ->
-        createWriterImageLoader(context)
-    }
+    InstallWriterImageLoader()
 
     WriterScreen()
 }
@@ -141,9 +138,7 @@ fun WriterDesktopApp(
     onConfirmExitDiscard: () -> Unit,
     onConfirmExitSave: () -> Unit,
 ) {
-    setSingletonImageLoaderFactory { context ->
-        createWriterImageLoader(context)
-    }
+    InstallWriterImageLoader()
 
     WriterScreen(
         writerSettings = writerSettings,

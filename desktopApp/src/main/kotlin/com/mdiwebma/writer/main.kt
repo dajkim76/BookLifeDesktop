@@ -58,6 +58,7 @@ import com.mdiwebma.booklife.ui.LanguagePreference
 import com.mdiwebma.booklife.ui.NavSection
 import com.mdiwebma.booklife.ui.PlanTab
 import com.mdiwebma.booklife.ui.PostSortOrder
+import com.mdiwebma.writer.image.InstallWriterImageLoader
 import com.mdiwebma.writer.settings.WindowBounds
 import com.mdiwebma.writer.settings.WriterSettings
 import com.russhwolf.settings.Settings
@@ -273,6 +274,7 @@ private fun applyLanguageLocale(preference: LanguagePreference) {
 }
 
 fun main(args: Array<String>) = application {
+    InstallWriterImageLoader()
     System.setProperty("booklife.dataDirName", BookLifeBuildConfig.DATA_DIR_NAME)
 
     val isMac = remember {
@@ -492,6 +494,11 @@ fun main(args: Array<String>) = application {
             onOpenAbout = {
                 SwingUtilities.invokeLater {
                     loadedSession?.appState?.showAboutDialog = true
+                }
+            },
+            onReopen = {
+                SwingUtilities.invokeLater {
+                    showBookLifeMainWindow = true
                 }
             },
             canQuit = {

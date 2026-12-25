@@ -2,9 +2,11 @@ package com.mdiwebma.booklife.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,6 +115,7 @@ import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
 import com.mdiwebma.writer.editor.PlatformVerticalScrollbar
 import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
+import com.mdiwebma.writer.editor.themedScrollbarStyle
 import com.mdiwebma.writer.editor.createBookLineHyphenState
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
 import com.mdiwebma.writer.editor.toMarkdownClean
@@ -378,6 +381,30 @@ internal fun InfiniteScrollGridEffect(
 }
 
 @Composable
+internal fun ThemedVerticalScrollbar(
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    VerticalScrollbar(
+        adapter = rememberScrollbarAdapter(listState),
+        modifier = modifier,
+        style = themedScrollbarStyle(isScrolling = listState.isScrollInProgress),
+    )
+}
+
+@Composable
+internal fun ThemedVerticalScrollbar(
+    gridState: LazyGridState,
+    modifier: Modifier = Modifier,
+) {
+    VerticalScrollbar(
+        adapter = rememberScrollbarAdapter(gridState),
+        modifier = modifier,
+        style = themedScrollbarStyle(isScrolling = gridState.isScrollInProgress),
+    )
+}
+
+@Composable
 internal fun LoadMoreFooterItem(
     isLoading: Boolean,
     onClick: () -> Unit,
@@ -534,13 +561,14 @@ fun BookshelfListPane(
                 itemCount = state.books.size,
                 onLoadMore = { state.loadMoreBooks() },
             )
-            LazyVerticalGrid(
-                state = gridState,
-                columns = GridCells.Adaptive(minSize = 110.dp),
-                modifier = Modifier.fillMaxSize().padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = GridCells.Adaptive(minSize = 110.dp),
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                 items(state.books, key = { it.id }) { book ->
                     val selected = state.selectedBook?.id == book.id
                     Surface(
@@ -599,6 +627,14 @@ fun BookshelfListPane(
                     }
                 }
             }
+                ThemedVerticalScrollbar(
+                    gridState = gridState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                )
+            }
         } else {
             val listState = remember(
                 state.bookSortOrder,
@@ -612,7 +648,8 @@ fun BookshelfListPane(
                 itemCount = state.books.size,
                 onLoadMore = { state.loadMoreBooks() },
             )
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(state.books, key = { it.id }) { book ->
                     val selected = state.selectedBook?.id == book.id
                     val bookInfo = book.parsedBookInfo()
@@ -696,6 +733,14 @@ fun BookshelfListPane(
                         )
                     }
                 }
+            }
+                ThemedVerticalScrollbar(
+                    listState = listState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                )
             }
         }
     }
@@ -1532,6 +1577,7 @@ fun BookDetailPane(
                             onClearAttachment = { newNoteImageFile = null },
                         )
                     }
+                    NoteAttachmentPreview(attachedFile = newNoteImageFile)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -1615,6 +1661,7 @@ fun BookDetailPane(
                             },
                         )
                     }
+                    NoteAttachmentPreview(attachedFile = currentAttachedFile)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

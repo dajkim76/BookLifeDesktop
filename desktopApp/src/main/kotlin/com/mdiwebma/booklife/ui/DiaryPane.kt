@@ -335,7 +335,8 @@ fun DiaryListPane(
                 itemCount = state.diaries.size,
                 onLoadMore = { state.loadMoreDiaries() },
             )
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 if (state.showFiveYearDiary && state.fiveYearDiaries.isNotEmpty()) {
                     val fiveEntries = state.fiveYearDiaries
                     item(key = "five_row_0") {
@@ -504,6 +505,14 @@ fun DiaryListPane(
                         )
                     }
                 }
+            }
+                ThemedVerticalScrollbar(
+                    listState = listState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                )
             }
         }
     }
@@ -1191,6 +1200,7 @@ fun DiaryDetailPane(
                         onAttachPicked = { newNoteImageFile = it },
                         onClearAttachment = { newNoteImageFile = null },
                     )
+                    NoteAttachmentPreview(attachedFile = newNoteImageFile)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -1257,6 +1267,7 @@ fun DiaryDetailPane(
                             editFilename = null
                         },
                     )
+                    NoteAttachmentPreview(attachedFile = currentAttachedFile)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

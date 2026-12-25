@@ -184,7 +184,8 @@ fun WritingListPane(
                 itemCount = state.writings.size,
                 onLoadMore = { state.loadMoreWritings() },
             )
-            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(state.writings, key = { it.id }) { post ->
                     val selected = state.selectedWriting?.id == post.id
                     val postImagesDir = remember(post.id, post.type) {
@@ -245,6 +246,14 @@ fun WritingListPane(
                         )
                     }
                 }
+            }
+                ThemedVerticalScrollbar(
+                    listState = listState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                )
             }
         }
     }
@@ -773,6 +782,7 @@ fun WritingEditorPane(
                         onAttachPicked = { newNoteImageFile = it },
                         onClearAttachment = { newNoteImageFile = null },
                     )
+                    NoteAttachmentPreview(attachedFile = newNoteImageFile)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -839,6 +849,7 @@ fun WritingEditorPane(
                             editFilename = null
                         },
                     )
+                    NoteAttachmentPreview(attachedFile = currentAttachedFile)
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

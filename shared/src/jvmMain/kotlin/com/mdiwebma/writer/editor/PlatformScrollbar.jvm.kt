@@ -1,13 +1,40 @@
 package com.mdiwebma.writer.editor
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.ScrollbarStyle
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuData
 import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun themedScrollbarStyle(isScrolling: Boolean = false): ScrollbarStyle {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val unhoverAlpha by animateFloatAsState(
+        targetValue = if (isScrolling) 0.35f else 0f,
+        animationSpec = tween(durationMillis = if (isScrolling) 100 else 600),
+    )
+    return remember(onSurface, unhoverAlpha) {
+        ScrollbarStyle(
+            minimalHeight = 24.dp,
+            thickness = 7.dp,
+            shape = RoundedCornerShape(4.dp),
+            hoverDurationMillis = 300,
+            unhoverColor = onSurface.copy(alpha = unhoverAlpha),
+            hoverColor = onSurface.copy(alpha = 0.58f),
+        )
+    }
+}
 
 @Composable
 actual fun PlatformVerticalScrollbar(
@@ -16,7 +43,8 @@ actual fun PlatformVerticalScrollbar(
 ) {
     VerticalScrollbar(
         adapter = rememberScrollbarAdapter(scrollState),
-        modifier = modifier
+        modifier = modifier,
+        style = themedScrollbarStyle(isScrolling = scrollState.isScrollInProgress),
     )
 }
 
@@ -27,7 +55,8 @@ actual fun PlatformHorizontalScrollbar(
 ) {
     HorizontalScrollbar(
         adapter = rememberScrollbarAdapter(scrollState),
-        modifier = modifier
+        modifier = modifier,
+        style = themedScrollbarStyle(isScrolling = scrollState.isScrollInProgress),
     )
 }
 

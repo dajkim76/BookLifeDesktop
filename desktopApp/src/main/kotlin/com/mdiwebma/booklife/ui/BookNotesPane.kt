@@ -186,7 +186,8 @@ fun BookNotesFeedPane(
                 itemCount = state.allBookNotes.size,
                 onLoadMore = { state.loadMoreBookNotes() },
             )
-            LazyColumn(state = notesFeedListState, modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(state = notesFeedListState, modifier = Modifier.fillMaxSize()) {
                 items(state.allBookNotes, key = { it.comment.id }) { item ->
                     val selected = state.selectedBookNote?.comment?.id == item.comment.id
                     val noteInfo = item.comment.parsedBookNoteInfo()
@@ -356,6 +357,14 @@ fun BookNotesFeedPane(
                     }
                 }
             }
+                ThemedVerticalScrollbar(
+                    listState = notesFeedListState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                )
+            }
         }
     }
 
@@ -460,6 +469,7 @@ fun BookNotesFeedPane(
                         },
                     )
                 }
+                NoteAttachmentPreview(attachedFile = currentAttachedFile)
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

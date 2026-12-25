@@ -2,16 +2,34 @@ package com.mdiwebma.booklife.sync
 
 import com.mdiwebma.booklife.data.BookLifeDatabase
 import com.mdiwebma.booklife.data.DesktopSqliteDriver
+import com.mdiwebma.gsync.HlcClock
+import com.mdiwebma.gsync.engine.SyncCodec
+import com.mdiwebma.gsync.engine.SyncEngine
+import com.mdiwebma.gsync.engine.SyncEngineConfig
+import com.mdiwebma.gsync.model.OpLogRecord
+import com.mdiwebma.gsync.model.RemoteFileMeta
 import com.mdiwebma.gsync.model.SyncAttachment
 import com.mdiwebma.gsync.model.SyncResult
+import com.mdiwebma.gsync.model.SyncStorageProvider
+import com.mdiwebma.gsync.model.SyncTableAdapter
 import com.mdiwebma.gsync.sql.GSyncStore
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 class DesktopSyncReliabilityTest {
 
@@ -78,6 +96,188 @@ class DesktopSyncReliabilityTest {
             // 미다운로드 첨부가 있으면 has_remote_changes == false여도 재동기화 필요 상태로 인식해야 함
             manager.applySyncResultToUiState(SyncResult(pendingMediaDownloadsCount = 1), nowMs = 30_000L)
             assertTrue(manager.uiState.value.hasRemoteChanges)
+        }
+    }
+
+    @Test
+    fun `DesktopCommentSyncAdapter excludes orphan comments and prefixes conflict copy`() {
+        val db = BookLifeDatabase(
+            driver = DesktopSqliteDriver(tempFolder.newFile("adapters_cmt.db")),
+            imagesRootDir = tempFolder.newFolder("images_cmt"),
+        )
+        db.use {
+            db.driver.exec(
+                """
+                INSERT INTO post (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time)
+                VALUES ('post_1', 1000, 1000, 1, '책1', '본문', NULL, '', '', 0, 0, 0)
+                """.trimIndent(),
+            )
+            val postId = db.driver.query("SELECT id FROM post WHERE sync_id = 'post_1'") { it.getLong(0) }.first()
+            db.driver.exec(
+                """
+                INSERT INTO comment (sync_id, post_id, post_sync_id, created_time, updated_time, type, text, info, favorite_time)
+                VALUES ('cmt_valid', ?, 'post_1', 1001, 1001, 1, '로컬 노트', NULL, 0)
+                """.trimIndent(),
+                arrayOf(postId),
+            )
+            db.driver.exec(
+                """
+                INSERT INTO comment (sync_id, post_id, post_sync_id, created_time, updated_time, type, text, info, favorite_time)
+                VALUES ('cmt_orphan', 999999, 'missing_post', 1002, 1002, 1, '고아 노트', NULL, 0)
+                """.trimIndent(),
+            )
+
+            val adapter = DesktopCommentSyncAdapter(db.driver, nowProvider = { 5_000L })
+            assertNull(adapter.readRecord("cmt_orphan"))
+            assertNotNull(adapter.readRecord("cmt_valid"))
+            assertEquals(setOf("cmt_valid"), adapter.readAllRecords().keys)
+
+            // 댓글 본문 충돌 시 충돌 사본 접두사와 새 타임스탬프로 보존
+            val localData = adapter.readRecord("cmt_valid")!!
+            val remoteData = buildJsonObject {
+                put("postSyncId", JsonPrimitive("post_1"))
+                put("createdTime", JsonPrimitive(1001L))
+                put("updatedTime", JsonPrimitive(2000L))
+                put("type", JsonPrimitive(1))
+                put("text", JsonPrimitive("원격 노트"))
+                put("favoriteTime", JsonPrimitive(0L))
+            }
+            val resolution = adapter.onConflict(
+                syncId = "cmt_valid",
+                localData = localData,
+                remoteData = remoteData,
+                localHlc = "0000000001001-0001-devA",
+                remoteHlc = "0000000002000-0001-devB",
+            )
+            assertEquals(1, resolution.createdCopySyncIds.size)
+            val copyText = db.driver.query(
+                "SELECT text FROM comment WHERE sync_id = ?",
+                arrayOf(resolution.createdCopySyncIds.single()),
+            ) { it.getString(0) }.first()
+            assertTrue(copyText.contains("로컬 노트"))
+            assertTrue(copyText.startsWith("[충돌 사본]") || copyText.startsWith("[Conflict copy]"))
+        }
+    }
+
+    @Test
+    fun `DesktopPostSyncAdapter defers conflict media copy until DB transaction commits`() = runTest {
+        val storage = SimpleInMemoryStorage()
+        val imagesDir = tempFolder.newFolder("images_post_rollback")
+        val db = BookLifeDatabase(
+            driver = DesktopSqliteDriver(tempFolder.newFile("post_rollback.db")),
+            imagesRootDir = imagesDir,
+        )
+        db.use {
+            val manager = DesktopSyncManager(db = db, dataDir = tempFolder.newFolder("data_rollback"))
+            val engine = manager.createEngine(storage = storage, config = SyncEngineConfig(nowProvider = { 10_000L }))
+
+            db.driver.exec(
+                """
+                INSERT INTO post (sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time)
+                VALUES ('post_c1', 1000, 1000, 3, '에세이', '초기 본문', NULL, '', '', 0, 0, 0)
+                """.trimIndent(),
+            )
+            val origId = db.driver.query("SELECT id FROM post WHERE sync_id = 'post_c1'") { it.getLong(0) }.first()
+            val origDir = File(imagesDir, "w$origId").apply { mkdirs() }
+            File(origDir, "pic.webp").writeBytes("img-bytes".toByteArray())
+            engine.sync()
+
+            // 로컬 수정 후 원격 충돌 + 후속 테이블 예외로 트랜잭션 롤백 유도
+            db.driver.exec("UPDATE post SET text = '로컬 수정' WHERE sync_id = 'post_c1'")
+            val dirsBefore = imagesDir.listFiles()?.map { it.name }?.toSet().orEmpty()
+            val op = listOf(
+                OpLogRecord(
+                    table = "post",
+                    syncId = "post_c1",
+                    op = "UPSERT",
+                    hlc = HlcClock.format(20_000L, 1, "remote01"),
+                    data = buildJsonObject {
+                        put("createdTime", JsonPrimitive(1000L))
+                        put("updatedTime", JsonPrimitive(20_000L))
+                        put("type", JsonPrimitive(3))
+                        put("title", JsonPrimitive("에세이"))
+                        put("text", JsonPrimitive("원격 충돌 수정"))
+                        put("tag", JsonPrimitive(""))
+                        put("appTag", JsonPrimitive(""))
+                        put("rating", JsonPrimitive(0))
+                        put("favorite", JsonPrimitive(false))
+                        put("calendarTime", JsonPrimitive(0L))
+                    },
+                ),
+                OpLogRecord(
+                    table = "boom",
+                    syncId = "b1",
+                    op = "UPSERT",
+                    hlc = HlcClock.format(20_001L, 1, "remote01"),
+                    data = buildJsonObject { put("x", JsonPrimitive(1)) },
+                ),
+            )
+            storage.uploadBytes(
+                SyncCodec.opPath("oplog_remote01_000001"),
+                SyncCodec.encodeOpLog(op),
+                "application/gzip",
+            )
+
+            val failingAdapter = object : SyncTableAdapter {
+                override val tableName: String = "boom"
+                override val applyOrder: Int = 999
+                override fun readRecord(syncId: String): JsonObject? = null
+                override fun readAllRecords(): Map<String, JsonObject> = emptyMap()
+                override fun applyUpsert(syncId: String, data: JsonObject): Boolean {
+                    throw IllegalStateException("Injected transaction rollback")
+                }
+                override fun applyDelete(syncId: String) = Unit
+            }
+            val rollbackEngine = SyncEngine(
+                store = GSyncStore(db.driver),
+                storage = storage,
+                adapters = listOf(
+                    DesktopPostSyncAdapter(db.driver, imagesDir, nowProvider = { 25_000L }),
+                    failingAdapter,
+                ),
+                attachmentResolver = DesktopAttachmentResolver(db.driver, imagesDir),
+                config = SyncEngineConfig(nowProvider = { 25_000L }),
+            )
+            assertTrue(runCatching { rollbackEngine.sync() }.isFailure)
+            // 트랜잭션 롤백 시 디스크에 충돌 사본 미디어 디렉토리가 생성되지 않아야 함
+            val dirsAfter = imagesDir.listFiles()?.map { it.name }?.toSet().orEmpty()
+            assertEquals(dirsBefore, dirsAfter)
+        }
+    }
+
+    private class SimpleInMemoryStorage : SyncStorageProvider {
+        private val files = ConcurrentHashMap<String, ByteArray>()
+
+        override suspend fun listFiles(folderPath: String): List<RemoteFileMeta> {
+            val prefix = if (folderPath.endsWith("/")) folderPath else "$folderPath/"
+            return files.entries
+                .filter { (k, _) -> k.startsWith(prefix) && '/' !in k.removePrefix(prefix) }
+                .map { (k, v) -> RemoteFileMeta(k, k.removePrefix(prefix), v.size.toLong(), k) }
+                .sortedBy { it.name }
+        }
+
+        override suspend fun exists(remotePath: String): Boolean = files.containsKey(remotePath)
+        override suspend fun downloadBytes(remotePath: String): ByteArray? = files[remotePath]?.copyOf()
+        override suspend fun uploadBytes(remotePath: String, data: ByteArray, contentType: String) {
+            files[remotePath] = data.copyOf()
+        }
+        override suspend fun downloadToStream(remotePath: String, output: OutputStream): Boolean {
+            val b = files[remotePath] ?: return false
+            output.write(b)
+            return true
+        }
+        override suspend fun uploadFromStream(
+            remotePath: String,
+            input: InputStream,
+            contentLength: Long,
+            contentType: String,
+        ) {
+            val bos = ByteArrayOutputStream()
+            input.copyTo(bos)
+            files[remotePath] = bos.toByteArray()
+        }
+        override suspend fun deleteFile(remotePath: String) {
+            files.remove(remotePath)
         }
     }
 }

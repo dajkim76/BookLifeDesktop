@@ -188,19 +188,26 @@ class DesktopPostSyncAdapter(
             it.getLong(0) to it.getInt(1)
         }.firstOrNull()
         applyUpsert(copySyncId, copyJson)
+        // DB 트랜잭션이 커밋된 뒤에만 사본 미디어 파일을 복사해,
+        // 트랜잭션 롤백 시 디스크에 고아 디렉토리가 남지 않고 DB 쓰기 락 점유 시간도 줄인다.
+        val postCommitActions = ArrayList<() -> Unit>(1)
         if (origRow != null) {
             val copyRow = driver.query("SELECT id, type FROM post WHERE sync_id = ?", arrayOf(copySyncId)) {
                 it.getLong(0) to it.getInt(1)
             }.firstOrNull()
             if (copyRow != null) {
-                copyPostMediaFiles(
-                    srcDir = File(imagesRootDir, BookLifeConst.postDirOf(origRow.second, origRow.first)),
-                    dstDir = File(imagesRootDir, BookLifeConst.postDirOf(copyRow.second, copyRow.first)),
-                )
+                val srcDir = File(imagesRootDir, BookLifeConst.postDirOf(origRow.second, origRow.first))
+                val dstDir = File(imagesRootDir, BookLifeConst.postDirOf(copyRow.second, copyRow.first))
+                postCommitActions.add {
+                    copyPostMediaFiles(srcDir = srcDir, dstDir = dstDir)
+                }
             }
         }
         applyUpsert(syncId, remoteData)
-        return ConflictResolution.AcceptRemote(createdCopySyncIds = listOf(copySyncId))
+        return ConflictResolution.AcceptRemote(
+            createdCopySyncIds = listOf(copySyncId),
+            postCommitActions = postCommitActions,
+        )
     }
 
     private fun copyPostMediaFiles(srcDir: File, dstDir: File) {
@@ -223,13 +230,15 @@ class DesktopCommentSyncAdapter(
     override val applyOrder: Int = 20
 
     override fun readRecord(syncId: String): JsonObject? {
+        // 부모 post가 없는 고아 댓글을 원격에 전파하면 타 기기에서 영구 보류(deferredCount > 0) 루프에 빠지므로
+        // 유효한 부모 post와 조인되는 댓글만 동기화한다.
         return driver.query(
             """
             SELECT c.sync_id, c.post_sync_id, c.created_time, c.updated_time, c.type, c.text, c.info, c.favorite_time,
                    p.sync_id
             FROM comment c
-            LEFT JOIN post p ON p.id = c.post_id
-            WHERE c.sync_id = ?
+            INNER JOIN post p ON p.id = c.post_id
+            WHERE c.sync_id = ? AND p.sync_id != ''
             """.trimIndent(),
             arrayOf(syncId),
         ) { row -> mapCommentRow(row).second }.firstOrNull()
@@ -241,8 +250,8 @@ class DesktopCommentSyncAdapter(
             SELECT c.sync_id, c.post_sync_id, c.created_time, c.updated_time, c.type, c.text, c.info, c.favorite_time,
                    p.sync_id
             FROM comment c
-            LEFT JOIN post p ON p.id = c.post_id
-            WHERE c.sync_id != ''
+            INNER JOIN post p ON p.id = c.post_id
+            WHERE c.sync_id != '' AND p.sync_id != ''
             """.trimIndent(),
         ) { row -> mapCommentRow(row) }
         val map = LinkedHashMap<String, JsonObject>(rows.size)
@@ -336,8 +345,24 @@ class DesktopCommentSyncAdapter(
                 ConflictResolution.KeepLocal()
             }
         }
+        // 노트 본문 동시 수정 충돌 -> 로컬 노트를 충돌 사본 접두사와 현재 시각으로 구분해 보존
         val copySyncId = SyncIdGenerator.newId(nowProvider())
-        applyUpsert(copySyncId, localData)
+        val conflictPrefix = if (Locale.getDefault().language == "ko") "[충돌 사본]" else "[Conflict copy]"
+        val copyJson = buildJsonObject {
+            put(
+                "postSyncId",
+                localData["postSyncId"]?.jsonPrimitive?.contentOrNull
+                    ?: remoteData["postSyncId"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            )
+            put("createdTime", nowProvider())
+            put("updatedTime", nowProvider())
+            put("type", localData["type"]?.jsonPrimitive?.intOrNull ?: remoteData["type"]?.jsonPrimitive?.intOrNull ?: 0)
+            put("text", "$conflictPrefix\n$localText")
+            val info = localData["info"]?.jsonPrimitive?.contentOrNull
+            if (info != null) put("info", info) else put("info", JsonNull)
+            put("favoriteTime", localData["favoriteTime"]?.jsonPrimitive?.longOrNull ?: 0L)
+        }
+        applyUpsert(copySyncId, copyJson)
         applyUpsert(syncId, remoteData)
         return ConflictResolution.AcceptRemote(createdCopySyncIds = listOf(copySyncId))
     }

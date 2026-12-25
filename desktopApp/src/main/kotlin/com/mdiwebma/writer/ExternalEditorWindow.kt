@@ -1,6 +1,7 @@
 package com.mdiwebma.writer
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,9 @@ import writer.shared.generated.resources.menu_save
 import writer.shared.generated.resources.menu_save_as
 import writer.shared.generated.resources.menu_settings
 import writer.shared.generated.resources.menu_settings_item
+import writer.shared.generated.resources.reload_external_change_reload
+import java.awt.event.WindowEvent
+import java.awt.event.WindowFocusListener
 import java.io.File
 
 private const val EXTERNAL_EDITOR_SAMPLE = """# External Markdown Editor
@@ -151,11 +155,7 @@ fun ExternalEditorWindow(
     }
 
     fun handleCloseRequest() {
-        if (tabManager.dirtySavedTabs().isNotEmpty()) {
-            showExitConfirmDialog = true
-        } else {
-            finishCloseWindow()
-        }
+        finishCloseWindow()
     }
 
     LaunchedEffect(windowState) {
@@ -173,6 +173,20 @@ fun ExternalEditorWindow(
         title = stringResource(Res.string.bl_external_editor_title),
         icon = appIconPainter,
     ) {
+        DisposableEffect(window) {
+            val listener = object : WindowFocusListener {
+                override fun windowGainedFocus(e: WindowEvent?) {
+                    tabManager.checkActiveTabExternalChange()
+                }
+
+                override fun windowLostFocus(e: WindowEvent?) = Unit
+            }
+            window.addWindowFocusListener(listener)
+            onDispose {
+                window.removeWindowFocusListener(listener)
+            }
+        }
+
         LaunchedEffect(focusRequestNonce) {
             if (focusRequestNonce > 0) {
                 if (windowState.isMinimized) {
@@ -231,6 +245,11 @@ fun ExternalEditorWindow(
                     text = stringResource(Res.string.menu_save_as),
                     shortcut = KeyShortcut(Key.S, shift = true, meta = isMac, ctrl = !isMac),
                     onClick = { saveAsTab(tabManager.activeTabId, window) },
+                )
+                Item(
+                    text = stringResource(Res.string.reload_external_change_reload),
+                    enabled = tabManager.canReloadTab(tabManager.activeTab),
+                    onClick = { tabManager.confirmReloadTab(tabManager.activeTabId) },
                 )
             }
             Menu(stringResource(Res.string.menu_settings)) {

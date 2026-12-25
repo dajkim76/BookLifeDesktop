@@ -15,6 +15,7 @@ data class PersistedTab(
     val filePath: String? = null,
     val draftFileName: String? = null,
     val isDirty: Boolean = false,
+    val lastLoadedModifiedTime: Long? = null,
 )
 
 data class PersistedTabsState(
@@ -66,6 +67,7 @@ class WriterSettings(
                     filePath = decodeField(cols[2]),
                     draftFileName = decodeField(cols[3]),
                     isDirty = cols[4] == "1",
+                    lastLoadedModifiedTime = cols.getOrNull(5)?.toLongOrNull(),
                 )
             }
         }
@@ -81,6 +83,7 @@ class WriterSettings(
                 encodeField(tab.filePath),
                 encodeField(tab.draftFileName),
                 if (tab.isDirty) "1" else "0",
+                tab.lastLoadedModifiedTime?.toString().orEmpty(),
             ).joinToString("\t")
         }
         settings.putString(KEY_TABS_LIST, serialized)

@@ -34,6 +34,10 @@ private class JvmDocumentStorage : DocumentStorage {
         true
     }.getOrDefault(false)
 
+    override fun fileLastModified(path: String): Long? = runCatching {
+        File(path).takeIf { it.isFile }?.lastModified()?.takeIf { it > 0L }
+    }.getOrNull()
+
     override fun readDraft(draftFileName: String): String? = runCatching {
         val file = File(draftsDir, draftFileName)
         if (file.isFile) file.readText(StandardCharsets.UTF_8) else null

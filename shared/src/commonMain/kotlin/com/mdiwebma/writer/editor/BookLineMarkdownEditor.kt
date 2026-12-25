@@ -294,9 +294,7 @@ fun BookLineMarkdownEditor(
                     }
                     lastObservedText = newText
                     state.currentRawMarkdown = newText
-                    if (newText != state.rawInitialMarkdown) {
-                        onMarkdownChange()
-                    }
+                    onMarkdownChange()
                 }
         }
     }

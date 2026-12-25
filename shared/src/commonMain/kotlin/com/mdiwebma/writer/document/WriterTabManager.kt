@@ -21,11 +21,13 @@ class TabDocument(
     initialFilePath: String? = null,
     initialDraftFileName: String? = null,
     initialIsDirty: Boolean = false,
+    initialLastLoadedModifiedTime: Long? = null,
 ) {
     var title by mutableStateOf(initialTitle)
     var filePath by mutableStateOf(initialFilePath)
     var draftFileName by mutableStateOf(initialDraftFileName)
     var isDirty by mutableStateOf(initialIsDirty)
+    var lastLoadedModifiedTime by mutableStateOf(initialLastLoadedModifiedTime)
     var isLoaded by mutableStateOf(false)
     var isRawMode by mutableStateOf(false)
     var editorState: HyphenTextState? by mutableStateOf(null)
@@ -33,6 +35,7 @@ class TabDocument(
     val scrollState: ScrollState = ScrollState(0)
     var pendingFocusRequest by mutableStateOf(false)
     internal var isApplyingLoadedContent: Boolean = false
+    internal var lastCleanMarkdown: String? = null
 }
 
 class WriterTabManager(
@@ -50,6 +53,11 @@ class WriterTabManager(
         }
     var activeTabId by mutableStateOf("")
         private set
+
+    var pendingReloadTabId by mutableStateOf<String?>(null)
+        private set
+
+    private val dismissedReloadMtimes = mutableMapOf<String, Long>()
 
     val activeTab: TabDocument
         get() = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
@@ -75,6 +83,7 @@ class WriterTabManager(
                         initialFilePath = item.filePath,
                         initialDraftFileName = item.draftFileName,
                         initialIsDirty = item.isDirty,
+                        initialLastLoadedModifiedTime = item.lastLoadedModifiedTime,
                     )
                 )
             }
@@ -83,6 +92,7 @@ class WriterTabManager(
             activeTabId = targetId
             activeTab.pendingFocusRequest = true
             ensureTabLoaded(activeTab)
+            checkActiveTabExternalChange()
         }
     }
 
@@ -91,18 +101,20 @@ class WriterTabManager(
         activeTabId = target.id
         target.pendingFocusRequest = true
         ensureTabLoaded(target)
+        checkExternalChange(target)
         persistTabs()
     }
 
     fun ensureTabLoaded(tab: TabDocument) {
         if (tab.isLoaded) return
+        val draftContent = tab.draftFileName?.let { storage.readDraft(it) }
         val content = when {
-            tab.draftFileName != null -> {
-                storage.readDraft(tab.draftFileName!!)
-                    ?: tab.filePath?.let { storage.readFile(it) }
-                    ?: ""
+            draftContent != null -> draftContent
+            tab.filePath != null -> {
+                val path = tab.filePath!!
+                tab.lastLoadedModifiedTime = storage.fileLastModified(path)
+                storage.readFile(path) ?: ""
             }
-            tab.filePath != null -> storage.readFile(tab.filePath!!) ?: ""
             else -> ""
         }
         applyMarkdownToTab(tab, content, markDirty = tab.isDirty)
@@ -134,6 +146,7 @@ class WriterTabManager(
             id = generateTabId(),
             initialTitle = storage.fileNameFromPath(path),
             initialFilePath = path,
+            initialLastLoadedModifiedTime = storage.fileLastModified(path),
         )
         tabs.add(tab)
         activeTabId = tab.id
@@ -146,6 +159,18 @@ class WriterTabManager(
 
     fun markDirty(tab: TabDocument) {
         if (tab.isApplyingLoadedContent) return
+        val clean = tab.lastCleanMarkdown
+        // HyphenBasicTextEditor의 onStateChange가 delay(300) 후 비동기로 호출되므로
+        // clean 기준과 동일하면 지연 콜백을 무시하고, 수정 후 원복된 경우도 dirty를 해제한다.
+        // 대용량 문서는 이미 dirty로 전환된 뒤 매번 전체 직렬화 비교하지 않도록 상한을 둔다.
+        if (clean != null && (!tab.isDirty || clean.length <= MAX_CLEAN_COMPARE_LENGTH)) {
+            val isModified = currentMarkdown(tab) != clean
+            if (tab.isDirty != isModified) {
+                tab.isDirty = isModified
+                persistTabs()
+            }
+            return
+        }
         if (!tab.isDirty) {
             tab.isDirty = true
             persistTabs()
@@ -172,6 +197,10 @@ class WriterTabManager(
         val content = currentMarkdown(tab)
         if (!storage.writeFile(path, content)) return false
         tab.isDirty = false
+        tab.lastCleanMarkdown = content
+        tab.lastLoadedModifiedTime = storage.fileLastModified(path)
+        dismissedReloadMtimes.remove(id)
+        if (pendingReloadTabId == id) pendingReloadTabId = null
         tab.draftFileName?.let {
             storage.deleteDraft(it)
             tab.draftFileName = null
@@ -188,6 +217,10 @@ class WriterTabManager(
         tab.filePath = path
         tab.title = storage.fileNameFromPath(path)
         tab.isDirty = false
+        tab.lastCleanMarkdown = content
+        tab.lastLoadedModifiedTime = storage.fileLastModified(path)
+        dismissedReloadMtimes.remove(id)
+        if (pendingReloadTabId == id) pendingReloadTabId = null
         tab.draftFileName?.let {
             storage.deleteDraft(it)
             tab.draftFileName = null
@@ -201,6 +234,8 @@ class WriterTabManager(
         val index = tabs.indexOfFirst { it.id == id }
         if (index < 0) return
         val removed = tabs.removeAt(index)
+        dismissedReloadMtimes.remove(id)
+        if (pendingReloadTabId == id) pendingReloadTabId = null
         removed.filePath?.let { path ->
             settings.addRecentFile(path)
             recentFilesRevision++
@@ -222,6 +257,7 @@ class WriterTabManager(
             activeTabId = next.id
             next.pendingFocusRequest = true
             ensureTabLoaded(next)
+            checkExternalChange(next)
         }
         persistTabs()
     }
@@ -252,9 +288,79 @@ class WriterTabManager(
         persistTabs()
     }
 
+    fun checkActiveTabExternalChange() {
+        val current = tabs.firstOrNull { it.id == activeTabId } ?: return
+        checkExternalChange(current)
+    }
+
+    fun checkExternalChange(tab: TabDocument) {
+        val path = tab.filePath ?: return
+        if (!tab.isLoaded) return
+        val diskMtime = storage.fileLastModified(path) ?: return
+        if (diskMtime <= 0L) return
+        val lastMtime = tab.lastLoadedModifiedTime
+        if (lastMtime != null && diskMtime <= lastMtime) return
+        val diskContent = storage.readFile(path) ?: return
+
+        if (diskContent == currentMarkdown(tab)) {
+            tab.lastLoadedModifiedTime = diskMtime
+            dismissedReloadMtimes.remove(tab.id)
+            if (pendingReloadTabId == tab.id) pendingReloadTabId = null
+            persistTabs()
+            return
+        }
+
+        if (!tab.isDirty) {
+            applyMarkdownToTab(tab, diskContent, markDirty = false)
+            tab.lastLoadedModifiedTime = diskMtime
+            tab.draftFileName?.let {
+                storage.deleteDraft(it)
+                tab.draftFileName = null
+            }
+            dismissedReloadMtimes.remove(tab.id)
+            if (pendingReloadTabId == tab.id) pendingReloadTabId = null
+            persistTabs()
+        } else if (dismissedReloadMtimes[tab.id] != diskMtime) {
+            pendingReloadTabId = tab.id
+        }
+    }
+
+    fun canReloadTab(tab: TabDocument): Boolean {
+        val path = tab.filePath ?: return false
+        if (tab.isDirty) return true
+        val diskMtime = storage.fileLastModified(path) ?: return false
+        if (diskMtime <= 0L) return false
+        val lastMtime = tab.lastLoadedModifiedTime
+        return lastMtime == null || diskMtime > lastMtime
+    }
+
+    fun confirmReloadTab(id: String) {
+        if (pendingReloadTabId == id) pendingReloadTabId = null
+        val tab = tabs.firstOrNull { it.id == id } ?: return
+        val path = tab.filePath ?: return
+        val diskContent = storage.readFile(path) ?: return
+        val diskMtime = storage.fileLastModified(path)
+        applyMarkdownToTab(tab, diskContent, markDirty = false)
+        tab.lastLoadedModifiedTime = diskMtime
+        tab.draftFileName?.let {
+            storage.deleteDraft(it)
+            tab.draftFileName = null
+        }
+        dismissedReloadMtimes.remove(id)
+        persistTabs()
+    }
+
+    fun dismissReloadTab(id: String) {
+        if (pendingReloadTabId == id) pendingReloadTabId = null
+        val tab = tabs.firstOrNull { it.id == id } ?: return
+        val path = tab.filePath ?: return
+        storage.fileLastModified(path)?.let { diskMtime ->
+            dismissedReloadMtimes[id] = diskMtime
+        }
+    }
+
     fun flushUnsavedNewDrafts() {
         for (tab in tabs) {
-            if (tab.filePath != null) continue
             if (tab.isDirty) {
                 val draftName = tab.draftFileName ?: "${tab.id}.md"
                 val content = currentMarkdown(tab)
@@ -283,6 +389,7 @@ class WriterTabManager(
                         filePath = tab.filePath,
                         draftFileName = tab.draftFileName,
                         isDirty = tab.isDirty,
+                        lastLoadedModifiedTime = tab.lastLoadedModifiedTime,
                     )
                 },
                 selectedTabId = activeTabId,
@@ -302,11 +409,14 @@ class WriterTabManager(
                     replace(0, length, markdown)
                     selection = TextRange.Zero
                 }
+                state.rawInitialMarkdown = markdown
+                state.currentRawMarkdown = markdown
             }
             tab.editorState = state
             tab.rawTextFieldState = rawState
             tab.isDirty = markDirty
             tab.isLoaded = true
+            tab.lastCleanMarkdown = if (markDirty) null else currentMarkdown(tab)
         } finally {
             tab.isApplyingLoadedContent = false
         }
@@ -328,5 +438,6 @@ class WriterTabManager(
 
     companion object {
         const val DEFAULT_TAB_TITLE = "Untitled"
+        private const val MAX_CLEAN_COMPARE_LENGTH = 200_000
     }
 }

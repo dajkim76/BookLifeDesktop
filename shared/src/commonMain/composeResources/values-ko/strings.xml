@@ -115,9 +115,13 @@
     <string name="font_seoul_hangang">서울한강</string>
     <string name="font_seoul_namsan">서울남산</string>
     <string name="unsaved_changes_title">변경 사항 저장</string>
-    <string name="unsaved_changes_message">\"%1$s\" 문서의 변경 사항을 저장하시겠습니까?</string>
+    <string name="unsaved_changes_message">"%1$s" 문서의 변경 사항을 저장하시겠습니까?</string>
     <string name="unsaved_changes_discard">저장 안 함</string>
     <string name="action_save">저장</string>
+    <string name="reload_external_change_title">파일이 외부에서 변경됨</string>
+    <string name="reload_external_change_message">"%1$s" 파일이 외부에서 더 최신 내용으로 변경되었습니다. 편집기의 변경 사항을 버리고 다시 로드할까요?</string>
+    <string name="reload_external_change_reload">다시 로드</string>
+    <string name="reload_external_change_keep">유지</string>
     <string name="editor_hint">내용을 입력하세요</string>
     <string name="menu_file">파일</string>
     <string name="menu_new_file">새 파일</string>

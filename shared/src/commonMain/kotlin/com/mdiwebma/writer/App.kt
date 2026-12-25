@@ -55,6 +55,7 @@ import com.denser.hyphen.markdown.MarkdownConstants
 import com.denser.hyphen.ui.image.HyphenImageConfig
 import com.denser.hyphen.ui.link.HyphenLinkConfig
 import com.mdiwebma.writer.document.DocumentStorage
+import com.mdiwebma.writer.document.ExternalFileChangedDialog
 import com.mdiwebma.writer.document.UnsavedChangesDialog
 import com.mdiwebma.writer.document.WriterTabBar
 import com.mdiwebma.writer.document.WriterTabManager
@@ -350,6 +351,10 @@ fun WriterScreen(
                                     onCloseTab = { requestCloseTab(it) },
                                     onNewTab = { tabManager.newTab() },
                                     onMoveTab = { from, to -> tabManager.moveTab(from, to) },
+                                    onSaveTab = { onRequestSave(it) },
+                                    onSaveTabAs = { tabId -> onRequestSaveAs(tabId) {} },
+                                    canReloadTab = { tabManager.canReloadTab(it) },
+                                    onReloadTab = { tabManager.confirmReloadTab(it) },
                                 )
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -370,7 +375,10 @@ fun WriterScreen(
                                     } else {
                                         null
                                     }
-                                    HyphenImageConfig(baseDir = baseDir)
+                                    HyphenImageConfig(
+                                        baseDir = baseDir,
+                                        onImageClick = {},
+                                    )
                                 }
                                 val activeLinkConfig = remember(
                                     activeTab.filePath,
@@ -468,6 +476,15 @@ fun WriterScreen(
                 onSave = onConfirmExitSave,
                 onDiscard = onConfirmExitDiscard,
                 onCancel = onDismissExitConfirm,
+            )
+        }
+
+        val reloadTarget = tabManager.pendingReloadTabId?.let { id -> tabManager.tabs.firstOrNull { it.id == id } }
+        if (reloadTarget != null) {
+            ExternalFileChangedDialog(
+                tabTitle = reloadTarget.title,
+                onReload = { tabManager.confirmReloadTab(reloadTarget.id) },
+                onKeep = { tabManager.dismissReloadTab(reloadTarget.id) },
             )
         }
 

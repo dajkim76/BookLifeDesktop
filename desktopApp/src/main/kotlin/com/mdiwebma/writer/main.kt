@@ -655,6 +655,8 @@ fun main(args: Array<String>) = application {
             }
 
             val currentLanguage = session?.appState?.languagePreference ?: initialLanguage
+            // key(currentLanguage) 재구성으로 MenuBar·본문의 stringResource가 새 언어를 읽도록 즉시 Locale 갱신
+            applyLanguageLocale(currentLanguage)
             val isReady = session != null
             key(currentLanguage) {
                 MenuBar {

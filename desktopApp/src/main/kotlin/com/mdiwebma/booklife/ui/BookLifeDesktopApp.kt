@@ -2051,8 +2051,13 @@ private fun BookLifeAboutDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (BookLifeBuildConfig.BUILD_TIME.isNotBlank()) {
+                    val buildTimeDisplay = if (BookLifeBuildConfig.IS_RELEASE && BookLifeBuildConfig.GIT_HASH.isNotBlank()) {
+                        "${BookLifeBuildConfig.BUILD_TIME} (${BookLifeBuildConfig.GIT_HASH})"
+                    } else {
+                        BookLifeBuildConfig.BUILD_TIME
+                    }
                     Text(
-                        text = BookLifeBuildConfig.BUILD_TIME,
+                        text = buildTimeDisplay,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

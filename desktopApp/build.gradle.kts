@@ -44,6 +44,21 @@ val releaseBuildTime: String = if (isReleaseBuild) {
 } else {
     ""
 }
+// Configuration cache 호환을 위해 providers.exec 사용, 릴리스 빌드이고 .git이 있을 때만 git 해시 8자리를 포함한다.
+val releaseGitHash: String = if (isReleaseBuild && rootProject.file(".git").exists()) {
+    runCatching {
+        val execResult = providers.exec {
+            workingDir = rootProject.projectDir
+            commandLine("git", "rev-parse", "--short=8", "HEAD")
+            isIgnoreExitValue = true
+        }
+        if (execResult.result.get().exitValue != 0) return@runCatching ""
+        val hash = execResult.standardOutput.asText.get().trim()
+        if (Regex("^[0-9a-f]{8}$").matches(hash)) hash else ""
+    }.getOrDefault("")
+} else {
+    ""
+}
 
 val generatedConfigDir = layout.buildDirectory.dir("generated/source/booklifeConfig/main/kotlin")
 val generateBookLifeConfig by tasks.registering {
@@ -54,12 +69,14 @@ val generateBookLifeConfig by tasks.registering {
     val releaseFlag = isReleaseBuild
     val currentAppVersion = appVersion
     val currentReleaseBuildTime = releaseBuildTime
+    val currentReleaseGitHash = releaseGitHash
     inputs.property("clientId", clientId)
     inputs.property("clientSecret", clientSecret)
     inputs.property("hmacSecret", hmacSecret)
     inputs.property("isReleaseBuild", releaseFlag)
     inputs.property("appVersion", currentAppVersion)
     inputs.property("releaseBuildTime", currentReleaseBuildTime)
+    inputs.property("releaseGitHash", currentReleaseGitHash)
     outputs.dir(outDir)
     doLast {
         val dir = outDir.get().asFile.resolve("com/mdiwebma/booklife/config")
@@ -91,6 +108,7 @@ val generateBookLifeConfig by tasks.registering {
                 const val IS_RELEASE: Boolean = $releaseFlag
                 const val APP_VERSION: String = "$currentAppVersion"
                 const val BUILD_TIME: String = "${esc(buildTimeStr)}"
+                const val GIT_HASH: String = "${esc(currentReleaseGitHash)}"
                 const val APP_NAME: String = "$appName"
                 const val DATA_DIR_NAME: String = "$dataDirName"
                 const val KEYCHAIN_SERVICE: String = "$keychainService"

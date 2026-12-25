@@ -725,8 +725,9 @@ fun CalendarWorkspacePane(
     }
 
     if (showAddReadLogDialog) {
+        val allBooksForLog = remember(showAddReadLogDialog) { state.repository.listBooks() }
         var minutesDraft by remember { mutableStateOf("30") }
-        var chosenBookId by remember { mutableStateOf(state.books.firstOrNull()?.id ?: 0L) }
+        var chosenBookId by remember { mutableStateOf(allBooksForLog.firstOrNull()?.id ?: 0L) }
         AlertDialog(
             onDismissRequest = { showAddReadLogDialog = false },
             title = { Text(stringResource(Res.string.bl_add_read_log_title, selectedDate.format(CAL_DAY_DETAIL_FMT))) },
@@ -741,7 +742,7 @@ fun CalendarWorkspacePane(
                     )
                     Text(stringResource(Res.string.bl_select_book), style = MaterialTheme.typography.labelMedium)
                     LazyColumn(modifier = Modifier.height(180.dp).fillMaxWidth()) {
-                        items(state.books, key = { it.id }) { book ->
+                        items(allBooksForLog, key = { it.id }) { book ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

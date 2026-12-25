@@ -1,6 +1,7 @@
 package com.mdiwebma.booklife.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,10 +41,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +60,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +78,7 @@ import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.CommentRecord
 import com.mdiwebma.booklife.data.PostRecord
 import com.mdiwebma.writer.editor.BookLineMarkdownEditor
+import com.mdiwebma.writer.editor.PlatformVerticalScrollbar
 import com.mdiwebma.writer.editor.bookLineViewerStyleConfig
 import com.mdiwebma.writer.editor.createBookLineHyphenState
 import com.mdiwebma.writer.editor.toggleHyphenRawMode
@@ -91,6 +98,10 @@ import writer.shared.generated.resources.bl_delete_writing_title
 import writer.shared.generated.resources.bl_doc_stats
 import writer.shared.generated.resources.bl_edit
 import writer.shared.generated.resources.bl_edit_writing_note_title
+import writer.shared.generated.resources.bl_new_writing_note_title
+import writer.shared.generated.resources.bl_scroll_to_body
+import writer.shared.generated.resources.bl_scroll_to_notes
+import writer.shared.generated.resources.bl_write_note
 import writer.shared.generated.resources.bl_insert_book_link_title
 import writer.shared.generated.resources.bl_inspector_title
 import writer.shared.generated.resources.bl_link_book
@@ -167,6 +178,12 @@ fun WritingListPane(
             }
         } else {
             val listState = remember(state.writingSortOrder, state.selectedFolderFilter) { LazyListState(0, 0) }
+            InfiniteScrollEffect(
+                listState = listState,
+                hasMore = state.writingsHasMore,
+                itemCount = state.writings.size,
+                onLoadMore = { state.loadMoreWritings() },
+            )
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(state.writings, key = { it.id }) { post ->
                     val selected = state.selectedWriting?.id == post.id
@@ -220,6 +237,14 @@ fun WritingListPane(
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }
+                if (state.writingsHasMore) {
+                    item(key = "writings_list_load_more") {
+                        LoadMoreFooterItem(
+                            isLoading = state.writingsLoadingMore,
+                            onClick = { state.loadMoreWritings() },
+                        )
+                    }
+                }
             }
         }
     }
@@ -245,9 +270,12 @@ fun WritingEditorPane(
     val rawTextFieldState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(post.text))
     var dirtyCounter by remember(post.id) { mutableStateOf(0) }
     var showBookLinkPicker by remember(post.id) { mutableStateOf(false) }
-    var activeWritingTab by remember(post.id) { mutableStateOf(0) } // 0 = 본문, 1 = 글 노트
+    val bodyScrollState = remember(post.id) { ScrollState(0) }
+    var notesSectionY by remember(post.id) { mutableStateOf(0) }
+    val coroutineScope = rememberCoroutineScope()
     var lightboxImageFile by remember(post.id) { mutableStateOf<File?>(null) }
     var editingNote by remember(post.id) { mutableStateOf<CommentRecord?>(null) }
+    var showNewNoteDialog by remember(post.id) { mutableStateOf(false) }
     var showFolderPicker by remember(post.id) { mutableStateOf(false) }
     var showDeleteWritingConfirm by remember(post.id) { mutableStateOf(false) }
     var pendingDeleteNote by remember(post.id) { mutableStateOf<CommentRecord?>(null) }
@@ -273,7 +301,6 @@ fun WritingEditorPane(
 
     LaunchedEffect(jumpHeadingRequest) {
         val (headingIndex, _) = jumpHeadingRequest ?: return@LaunchedEffect
-        activeWritingTab = 0
         if (isRawMode) {
             val headings = HyphenTextState.extractMarkdownHeadingOutline(rawTextFieldState.text.toString())
             val target = headings.getOrNull(headingIndex) ?: return@LaunchedEffect
@@ -332,23 +359,17 @@ fun WritingEditorPane(
     val currentSaveNow by rememberUpdatedState(saveNow)
     val currentDiscardNow by rememberUpdatedState(discardNow)
 
-    LaunchedEffect(post.id, activeWritingTab, isDirty) {
-        if (activeWritingTab == 0) {
-            state.hasUnsavedPostChanges = isDirty
-        }
+    LaunchedEffect(post.id, isDirty) {
+        state.hasUnsavedPostChanges = isDirty
     }
 
-    DisposableEffect(post.id, activeWritingTab) {
-        if (activeWritingTab == 0) {
-            state.registerEditorDirtyHandlers(
-                onSave = { currentSaveNow() },
-                onDiscard = { currentDiscardNow() },
-            )
-        }
+    DisposableEffect(post.id) {
+        state.registerEditorDirtyHandlers(
+            onSave = { currentSaveNow() },
+            onDiscard = { currentDiscardNow() },
+        )
         onDispose {
-            if (activeWritingTab == 0) {
-                state.clearEditorDirtyHandlers()
-            }
+            state.clearEditorDirtyHandlers()
         }
     }
 
@@ -457,268 +478,229 @@ fun WritingEditorPane(
         }
         HorizontalDivider()
 
-        // Sub-tab switcher: 본문 vs 글 노트
+        // Unified action bar: 본문/노트 스크롤 이동 + 정렬 아이콘 + 노트 쓰기 + 태그(우측)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilterChip(
-                selected = activeWritingTab == 0,
+            ScrollJumpButton(
+                label = stringResource(Res.string.bl_scroll_to_body),
+                isDown = false,
                 onClick = {
-                    if (activeWritingTab != 0) {
-                        state.requestLeaveIfDirty { activeWritingTab = 0 }
+                    coroutineScope.launch {
+                        bodyScrollState.animateScrollTo(0)
                     }
                 },
-                label = { Text(stringResource(Res.string.bl_tab_writing_body), style = MaterialTheme.typography.labelSmall) },
             )
-            FilterChip(
-                selected = activeWritingTab == 1,
+            ScrollJumpButton(
+                label = stringResource(Res.string.bl_scroll_to_notes, writingComments.size),
+                isDown = true,
+                enabled = writingComments.isNotEmpty(),
                 onClick = {
-                    if (activeWritingTab != 1) {
-                        state.requestLeaveIfDirty { activeWritingTab = 1 }
+                    coroutineScope.launch {
+                        bodyScrollState.animateScrollTo(notesSectionY)
                     }
                 },
-                label = { Text(stringResource(Res.string.bl_tab_writing_notes, writingComments.size), style = MaterialTheme.typography.labelSmall) },
             )
-            if (activeWritingTab == 1) {
-                Spacer(Modifier.weight(1f))
-                NoteDateSortIconButton(
-                    currentOrder = state.writingNoteSortOrder,
-                    onSelectOrder = { state.writingNoteSortOrder = it },
+            NoteDateSortIconButton(
+                currentOrder = state.writingNoteSortOrder,
+                onSelectOrder = { state.writingNoteSortOrder = it },
+            )
+            FilterChip(
+                selected = false,
+                onClick = { showNewNoteDialog = true },
+                label = { Text(stringResource(Res.string.bl_write_note), style = MaterialTheme.typography.labelSmall) },
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                PostTagInputField(
+                    value = tagDraft,
+                    onValueChange = { tagDraft = it },
+                    modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(),
                 )
-            } else {
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    PostTagInputField(
-                        value = tagDraft,
-                        onValueChange = { tagDraft = it },
-                        modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(),
-                    )
-                }
             }
         }
         HorizontalDivider()
 
-        if (activeWritingTab == 0) {
-            val scrollState = rememberScrollState()
-            BookLineMarkdownEditor(
-                state = hyphenState,
+        val sortedWritingComments = remember(writingComments, state.writingNoteSortOrder) {
+            writingComments.sortedByNoteDateOrder(state.writingNoteSortOrder)
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                showToolbar = true,
-                isRawMode = isRawMode,
-                rawTextFieldState = rawTextFieldState,
-                onToggleRawMode = {
-                    isRawMode = toggleHyphenRawMode(
-                        state = hyphenState,
-                        currentIsRawMode = isRawMode,
-                        rawTextFieldState = rawTextFieldState,
-                        onMarkdownChange = {
-                            dirtyCounter++
-                            onMarkdownSnapshotChanged(hyphenState.toMarkdownClean())
-                        },
-                    )
-                },
-                imageConfig = imageConfig,
-                linkConfig = linkConfig,
-                editorScrollState = scrollState,
-                textSizePreset = state.editorTextSizePreset,
-                lineHeight = state.editorLineHeight,
-                fontFamily = state.editorComposeFontFamily,
-                onMarkdownChange = {
-                    dirtyCounter++
-                    onMarkdownSnapshotChanged(hyphenState.toMarkdownClean())
-                },
-            )
-        } else {
-            // Inline Markdown Writing Note Composer
-            var composerResetKey by remember(post.id) { mutableStateOf(0) }
-            val noteEditorState = remember(post.id, composerResetKey) { createBookLineHyphenState() }
-            var noteComposerDirty by remember(post.id, composerResetKey) { mutableStateOf(0) }
-            var pendingImageFile by remember(post.id, composerResetKey) { mutableStateOf<File?>(null) }
-            val composerScroll = rememberScrollState()
-
-            val currentNoteMd = remember(noteComposerDirty, composerResetKey) { noteEditorState.toMarkdownClean() }
-            val isNoteDirty = currentNoteMd.isNotBlank() || pendingImageFile != null
-            val saveNoteNow: () -> Unit = {
-                val mdToSave = noteEditorState.toMarkdownClean().trim()
-                val savedFilename = pendingImageFile?.let {
-                    state.repository.copyImageToPostDir(post.type, post.id, it)
-                }
-                if (mdToSave.isNotBlank() || savedFilename != null) {
-                    state.repository.createWritingNote(post, mdToSave, savedFilename)
-                    state.selectWriting(post, force = true)
-                    composerResetKey++
-                }
-            }
-            val discardNoteNow: () -> Unit = {
-                composerResetKey++
-            }
-            val currentSaveNoteNow by rememberUpdatedState(saveNoteNow)
-            val currentDiscardNoteNow by rememberUpdatedState(discardNoteNow)
-
-            LaunchedEffect(post.id, isNoteDirty) {
-                state.hasUnsavedPostChanges = isNoteDirty
-            }
-            DisposableEffect(post.id) {
-                state.registerEditorDirtyHandlers(
-                    onSave = { currentSaveNoteNow() },
-                    onDiscard = { currentDiscardNoteNow() },
-                )
-                onDispose {
-                    state.clearEditorDirtyHandlers()
-                }
-            }
-
-            Surface(tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    .fillMaxSize()
+                    .verticalScroll(bodyScrollState),
+            ) {
+                // Writing Body Editor Card (same bordered style as note composer)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth().height(150.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         BookLineMarkdownEditor(
-                            state = noteEditorState,
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                            state = hyphenState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp),
                             showToolbar = true,
+                            isRawMode = isRawMode,
+                            rawTextFieldState = rawTextFieldState,
+                            onToggleRawMode = {
+                                isRawMode = toggleHyphenRawMode(
+                                    state = hyphenState,
+                                    currentIsRawMode = isRawMode,
+                                    rawTextFieldState = rawTextFieldState,
+                                    onMarkdownChange = {
+                                        dirtyCounter++
+                                        onMarkdownSnapshotChanged(hyphenState.toMarkdownClean())
+                                    },
+                                )
+                            },
                             imageConfig = imageConfig,
                             linkConfig = linkConfig,
-                            hintText = stringResource(Res.string.bl_writing_note_hint),
-                            editorScrollState = composerScroll,
+                            autoHeight = true,
+                            minHeight = 150.dp,
                             textSizePreset = state.editorTextSizePreset,
                             lineHeight = state.editorLineHeight,
                             fontFamily = state.editorComposeFontFamily,
-                            onMarkdownChange = { noteComposerDirty++ },
+                            onMarkdownChange = {
+                                dirtyCounter++
+                                onMarkdownSnapshotChanged(hyphenState.toMarkdownClean())
+                            },
                         )
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        NoteAttachmentControls(
-                            attachedFile = pendingImageFile,
-                            onAttachPicked = { pendingImageFile = it },
-                            onClearAttachment = { pendingImageFile = null },
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Button(
-                            enabled = isNoteDirty,
-                            onClick = { saveNoteNow() },
-                        ) { Text(stringResource(Res.string.bl_save_note)) }
                     }
                 }
-            }
-            HorizontalDivider()
+                HorizontalDivider()
 
-            // Writing Notes Timeline (Markdown + Images + Edit)
-            val sortedWritingComments = remember(writingComments, state.writingNoteSortOrder) {
-                writingComments.sortedByNoteDateOrder(state.writingNoteSortOrder)
-            }
-            val writingNotesListState = remember(post.id, state.writingNoteSortOrder) { LazyListState(0, 0) }
-            LazyColumn(
-                state = writingNotesListState,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (sortedWritingComments.isEmpty()) {
-                    item {
+                // Writing Notes Section (Timeline)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { notesSectionY = it.positionInParent().y.toInt() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.bl_tab_writing_notes, writingComments.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+
+                    if (sortedWritingComments.isEmpty()) {
                         Text(
                             stringResource(Res.string.bl_no_writing_notes),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 12.dp),
+                            modifier = Modifier.padding(vertical = 8.dp),
                         )
-                    }
-                } else {
-                    items(sortedWritingComments, key = { it.id }) { comment ->
-                        val attachedFile = remember(comment.id, comment.info, postImagesDir) {
-                            comment.attachedFilename()?.let { fn ->
-                                BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, post.type, post.id, fn)
-                                    .takeIf { it.exists() && it.isFile }
-                            }
-                        }
-                        val renderedMd = remember(comment.id, comment.text) {
-                            normalizeLegacyMarkdownImagePaths(comment.text)
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            tonalElevation = 1.dp,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        noteDateFmt.format(Date(comment.createdTime)),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.bl_edit),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .clickable { editingNote = comment }
-                                            .padding(horizontal = 6.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.bl_delete),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.clickable {
-                                            pendingDeleteNote = comment
-                                        },
-                                    )
+                    } else {
+                        sortedWritingComments.forEach { comment ->
+                            key(comment.id) {
+                                val attachedFile = remember(comment.id, comment.info, postImagesDir) {
+                                    comment.attachedFilename()?.let { fn ->
+                                        BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, post.type, post.id, fn)
+                                            .takeIf { it.exists() && it.isFile }
+                                    }
+                                }
+                                val renderedMd = remember(comment.id, comment.text) {
+                                    normalizeLegacyMarkdownImagePaths(comment.text)
                                 }
 
-                                if (renderedMd.isNotBlank()) {
-                                    HyphenViewer(
-                                        markdown = renderedMd,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
-                                        styleConfig = bookLineViewerStyleConfig(),
-                                        imageConfig = imageConfig,
-                                        linkConfig = linkConfig,
-                                        onLinkClick = { url ->
-                                            if (url.startsWith("book:")) {
-                                                state.openBookBySyncId(url.removePrefix("book:").trim())
-                                            }
-                                        },
-                                        onImageClick = { url ->
-                                            val resolved = BookLifeConst.resolvePostImageFile(
-                                                state.repository.imagesRootDir,
-                                                post.type,
-                                                post.id,
-                                                url,
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    tonalElevation = 1.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                noteDateFmt.format(Date(comment.createdTime)),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f),
                                             )
-                                            if (resolved.exists()) lightboxImageFile = resolved
-                                        },
-                                    )
-                                }
+                                            Text(
+                                                text = stringResource(Res.string.bl_edit),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .clickable { editingNote = comment }
+                                                    .padding(horizontal = 6.dp),
+                                            )
+                                            Text(
+                                                text = stringResource(Res.string.bl_delete),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.clickable {
+                                                    pendingDeleteNote = comment
+                                                },
+                                            )
+                                        }
 
-                                if (attachedFile != null) {
-                                    AsyncImage(
-                                        model = attachedFile,
-                                        contentDescription = attachedFile.name,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 260.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { lightboxImageFile = attachedFile },
-                                    )
+                                        if (renderedMd.isNotBlank()) {
+                                            HyphenViewer(
+                                                markdown = renderedMd,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
+                                                styleConfig = bookLineViewerStyleConfig(),
+                                                imageConfig = imageConfig,
+                                                linkConfig = linkConfig,
+                                                onLinkClick = { url ->
+                                                    if (url.startsWith("book:")) {
+                                                        state.openBookBySyncId(url.removePrefix("book:").trim())
+                                                    }
+                                                },
+                                                onImageClick = { url ->
+                                                    val resolved = BookLifeConst.resolvePostImageFile(
+                                                        state.repository.imagesRootDir,
+                                                        post.type,
+                                                        post.id,
+                                                        url,
+                                                    )
+                                                    if (resolved.exists()) lightboxImageFile = resolved
+                                                },
+                                            )
+                                        }
+
+                                        if (attachedFile != null) {
+                                            AsyncImage(
+                                                model = attachedFile,
+                                                contentDescription = attachedFile.name,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = 260.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable { lightboxImageFile = attachedFile },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+            PlatformVerticalScrollbar(
+                scrollState = bodyScrollState,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+            )
         }
 
         var imageRefreshTick by remember(post.id) { mutableStateOf(0) }
@@ -737,6 +719,81 @@ fun WritingEditorPane(
                     state.reloadWritings()
                 },
             )
+        }
+
+        if (showNewNoteDialog) {
+            val newNoteState = remember(post.id) { createBookLineHyphenState() }
+            var newNoteDirtyCounter by remember(post.id) { mutableStateOf(0) }
+            var newNoteImageFile by remember(post.id) { mutableStateOf<File?>(null) }
+            val newNoteScroll = rememberScrollState()
+            val canSaveNewNote = remember(newNoteDirtyCounter, newNoteImageFile) {
+                newNoteState.toMarkdownClean().isNotBlank() || newNoteImageFile != null
+            }
+            val saveNewNote: () -> Unit = {
+                val mdToSave = newNoteState.toMarkdownClean().trim()
+                val savedFilename = newNoteImageFile?.let {
+                    state.repository.copyImageToPostDir(post.type, post.id, it)
+                }
+                if (mdToSave.isNotBlank() || savedFilename != null) {
+                    state.repository.createWritingNote(post, mdToSave, savedFilename)
+                    state.selectWriting(post, force = true)
+                    showNewNoteDialog = false
+                }
+            }
+
+            ResizableBookLifeDialogWindow(
+                title = stringResource(Res.string.bl_new_writing_note_title),
+                prefKeyPrefix = "booklife_note_edit",
+                defaultWidth = 680.dp,
+                defaultHeight = 540.dp,
+                onPreviewKeyEvent = { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.isMetaPressed || event.isCtrlPressed) &&
+                        event.key == Key.S &&
+                        canSaveNewNote
+                    ) {
+                        saveNewNote()
+                        true
+                    } else {
+                        false
+                    }
+                },
+                onCloseRequest = { showNewNoteDialog = false },
+                actions = {
+                    TextButton(onClick = { showNewNoteDialog = false }) { Text(stringResource(Res.string.bl_cancel)) }
+                    Button(
+                        enabled = canSaveNewNote,
+                        onClick = saveNewNote,
+                    ) { Text(stringResource(Res.string.bl_save_note)) }
+                },
+            ) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NoteAttachmentControls(
+                        attachedFile = newNoteImageFile,
+                        onAttachPicked = { newNoteImageFile = it },
+                        onClearAttachment = { newNoteImageFile = null },
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) {
+                        BookLineMarkdownEditor(
+                            state = newNoteState,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                            showToolbar = true,
+                            imageConfig = imageConfig,
+                            linkConfig = linkConfig,
+                            hintText = stringResource(Res.string.bl_writing_note_hint),
+                            editorScrollState = newNoteScroll,
+                            textSizePreset = state.editorTextSizePreset,
+                            lineHeight = state.editorLineHeight,
+                            fontFamily = state.editorComposeFontFamily,
+                            onMarkdownChange = { newNoteDirtyCounter++ },
+                        )
+                    }
+                }
+            }
         }
 
         editingNote?.let { targetNote ->
@@ -913,12 +970,13 @@ fun WritingEditorPane(
     }
 
     if (showBookLinkPicker) {
+        val allBooksForLink = remember(showBookLinkPicker) { state.repository.listBooks() }
         AlertDialog(
             onDismissRequest = { showBookLinkPicker = false },
             title = { Text(stringResource(Res.string.bl_insert_book_link_title)) },
             text = {
                 LazyColumn(modifier = Modifier.height(300.dp).fillMaxWidth()) {
-                    items(state.books, key = { it.id }) { book ->
+                    items(allBooksForLink, key = { it.id }) { book ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

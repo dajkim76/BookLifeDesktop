@@ -56,8 +56,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,7 +76,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -147,6 +151,10 @@ import writer.shared.generated.resources.bl_diary_note_hint
 import writer.shared.generated.resources.bl_diary_title_hint
 import writer.shared.generated.resources.bl_edit
 import writer.shared.generated.resources.bl_edit_diary_note_title
+import writer.shared.generated.resources.bl_new_diary_note_title
+import writer.shared.generated.resources.bl_scroll_to_body
+import writer.shared.generated.resources.bl_scroll_to_notes
+import writer.shared.generated.resources.bl_write_note
 import writer.shared.generated.resources.bl_empty_content
 import writer.shared.generated.resources.bl_favorite_star
 import writer.shared.generated.resources.bl_five_diary_empty
@@ -271,7 +279,7 @@ fun DiaryListPane(
                         state.diaryFavoriteOnly = false
                         state.reloadDiaries()
                     },
-                    label = { Text(stringResource(Res.string.bl_all_count, state.diaries.size), style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_all_count, state.diaryTotalCount), style = MaterialTheme.typography.labelSmall) },
                 )
                 FilterChip(
                     selected = state.diaryFavoriteOnly,
@@ -321,6 +329,12 @@ fun DiaryListPane(
                 }
             }
         } else {
+            InfiniteScrollEffect(
+                listState = listState,
+                hasMore = state.diariesHasMore,
+                itemCount = state.diaries.size,
+                onLoadMore = { state.loadMoreDiaries() },
+            )
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 if (state.showFiveYearDiary && state.fiveYearDiaries.isNotEmpty()) {
                     val fiveEntries = state.fiveYearDiaries
@@ -480,6 +494,14 @@ fun DiaryListPane(
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    }
+                }
+                if (state.diariesHasMore) {
+                    item(key = "diaries_list_load_more") {
+                        LoadMoreFooterItem(
+                            isLoading = state.diariesLoadingMore,
+                            onClick = { state.loadMoreDiaries() },
+                        )
                     }
                 }
             }
@@ -647,9 +669,12 @@ fun DiaryDetailPane(
     var isRawMode by remember(diary.id) { mutableStateOf(false) }
     val rawTextFieldState = rememberTextFieldState(initialText = normalizeLegacyMarkdownImagePaths(diary.text))
     var dirtyCounter by remember(diary.id) { mutableStateOf(0) }
-    var activeDiaryTab by remember(diary.id) { mutableStateOf(0) } // 0 = 일기 본문, 1 = 노트 · 루틴
+    val bodyScrollState = remember(diary.id) { ScrollState(0) }
+    var notesSectionY by remember(diary.id) { mutableStateOf(0) }
+    val coroutineScope = rememberCoroutineScope()
     var lightboxImageFile by remember(diary.id) { mutableStateOf<File?>(null) }
     var editingNote by remember(diary.id) { mutableStateOf<CommentRecord?>(null) }
+    var showNewNoteDialog by remember(diary.id) { mutableStateOf(false) }
     var showDeleteDiaryConfirm by remember(diary.id) { mutableStateOf(false) }
     var pendingDeleteNote by remember(diary.id) { mutableStateOf<CommentRecord?>(null) }
 
@@ -715,23 +740,17 @@ fun DiaryDetailPane(
     val currentSaveNow by rememberUpdatedState(saveNow)
     val currentDiscardNow by rememberUpdatedState(discardNow)
 
-    LaunchedEffect(diary.id, activeDiaryTab, isDirty) {
-        if (activeDiaryTab == 0) {
-            state.hasUnsavedPostChanges = isDirty
-        }
+    LaunchedEffect(diary.id, isDirty) {
+        state.hasUnsavedPostChanges = isDirty
     }
 
-    DisposableEffect(diary.id, activeDiaryTab) {
-        if (activeDiaryTab == 0) {
-            state.registerEditorDirtyHandlers(
-                onSave = { currentSaveNow() },
-                onDiscard = { currentDiscardNow() },
-            )
-        }
+    DisposableEffect(diary.id) {
+        state.registerEditorDirtyHandlers(
+            onSave = { currentSaveNow() },
+            onDiscard = { currentDiscardNow() },
+        )
         onDispose {
-            if (activeDiaryTab == 0) {
-                state.clearEditorDirtyHandlers()
-            }
+            state.clearEditorDirtyHandlers()
         }
     }
 
@@ -841,319 +860,265 @@ fun DiaryDetailPane(
         }
         HorizontalDivider()
 
-        // Sub-tab switcher: 일기 본문 vs 노트 · 루틴
+        // Unified action bar: 본문/노트 스크롤 이동 + 정렬 아이콘 + 노트 쓰기 + 태그(우측)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilterChip(
-                selected = activeDiaryTab == 0,
+            ScrollJumpButton(
+                label = stringResource(Res.string.bl_scroll_to_body),
+                isDown = false,
                 onClick = {
-                    if (activeDiaryTab != 0) {
-                        state.requestLeaveIfDirty { activeDiaryTab = 0 }
+                    coroutineScope.launch {
+                        bodyScrollState.animateScrollTo(0)
                     }
                 },
-                label = { Text(stringResource(Res.string.bl_tab_diary_body), style = MaterialTheme.typography.labelSmall) },
             )
-            FilterChip(
-                selected = activeDiaryTab == 1,
+            ScrollJumpButton(
+                label = stringResource(Res.string.bl_scroll_to_notes, comments.size),
+                isDown = true,
+                enabled = comments.isNotEmpty(),
                 onClick = {
-                    if (activeDiaryTab != 1) {
-                        state.requestLeaveIfDirty { activeDiaryTab = 1 }
+                    coroutineScope.launch {
+                        bodyScrollState.animateScrollTo(notesSectionY)
                     }
                 },
-                label = { Text(stringResource(Res.string.bl_tab_diary_notes, comments.size), style = MaterialTheme.typography.labelSmall) },
             )
-            if (activeDiaryTab == 1) {
-                Spacer(Modifier.weight(1f))
-                NoteDateSortIconButton(
-                    currentOrder = state.diaryNoteSortOrder,
-                    onSelectOrder = { state.diaryNoteSortOrder = it },
+            NoteDateSortIconButton(
+                currentOrder = state.diaryNoteSortOrder,
+                onSelectOrder = { state.diaryNoteSortOrder = it },
+            )
+            FilterChip(
+                selected = false,
+                onClick = { showNewNoteDialog = true },
+                label = { Text(stringResource(Res.string.bl_write_note), style = MaterialTheme.typography.labelSmall) },
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                PostTagInputField(
+                    value = tagDraft,
+                    onValueChange = { tagDraft = it },
+                    modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(),
                 )
-            } else {
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    PostTagInputField(
-                        value = tagDraft,
-                        onValueChange = { tagDraft = it },
-                        modifier = Modifier.widthIn(max = 300.dp).fillMaxWidth(),
-                    )
-                }
             }
         }
         HorizontalDivider()
 
-        if (activeDiaryTab == 0) {
-            val bodyScrollState = remember(diary.id) { ScrollState(0) }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        val sortedComments = remember(comments, state.diaryNoteSortOrder) {
+            comments.sortedByNoteDateOrder(state.diaryNoteSortOrder)
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(bodyScrollState),
+            ) {
+                // Diary Body Editor Card (same bordered style as note composer)
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(bodyScrollState),
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    BookLineMarkdownEditor(
-                        state = hyphenState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        showToolbar = true,
-                        isRawMode = isRawMode,
-                        rawTextFieldState = rawTextFieldState,
-                        onToggleRawMode = {
-                            isRawMode = toggleHyphenRawMode(
-                                state = hyphenState,
-                                currentIsRawMode = isRawMode,
-                                rawTextFieldState = rawTextFieldState,
-                                onMarkdownChange = { dirtyCounter++ },
-                            )
-                        },
-                        imageConfig = imageConfig,
-                        linkConfig = linkConfig,
-                        autoHeight = true,
-                        minHeight = 160.dp,
-                        textSizePreset = state.editorTextSizePreset,
-                        lineHeight = state.editorLineHeight,
-                        fontFamily = state.editorComposeFontFamily,
-                        onMarkdownChange = { dirtyCounter++ },
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(top = 12.dp))
-                    DiaryPlanningSections(
-                        diary = diary,
-                        state = state,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                    )
-                }
-                PlatformVerticalScrollbar(
-                    scrollState = bodyScrollState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .padding(vertical = 4.dp, horizontal = 2.dp),
-                )
-            }
-        } else {
-            // Inline Markdown Diary Note Composer
-            var composerResetKey by remember(diary.id) { mutableStateOf(0) }
-            val noteEditorState = remember(diary.id, composerResetKey) { createBookLineHyphenState() }
-            var noteComposerDirty by remember(diary.id, composerResetKey) { mutableStateOf(0) }
-            var pendingImageFile by remember(diary.id, composerResetKey) { mutableStateOf<File?>(null) }
-            val composerScroll = rememberScrollState()
-
-            val currentNoteMd = remember(noteComposerDirty, composerResetKey) { noteEditorState.toMarkdownClean() }
-            val isNoteDirty = currentNoteMd.isNotBlank() || pendingImageFile != null
-            val saveNoteNow: () -> Unit = {
-                val mdToSave = noteEditorState.toMarkdownClean().trim()
-                val savedFilename = pendingImageFile?.let {
-                    state.repository.copyImageToPostDir(diary.type, diary.id, it)
-                }
-                if (mdToSave.isNotBlank() || savedFilename != null) {
-                    state.repository.createDiaryNote(diary, mdToSave, savedFilename)
-                    state.selectDiary(diary, force = true)
-                    composerResetKey++
-                }
-            }
-            val discardNoteNow: () -> Unit = {
-                composerResetKey++
-            }
-            val currentSaveNoteNow by rememberUpdatedState(saveNoteNow)
-            val currentDiscardNoteNow by rememberUpdatedState(discardNoteNow)
-
-            LaunchedEffect(diary.id, isNoteDirty) {
-                state.hasUnsavedPostChanges = isNoteDirty
-            }
-            DisposableEffect(diary.id) {
-                state.registerEditorDirtyHandlers(
-                    onSave = { currentSaveNoteNow() },
-                    onDiscard = { currentDiscardNoteNow() },
-                )
-                onDispose {
-                    state.clearEditorDirtyHandlers()
-                }
-            }
-
-            Surface(tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth().height(150.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         BookLineMarkdownEditor(
-                            state = noteEditorState,
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                            state = hyphenState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp),
                             showToolbar = true,
+                            isRawMode = isRawMode,
+                            rawTextFieldState = rawTextFieldState,
+                            onToggleRawMode = {
+                                isRawMode = toggleHyphenRawMode(
+                                    state = hyphenState,
+                                    currentIsRawMode = isRawMode,
+                                    rawTextFieldState = rawTextFieldState,
+                                    onMarkdownChange = { dirtyCounter++ },
+                                )
+                            },
                             imageConfig = imageConfig,
                             linkConfig = linkConfig,
-                            hintText = stringResource(Res.string.bl_diary_note_hint),
-                            editorScrollState = composerScroll,
+                            autoHeight = true,
+                            minHeight = 160.dp,
                             textSizePreset = state.editorTextSizePreset,
                             lineHeight = state.editorLineHeight,
                             fontFamily = state.editorComposeFontFamily,
-                            onMarkdownChange = { noteComposerDirty++ },
+                            onMarkdownChange = { dirtyCounter++ },
                         )
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        NoteAttachmentControls(
-                            attachedFile = pendingImageFile,
-                            onAttachPicked = { pendingImageFile = it },
-                            onClearAttachment = { pendingImageFile = null },
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Button(
-                            enabled = isNoteDirty,
-                            onClick = { saveNoteNow() },
-                        ) { Text(stringResource(Res.string.bl_save_note)) }
                     }
                 }
-            }
-            HorizontalDivider()
+                HorizontalDivider()
+                DiaryPlanningSections(
+                    diary = diary,
+                    state = state,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+                HorizontalDivider()
 
-            // Diary Notes & Routine Logs timeline (Markdown + Images + Edit)
-            val sortedComments = remember(comments, state.diaryNoteSortOrder) {
-                comments.sortedByNoteDateOrder(state.diaryNoteSortOrder)
-            }
-            val notesListState = remember(diary.id, state.diaryNoteSortOrder) { LazyListState(0, 0) }
-            LazyColumn(
-                state = notesListState,
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (sortedComments.isEmpty()) {
-                    item {
+                // Diary Notes & Routine Logs Section (below planning sections)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { notesSectionY = it.positionInParent().y.toInt() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.bl_tab_diary_notes, comments.size),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+
+                    if (sortedComments.isEmpty()) {
                         Text(
                             stringResource(Res.string.bl_no_diary_notes),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 12.dp),
+                            modifier = Modifier.padding(vertical = 8.dp),
                         )
-                    }
-                } else {
-                    items(sortedComments, key = { it.id }) { comment ->
-                        val isRoutine = comment.type == BookLifeConst.TYPE_ROUTINE_NOTE
-                        val routineInfo = if (isRoutine) comment.parsedRoutineNoteInfo() else null
-                        val attachedFile = remember(comment.id, comment.info, postImagesDir) {
-                            comment.attachedFilename()?.let { fn ->
-                                BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, diary.type, diary.id, fn)
-                                    .takeIf { it.exists() && it.isFile }
-                            }
-                        }
-                        val renderedMd = remember(comment.id, comment.text) {
-                            normalizeLegacyMarkdownImagePaths(comment.text)
-                        }
-                        val routineColorInt = routineInfo?.color ?: 0
-                        val hasRoutineColor = isRoutine && routineColorInt != 0
-
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (hasRoutineColor) {
-                                Color(routineColorInt).copy(alpha = 0.22f)
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            },
-                            border = if (hasRoutineColor) {
-                                BorderStroke(1.dp, Color(routineColorInt).copy(alpha = 0.45f))
-                            } else {
-                                null
-                            },
-                            tonalElevation = if (hasRoutineColor) 0.dp else 1.dp,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    val header = buildList {
-                                        add(
-                                            if (isRoutine) stringResource(Res.string.bl_badge_routine)
-                                            else stringResource(Res.string.bl_badge_note),
-                                        )
-                                        add(timeFmt.format(Date(comment.createdTime)))
-                                        if (routineInfo != null && routineInfo.tag.isNotBlank()) add("#${routineInfo.tag}")
-                                    }.joinToString(" · ")
-                                    Text(
-                                        header,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.bl_edit),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier
-                                            .clickable { editingNote = comment }
-                                            .padding(horizontal = 6.dp),
-                                    )
-                                    if (!isRoutine) {
-                                        Text(
-                                            text = if (comment.isFavorite) "★" else "☆",
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier
-                                                .clickable {
-                                                    state.repository.toggleCommentFavorite(comment.id, !comment.isFavorite)
-                                                    state.selectDiary(diary)
-                                                }
-                                                .padding(horizontal = 6.dp),
-                                        )
+                    } else {
+                        sortedComments.forEach { comment ->
+                            key(comment.id) {
+                                val isRoutine = comment.type == BookLifeConst.TYPE_ROUTINE_NOTE
+                                val routineInfo = if (isRoutine) comment.parsedRoutineNoteInfo() else null
+                                val attachedFile = remember(comment.id, comment.info, postImagesDir) {
+                                    comment.attachedFilename()?.let { fn ->
+                                        BookLifeConst.resolvePostImageFile(state.repository.imagesRootDir, diary.type, diary.id, fn)
+                                            .takeIf { it.exists() && it.isFile }
                                     }
-                                    Text(
-                                        text = stringResource(Res.string.bl_delete),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.clickable {
-                                            pendingDeleteNote = comment
-                                        },
-                                    )
                                 }
+                                val renderedMd = remember(comment.id, comment.text) {
+                                    normalizeLegacyMarkdownImagePaths(comment.text)
+                                }
+                                val routineColorInt = routineInfo?.color ?: 0
+                                val hasRoutineColor = isRoutine && routineColorInt != 0
 
-                                if (renderedMd.isNotBlank()) {
-                                    HyphenViewer(
-                                        markdown = renderedMd,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
-                                        styleConfig = bookLineViewerStyleConfig(),
-                                        imageConfig = imageConfig,
-                                        linkConfig = linkConfig,
-                                        onLinkClick = { url ->
-                                            if (url.startsWith("book:")) {
-                                                state.openBookBySyncId(url.removePrefix("book:").trim())
-                                            }
-                                        },
-                                        onImageClick = { url ->
-                                            val resolved = BookLifeConst.resolvePostImageFile(
-                                                state.repository.imagesRootDir,
-                                                diary.type,
-                                                diary.id,
-                                                url,
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (hasRoutineColor) {
+                                        Color(routineColorInt).copy(alpha = 0.22f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
+                                    },
+                                    border = if (hasRoutineColor) {
+                                        BorderStroke(1.dp, Color(routineColorInt).copy(alpha = 0.45f))
+                                    } else {
+                                        null
+                                    },
+                                    tonalElevation = if (hasRoutineColor) 0.dp else 1.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            val header = buildList {
+                                                add(
+                                                    if (isRoutine) stringResource(Res.string.bl_badge_routine)
+                                                    else stringResource(Res.string.bl_badge_note),
+                                                )
+                                                add(timeFmt.format(Date(comment.createdTime)))
+                                                if (routineInfo != null && routineInfo.tag.isNotBlank()) add("#${routineInfo.tag}")
+                                            }.joinToString(" · ")
+                                            Text(
+                                                header,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f),
                                             )
-                                            if (resolved.exists()) lightboxImageFile = resolved
-                                        },
-                                    )
-                                }
+                                            Text(
+                                                text = stringResource(Res.string.bl_edit),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .clickable { editingNote = comment }
+                                                    .padding(horizontal = 6.dp),
+                                            )
+                                            if (!isRoutine) {
+                                                Text(
+                                                    text = if (comment.isFavorite) "★" else "☆",
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier
+                                                        .clickable {
+                                                            state.repository.toggleCommentFavorite(comment.id, !comment.isFavorite)
+                                                            state.selectDiary(diary)
+                                                        }
+                                                        .padding(horizontal = 6.dp),
+                                                )
+                                            }
+                                            Text(
+                                                text = stringResource(Res.string.bl_delete),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.clickable {
+                                                    pendingDeleteNote = comment
+                                                },
+                                            )
+                                        }
 
-                                if (attachedFile != null) {
-                                    AsyncImage(
-                                        model = attachedFile,
-                                        contentDescription = attachedFile.name,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(max = 260.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .clickable { lightboxImageFile = attachedFile },
-                                    )
+                                        if (renderedMd.isNotBlank()) {
+                                            HyphenViewer(
+                                                markdown = renderedMd,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
+                                                styleConfig = bookLineViewerStyleConfig(),
+                                                imageConfig = imageConfig,
+                                                linkConfig = linkConfig,
+                                                onLinkClick = { url ->
+                                                    if (url.startsWith("book:")) {
+                                                        state.openBookBySyncId(url.removePrefix("book:").trim())
+                                                    }
+                                                },
+                                                onImageClick = { url ->
+                                                    val resolved = BookLifeConst.resolvePostImageFile(
+                                                        state.repository.imagesRootDir,
+                                                        diary.type,
+                                                        diary.id,
+                                                        url,
+                                                    )
+                                                    if (resolved.exists()) lightboxImageFile = resolved
+                                                },
+                                            )
+                                        }
+
+                                        if (attachedFile != null) {
+                                            AsyncImage(
+                                                model = attachedFile,
+                                                contentDescription = attachedFile.name,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = 260.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable { lightboxImageFile = attachedFile },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+            PlatformVerticalScrollbar(
+                scrollState = bodyScrollState,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+            )
         }
 
         var imageRefreshTick by remember(diary.id) { mutableStateOf(0) }
@@ -1172,6 +1137,81 @@ fun DiaryDetailPane(
                     state.reloadDiaries()
                 },
             )
+        }
+
+        if (showNewNoteDialog) {
+            val newNoteState = remember(diary.id) { createBookLineHyphenState() }
+            var newNoteDirtyCounter by remember(diary.id) { mutableStateOf(0) }
+            var newNoteImageFile by remember(diary.id) { mutableStateOf<File?>(null) }
+            val newNoteScroll = rememberScrollState()
+            val canSaveNewNote = remember(newNoteDirtyCounter, newNoteImageFile) {
+                newNoteState.toMarkdownClean().isNotBlank() || newNoteImageFile != null
+            }
+            val saveNewNote: () -> Unit = {
+                val mdToSave = newNoteState.toMarkdownClean().trim()
+                val savedFilename = newNoteImageFile?.let {
+                    state.repository.copyImageToPostDir(diary.type, diary.id, it)
+                }
+                if (mdToSave.isNotBlank() || savedFilename != null) {
+                    state.repository.createDiaryNote(diary, mdToSave, savedFilename)
+                    state.selectDiary(diary, force = true)
+                    showNewNoteDialog = false
+                }
+            }
+
+            ResizableBookLifeDialogWindow(
+                title = stringResource(Res.string.bl_new_diary_note_title),
+                prefKeyPrefix = "booklife_note_edit",
+                defaultWidth = 680.dp,
+                defaultHeight = 540.dp,
+                onPreviewKeyEvent = { event ->
+                    if (event.type == KeyEventType.KeyDown &&
+                        (event.isMetaPressed || event.isCtrlPressed) &&
+                        event.key == Key.S &&
+                        canSaveNewNote
+                    ) {
+                        saveNewNote()
+                        true
+                    } else {
+                        false
+                    }
+                },
+                onCloseRequest = { showNewNoteDialog = false },
+                actions = {
+                    TextButton(onClick = { showNewNoteDialog = false }) { Text(stringResource(Res.string.bl_cancel)) }
+                    Button(
+                        enabled = canSaveNewNote,
+                        onClick = saveNewNote,
+                    ) { Text(stringResource(Res.string.bl_save_note)) }
+                },
+            ) {
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NoteAttachmentControls(
+                        attachedFile = newNoteImageFile,
+                        onAttachPicked = { newNoteImageFile = it },
+                        onClearAttachment = { newNoteImageFile = null },
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) {
+                        BookLineMarkdownEditor(
+                            state = newNoteState,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                            showToolbar = true,
+                            imageConfig = imageConfig,
+                            linkConfig = linkConfig,
+                            hintText = stringResource(Res.string.bl_diary_note_hint),
+                            editorScrollState = newNoteScroll,
+                            textSizePreset = state.editorTextSizePreset,
+                            lineHeight = state.editorLineHeight,
+                            fontFamily = state.editorComposeFontFamily,
+                            onMarkdownChange = { newNoteDirtyCounter++ },
+                        )
+                    }
+                }
+            }
         }
 
         editingNote?.let { targetNote ->

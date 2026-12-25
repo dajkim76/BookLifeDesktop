@@ -256,6 +256,13 @@
     <string name="bl_memo_title_hint">Enter memo title</string>
     <string name="bl_book_note_hint">Write a book note in Markdown (images &amp; formatting supported)...</string>
     <string name="bl_save_note">Save Note</string>
+    <string name="bl_write_note">Write Note</string>
+    <string name="bl_scroll_to_body">Body</string>
+    <string name="bl_scroll_to_notes">Notes (%1$d)</string>
+    <string name="bl_load_more">Load more</string>
+    <string name="bl_new_book_note_title">New Book Note</string>
+    <string name="bl_new_writing_note_title">New Note</string>
+    <string name="bl_new_diary_note_title">New Diary Note</string>
     <string name="bl_no_book_notes">No book notes yet.</string>
     <string name="bl_card">Card</string>
     <string name="bl_linked_writings_header">Linked Writings (%1$d)</string>

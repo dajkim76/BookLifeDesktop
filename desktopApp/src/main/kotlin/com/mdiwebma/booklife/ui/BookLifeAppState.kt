@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.TextUnit
+import com.mdiwebma.booklife.config.BookLifeBuildConfig
 import com.mdiwebma.booklife.data.BookInfoData
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.BookLifePaths
@@ -142,6 +143,16 @@ fun List<PostRecord>.sortedByPostOrder(
     } else {
         sortedWith(baseComparator)
     }
+}
+
+fun PostSortOrder.toSqlOrderBy(favoritesFirst: Boolean = false): String {
+    val base = when (this) {
+        PostSortOrder.OLDEST_CREATED -> "post.created_time ASC, post.id ASC"
+        PostSortOrder.NEWEST_CREATED -> "post.created_time DESC, post.id DESC"
+        PostSortOrder.NAME -> "TRIM(post.title) COLLATE NOCASE ASC, post.updated_time DESC, post.id DESC"
+        PostSortOrder.RECENT_UPDATED -> "${BookLifeRepository.EFFECTIVE_UPDATED_EXPR} DESC, post.id DESC"
+    }
+    return if (favoritesFirst) "(post.favorite != 0) DESC, $base" else base
 }
 
 enum class ThemePreference(val label: String) {
@@ -306,6 +317,8 @@ class BookLifeAppState(
     var bookSearchQuery by mutableStateOf("")
     var bookGridMode by mutableStateOf(false)
     var books by mutableStateOf<List<PostRecord>>(emptyList())
+    var booksHasMore by mutableStateOf(false)
+    var booksLoadingMore by mutableStateOf(false)
     var selectedBook by mutableStateOf<PostRecord?>(null)
     var selectedBookComments by mutableStateOf<List<CommentRecord>>(emptyList())
     var selectedBookBacklinks by mutableStateOf<List<PostRecord>>(emptyList())
@@ -315,11 +328,16 @@ class BookLifeAppState(
     var selectedFolderFilter by mutableStateOf<String?>(null) // null = 전체, FD_*
     var writingSearchQuery by mutableStateOf("")
     var writings by mutableStateOf<List<PostRecord>>(emptyList())
+    var writingsHasMore by mutableStateOf(false)
+    var writingsLoadingMore by mutableStateOf(false)
     var selectedWriting by mutableStateOf<PostRecord?>(null)
     var selectedWritingComments by mutableStateOf<List<CommentRecord>>(emptyList())
 
     // Diary & Routine state
     var diaries by mutableStateOf<List<PostRecord>>(emptyList())
+    var diaryTotalCount by mutableStateOf(0)
+    var diariesHasMore by mutableStateOf(false)
+    var diariesLoadingMore by mutableStateOf(false)
     var diarySearchQuery by mutableStateOf("")
     var diaryFavoriteOnly by mutableStateOf(false)
     var showFiveYearDiary by mutableStateOf(false)
@@ -339,6 +357,9 @@ class BookLifeAppState(
 
     // All Book Notes state
     var allBookNotes by mutableStateOf<List<BookNoteWithBook>>(emptyList())
+    var bookNotesTotalCount by mutableStateOf(0)
+    var bookNotesHasMore by mutableStateOf(false)
+    var bookNotesLoadingMore by mutableStateOf(false)
     var bookNotesSearchQuery by mutableStateOf("")
     var bookNotesFavoriteOnly by mutableStateOf(false)
     var selectedBookNote by mutableStateOf<BookNoteWithBook?>(null)
@@ -388,6 +409,7 @@ class BookLifeAppState(
     companion object {
         private const val KEY_IMAGE_GALLERY_FILTER_TYPE = "image_gallery_filter_type"
         private const val IMAGE_GALLERY_FILTER_ALL = -1
+        val PAGE_SIZE: Int = if (BookLifeBuildConfig.IS_RELEASE) 100 else 10
     }
 
     init {
@@ -413,12 +435,18 @@ class BookLifeAppState(
 
     fun reloadBooks() {
         bookCountsSummary = repository.getBookCountsSummary()
-        books = repository.listBooks(
+        val page = repository.listBooks(
             filterToken = selectedBookshelfFilter,
             categoryToken = selectedCategoryFilter,
             favoriteOnly = bookshelfFavoriteOnly,
             searchQuery = bookSearchQuery,
-        ).sortedByPostOrder(bookSortOrder, favoritesFirst = true)
+            orderBy = bookSortOrder.toSqlOrderBy(favoritesFirst = true),
+            limit = PAGE_SIZE,
+            offset = 0,
+        )
+        books = page
+        booksHasMore = page.size == PAGE_SIZE
+        booksLoadingMore = false
         val currentId = selectedBook?.id
         val refreshed = if (currentId != null) {
             books.firstOrNull { it.id == currentId } ?: repository.getPostById(currentId)
@@ -426,6 +454,27 @@ class BookLifeAppState(
             books.firstOrNull()
         }
         selectBook(refreshed, force = true)
+    }
+
+    fun loadMoreBooks() {
+        if (!booksHasMore || booksLoadingMore) return
+        booksLoadingMore = true
+        val nextPage = repository.listBooks(
+            filterToken = selectedBookshelfFilter,
+            categoryToken = selectedCategoryFilter,
+            favoriteOnly = bookshelfFavoriteOnly,
+            searchQuery = bookSearchQuery,
+            orderBy = bookSortOrder.toSqlOrderBy(favoritesFirst = true),
+            limit = PAGE_SIZE,
+            offset = books.size,
+        )
+        val existingIds = books.mapTo(HashSet()) { it.id }
+        val appended = nextPage.filter { existingIds.add(it.id) }
+        if (appended.isNotEmpty()) {
+            books = books + appended
+        }
+        booksHasMore = nextPage.size == PAGE_SIZE
+        booksLoadingMore = false
     }
 
     fun selectBook(book: PostRecord?, force: Boolean = false) {
@@ -445,10 +494,16 @@ class BookLifeAppState(
     }
 
     fun reloadWritings() {
-        writings = repository.listWritings(
+        val page = repository.listWritings(
             folderToken = selectedFolderFilter,
             searchQuery = writingSearchQuery,
-        ).sortedByPostOrder(writingSortOrder, favoritesFirst = false)
+            orderBy = writingSortOrder.toSqlOrderBy(favoritesFirst = false),
+            limit = PAGE_SIZE,
+            offset = 0,
+        )
+        writings = page
+        writingsHasMore = page.size == PAGE_SIZE
+        writingsLoadingMore = false
         val currentId = selectedWriting?.id
         val refreshed = if (currentId != null) {
             writings.firstOrNull { it.id == currentId } ?: repository.getPostById(currentId)
@@ -456,6 +511,25 @@ class BookLifeAppState(
             writings.firstOrNull()
         }
         selectWriting(refreshed, force = true)
+    }
+
+    fun loadMoreWritings() {
+        if (!writingsHasMore || writingsLoadingMore) return
+        writingsLoadingMore = true
+        val nextPage = repository.listWritings(
+            folderToken = selectedFolderFilter,
+            searchQuery = writingSearchQuery,
+            orderBy = writingSortOrder.toSqlOrderBy(favoritesFirst = false),
+            limit = PAGE_SIZE,
+            offset = writings.size,
+        )
+        val existingIds = writings.mapTo(HashSet()) { it.id }
+        val appended = nextPage.filter { existingIds.add(it.id) }
+        if (appended.isNotEmpty()) {
+            writings = writings + appended
+        }
+        writingsHasMore = nextPage.size == PAGE_SIZE
+        writingsLoadingMore = false
     }
 
     fun selectWriting(post: PostRecord?, force: Boolean = false) {
@@ -588,10 +662,19 @@ class BookLifeAppState(
     // ==================== Diary & Routine ====================
 
     fun reloadDiaries() {
-        diaries = repository.listDiaries(
+        diaryTotalCount = repository.countDiaries(
             searchQuery = diarySearchQuery,
             favoriteOnly = diaryFavoriteOnly,
         )
+        val page = repository.listDiaries(
+            searchQuery = diarySearchQuery,
+            favoriteOnly = diaryFavoriteOnly,
+            limit = PAGE_SIZE,
+            offset = 0,
+        )
+        diaries = page
+        diariesHasMore = page.size == PAGE_SIZE && diaries.size < diaryTotalCount
+        diariesLoadingMore = false
         if (showFiveYearDiary) {
             reloadFiveYearDiaries()
         }
@@ -602,6 +685,24 @@ class BookLifeAppState(
             diaries.firstOrNull()
         }
         selectDiary(refreshed, force = true)
+    }
+
+    fun loadMoreDiaries() {
+        if (!diariesHasMore || diariesLoadingMore) return
+        diariesLoadingMore = true
+        val nextPage = repository.listDiaries(
+            searchQuery = diarySearchQuery,
+            favoriteOnly = diaryFavoriteOnly,
+            limit = PAGE_SIZE,
+            offset = diaries.size,
+        )
+        val existingIds = diaries.mapTo(HashSet()) { it.id }
+        val appended = nextPage.filter { existingIds.add(it.id) }
+        if (appended.isNotEmpty()) {
+            diaries = diaries + appended
+        }
+        diariesHasMore = nextPage.size == PAGE_SIZE && diaries.size < diaryTotalCount
+        diariesLoadingMore = false
     }
 
     fun reloadFiveYearDiaries() {
@@ -695,11 +796,20 @@ class BookLifeAppState(
     // ==================== All Book Notes ====================
 
     fun reloadAllBookNotes() {
-        allBookNotes = repository.listAllBookNotes(
+        bookNotesTotalCount = repository.countAllBookNotes(
+            searchQuery = bookNotesSearchQuery,
+            favoriteOnly = bookNotesFavoriteOnly,
+        )
+        val page = repository.listAllBookNotes(
             searchQuery = bookNotesSearchQuery,
             favoriteOnly = bookNotesFavoriteOnly,
             oldestFirst = allBookNotesSortOrder == AllBookNotesSortOrder.OLDEST,
+            limit = PAGE_SIZE,
+            offset = 0,
         )
+        allBookNotes = page
+        bookNotesHasMore = page.size == PAGE_SIZE && allBookNotes.size < bookNotesTotalCount
+        bookNotesLoadingMore = false
         val currentId = selectedBookNote?.comment?.id
         selectedBookNote = if (currentId != null) {
             allBookNotes.firstOrNull { it.comment.id == currentId } ?: allBookNotes.firstOrNull()
@@ -707,6 +817,25 @@ class BookLifeAppState(
             allBookNotes.firstOrNull()
         }
         reloadCalendarMonth()
+    }
+
+    fun loadMoreBookNotes() {
+        if (!bookNotesHasMore || bookNotesLoadingMore) return
+        bookNotesLoadingMore = true
+        val nextPage = repository.listAllBookNotes(
+            searchQuery = bookNotesSearchQuery,
+            favoriteOnly = bookNotesFavoriteOnly,
+            oldestFirst = allBookNotesSortOrder == AllBookNotesSortOrder.OLDEST,
+            limit = PAGE_SIZE,
+            offset = allBookNotes.size,
+        )
+        val existingIds = allBookNotes.mapTo(HashSet()) { it.comment.id }
+        val appended = nextPage.filter { existingIds.add(it.comment.id) }
+        if (appended.isNotEmpty()) {
+            allBookNotes = allBookNotes + appended
+        }
+        bookNotesHasMore = nextPage.size == PAGE_SIZE && allBookNotes.size < bookNotesTotalCount
+        bookNotesLoadingMore = false
     }
 
     // ==================== Reading Timer ====================

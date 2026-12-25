@@ -232,10 +232,14 @@ class BookLifeRepository(
         categoryToken: String? = null,
         favoriteOnly: Boolean = false,
         searchQuery: String = "",
+        orderBy: String? = null,
+        limit: Int? = null,
+        offset: Int = 0,
     ): List<PostRecord> {
+        val effectiveOrderBy = orderBy ?: "$EFFECTIVE_UPDATED_EXPR DESC, post.id DESC"
         val trimmedQuery = searchQuery.trim()
         if (trimmedQuery.isNotEmpty()) {
-            return searchBooks(trimmedQuery, filterToken, categoryToken, favoriteOnly)
+            return searchBooks(trimmedQuery, filterToken, categoryToken, favoriteOnly, effectiveOrderBy, limit, offset)
         }
         val where = mutableListOf("post.type = ?")
         val args = mutableListOf<Any?>(BookLifeConst.TYPE_BOOK)
@@ -257,13 +261,21 @@ class BookLifeRepository(
             where.add("post.info IS NOT NULL AND json_valid(post.info) AND json_extract(post.info, '$.category') = ?")
             args.add(categoryToken)
         }
+        val limitClause = if (limit != null) {
+            args.add(limit)
+            args.add(offset.coerceAtLeast(0))
+            "LIMIT ? OFFSET ?"
+        } else {
+            ""
+        }
         return driver.query(
             """
             SELECT $POST_COLUMNS_WITH_ACTIVITY
             FROM post
             $COMMENT_MAX_TIME_JOIN
             WHERE ${where.joinToString(" AND ")}
-            ORDER BY $EFFECTIVE_UPDATED_EXPR DESC, post.id DESC
+            ORDER BY $effectiveOrderBy
+            $limitClause
             """.trimIndent(),
             args.toTypedArray(),
             ::mapPostWithActivity,
@@ -275,14 +287,17 @@ class BookLifeRepository(
         filterToken: String?,
         categoryToken: String?,
         favoriteOnly: Boolean,
+        orderBy: String,
+        limit: Int? = null,
+        offset: Int = 0,
     ): List<PostRecord> {
         val candidates = searchPostsByLike(
             type = BookLifeConst.TYPE_BOOK,
             query = query,
             includeComments = true,
-            orderBy = "$EFFECTIVE_UPDATED_EXPR DESC, post.id DESC",
+            orderBy = orderBy,
         )
-        return candidates.filter { post ->
+        val filtered = candidates.filter { post ->
             val matchesFilter = when {
                 filterToken.isNullOrBlank() -> true
                 filterToken == BookLifeConst.READ_STATE_NONE -> post.readStateOrNull() == null
@@ -294,6 +309,11 @@ class BookLifeRepository(
                 else -> post.parsedBookInfo()?.category == categoryToken
             }
             (!favoriteOnly || post.favorite) && matchesFilter && matchesCategory
+        }
+        return if (limit != null) {
+            filtered.drop(offset.coerceAtLeast(0)).take(limit)
+        } else {
+            filtered
         }
     }
 
@@ -430,17 +450,26 @@ class BookLifeRepository(
     fun listWritings(
         folderToken: String? = null,
         searchQuery: String = "",
+        orderBy: String? = null,
+        limit: Int? = null,
+        offset: Int = 0,
     ): List<PostRecord> {
+        val effectiveOrderBy = orderBy ?: "$EFFECTIVE_UPDATED_EXPR DESC, post.id DESC"
         val trimmedQuery = searchQuery.trim()
         if (trimmedQuery.isNotEmpty()) {
             val candidates = searchPostsByLike(
                 type = BookLifeConst.TYPE_WRITING,
                 query = trimmedQuery,
                 includeComments = true,
-                orderBy = "$EFFECTIVE_UPDATED_EXPR DESC, post.id DESC",
+                orderBy = effectiveOrderBy,
             )
-            return candidates.filter { post ->
+            val filtered = candidates.filter { post ->
                 folderToken.isNullOrBlank() || folderToken in post.appTag.split(' ')
+            }
+            return if (limit != null) {
+                filtered.drop(offset.coerceAtLeast(0)).take(limit)
+            } else {
+                filtered
             }
         }
         val where = mutableListOf("post.type = ?")
@@ -449,13 +478,21 @@ class BookLifeRepository(
             where.add("(' ' || post.app_tag || ' ') LIKE ?")
             args.add("% $folderToken %")
         }
+        val limitClause = if (limit != null) {
+            args.add(limit)
+            args.add(offset.coerceAtLeast(0))
+            "LIMIT ? OFFSET ?"
+        } else {
+            ""
+        }
         return driver.query(
             """
             SELECT $POST_COLUMNS_WITH_ACTIVITY
             FROM post
             $COMMENT_MAX_TIME_JOIN
             WHERE ${where.joinToString(" AND ")}
-            ORDER BY $EFFECTIVE_UPDATED_EXPR DESC, post.id DESC
+            ORDER BY $effectiveOrderBy
+            $limitClause
             """.trimIndent(),
             args.toTypedArray(),
             ::mapPostWithActivity,
@@ -605,27 +642,77 @@ class BookLifeRepository(
     fun listDiaries(
         searchQuery: String = "",
         favoriteOnly: Boolean = false,
+        limit: Int? = null,
+        offset: Int = 0,
     ): List<PostRecord> {
         val trimmed = searchQuery.trim()
-        val list = if (trimmed.isNotEmpty()) {
-            searchPostsByLike(
+        if (trimmed.isNotEmpty()) {
+            val extraWhere = if (favoriteOnly) " AND post.favorite != 0" else ""
+            return searchPostsByLike(
                 type = BookLifeConst.TYPE_DIARY,
                 query = trimmed,
                 includeComments = true,
-                orderBy = "calendar_time DESC, id DESC",
-            )
-        } else {
-            driver.query(
-                """
-                SELECT $POST_COLUMNS FROM post
-                WHERE type = ?
-                ORDER BY calendar_time DESC, id DESC
-                """.trimIndent(),
-                arrayOf(BookLifeConst.TYPE_DIARY),
-                ::mapPost,
+                orderBy = "post.calendar_time DESC, post.id DESC",
+                extraWhere = extraWhere,
+                limit = limit,
+                offset = offset,
             )
         }
-        return if (favoriteOnly) list.filter { it.favorite } else list
+        val where = mutableListOf("type = ?")
+        val args = mutableListOf<Any?>(BookLifeConst.TYPE_DIARY)
+        if (favoriteOnly) {
+            where.add("favorite != 0")
+        }
+        val limitClause = if (limit != null) {
+            args.add(limit)
+            args.add(offset.coerceAtLeast(0))
+            "LIMIT ? OFFSET ?"
+        } else {
+            ""
+        }
+        return driver.query(
+            """
+            SELECT $POST_COLUMNS FROM post
+            WHERE ${where.joinToString(" AND ")}
+            ORDER BY calendar_time DESC, id DESC
+            $limitClause
+            """.trimIndent(),
+            args.toTypedArray(),
+            ::mapPost,
+        )
+    }
+
+    fun countDiaries(
+        searchQuery: String = "",
+        favoriteOnly: Boolean = false,
+    ): Int {
+        val trimmed = searchQuery.trim()
+        if (trimmed.isNotEmpty()) {
+            val escaped = trimmed
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            val pattern = "%$escaped%"
+            val favClause = if (favoriteOnly) " AND post.favorite != 0" else ""
+            return driver.query(
+                """
+                SELECT COUNT(*) FROM post
+                WHERE post.type = ?$favClause AND (
+                    post.title LIKE ? ESCAPE '\' OR
+                    post.text LIKE ? ESCAPE '\' OR
+                    post.tag LIKE ? ESCAPE '\' OR
+                    post.info LIKE ? ESCAPE '\' OR
+                    post.id IN (SELECT post_id FROM comment WHERE text LIKE ? ESCAPE '\')
+                )
+                """.trimIndent(),
+                arrayOf(BookLifeConst.TYPE_DIARY, pattern, pattern, pattern, pattern, pattern),
+            ) { it.getInt(0) }.firstOrNull() ?: 0
+        }
+        val favClause = if (favoriteOnly) " AND favorite != 0" else ""
+        return driver.query(
+            "SELECT COUNT(*) FROM post WHERE type = ?$favClause",
+            arrayOf(BookLifeConst.TYPE_DIARY),
+        ) { it.getInt(0) }.firstOrNull() ?: 0
     }
 
     fun listDiariesInRange(fromMs: Long, toMs: Long): List<PostRecord> = driver.query(
@@ -1077,6 +1164,7 @@ class BookLifeRepository(
         favoriteOnly: Boolean = false,
         oldestFirst: Boolean = false,
         limit: Int = 300,
+        offset: Int = 0,
     ): List<BookNoteWithBook> {
         val trimmed = searchQuery.trim()
         val where = mutableListOf("c.type = ?", "p.type = ?")
@@ -1090,6 +1178,7 @@ class BookLifeRepository(
             args.add("%$trimmed%")
         }
         args.add(limit)
+        args.add(offset.coerceAtLeast(0))
         val orderClause = if (oldestFirst) "ORDER BY c.created_time ASC, c.id ASC" else "ORDER BY c.created_time DESC, c.id DESC"
         return driver.query(
             """
@@ -1099,7 +1188,7 @@ class BookLifeRepository(
             JOIN post p ON p.id = c.post_id
             WHERE ${where.joinToString(" AND ")}
             $orderClause
-            LIMIT ?
+            LIMIT ? OFFSET ?
             """.trimIndent(),
             args.toTypedArray(),
         ) { row ->
@@ -1517,48 +1606,76 @@ class BookLifeRepository(
 
     // ==================== Internal Helpers ====================
 
+    fun countAllBookNotes(
+        searchQuery: String = "",
+        favoriteOnly: Boolean = false,
+    ): Int {
+        val trimmed = searchQuery.trim()
+        val where = mutableListOf("c.type = ?", "p.type = ?")
+        val args = mutableListOf<Any?>(BookLifeConst.TYPE_BOOK_NOTE, BookLifeConst.TYPE_BOOK)
+        if (favoriteOnly) {
+            where.add("c.favorite_time > 0")
+        }
+        if (trimmed.isNotEmpty()) {
+            where.add("(c.text LIKE ? OR p.title LIKE ?)")
+            args.add("%$trimmed%")
+            args.add("%$trimmed%")
+        }
+        return driver.query(
+            """
+            SELECT COUNT(*)
+            FROM comment c
+            JOIN post p ON p.id = c.post_id
+            WHERE ${where.joinToString(" AND ")}
+            """.trimIndent(),
+            args.toTypedArray(),
+        ) { it.getInt(0) }.firstOrNull() ?: 0
+    }
+
     private fun searchPostsByLike(
         type: Int,
         query: String,
         includeComments: Boolean,
         orderBy: String,
+        extraWhere: String = "",
+        limit: Int? = null,
+        offset: Int = 0,
     ): List<PostRecord> {
         val escaped = query
             .replace("\\", "\\\\")
             .replace("%", "\\%")
             .replace("_", "\\_")
         val pattern = "%$escaped%"
+        val args = mutableListOf<Any?>(type, pattern, pattern, pattern, pattern)
         if (includeComments) {
-            return driver.query(
-                """
-                SELECT $POST_COLUMNS_WITH_ACTIVITY FROM post
-                $COMMENT_MAX_TIME_JOIN
-                WHERE post.type = ? AND (
-                    post.title LIKE ? ESCAPE '\' OR
-                    post.text LIKE ? ESCAPE '\' OR
-                    post.tag LIKE ? ESCAPE '\' OR
-                    post.info LIKE ? ESCAPE '\' OR
-                    post.id IN (SELECT post_id FROM comment WHERE text LIKE ? ESCAPE '\')
-                )
-                ORDER BY $orderBy
-                """.trimIndent(),
-                arrayOf(type, pattern, pattern, pattern, pattern, pattern),
-                ::mapPostWithActivity,
-            )
+            args.add(pattern)
+        }
+        val limitClause = if (limit != null) {
+            args.add(limit)
+            args.add(offset.coerceAtLeast(0))
+            "LIMIT ? OFFSET ?"
+        } else {
+            ""
+        }
+        val commentOr = if (includeComments) {
+            " OR post.id IN (SELECT post_id FROM comment WHERE text LIKE ? ESCAPE '\\')"
+        } else {
+            ""
         }
         return driver.query(
             """
             SELECT $POST_COLUMNS_WITH_ACTIVITY FROM post
             $COMMENT_MAX_TIME_JOIN
-            WHERE post.type = ? AND (
+            WHERE post.type = ?$extraWhere AND (
                 post.title LIKE ? ESCAPE '\' OR
                 post.text LIKE ? ESCAPE '\' OR
                 post.tag LIKE ? ESCAPE '\' OR
-                post.info LIKE ? ESCAPE '\'
+                post.info LIKE ? ESCAPE '\'$commentOr
             )
             ORDER BY $orderBy
+            $limitClause
             """.trimIndent(),
-            arrayOf(type, pattern, pattern, pattern, pattern),
+            args.toTypedArray(),
             ::mapPostWithActivity,
         )
     }
@@ -1625,7 +1742,7 @@ class BookLifeRepository(
     companion object {
         private const val POST_COLUMNS =
             "id, sync_id, created_time, updated_time, type, title, text, info, tag, app_tag, rating, favorite, calendar_time"
-        private const val EFFECTIVE_UPDATED_EXPR =
+        const val EFFECTIVE_UPDATED_EXPR =
             "MAX(post.updated_time, COALESCE(cm.max_comment_time, 0))"
         private const val POST_COLUMNS_WITH_ACTIVITY =
             "post.id, post.sync_id, post.created_time, post.updated_time, post.type, post.title, post.text, post.info, post.tag, post.app_tag, post.rating, post.favorite, post.calendar_time, $EFFECTIVE_UPDATED_EXPR"

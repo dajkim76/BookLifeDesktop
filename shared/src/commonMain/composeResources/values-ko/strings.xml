@@ -256,6 +256,13 @@
     <string name="bl_memo_title_hint">메모 제목을 입력하세요</string>
     <string name="bl_book_note_hint">독서 노트를 마크다운으로 작성하세요 (이미지·서식 지원)...</string>
     <string name="bl_save_note">노트 저장</string>
+    <string name="bl_write_note">노트 쓰기</string>
+    <string name="bl_scroll_to_body">본문</string>
+    <string name="bl_scroll_to_notes">노트 (%1$d)</string>
+    <string name="bl_load_more">더 보기</string>
+    <string name="bl_new_book_note_title">독서 노트 쓰기</string>
+    <string name="bl_new_writing_note_title">글 노트 쓰기</string>
+    <string name="bl_new_diary_note_title">일기 노트 쓰기</string>
     <string name="bl_no_book_notes">아직 작성된 독서 노트가 없습니다.</string>
     <string name="bl_card">카드</string>
     <string name="bl_linked_writings_header">이 책을 연결한 글 (%1$d)</string>

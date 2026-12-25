@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -114,7 +116,7 @@ fun BookNotesFeedPane(
                         state.bookNotesFavoriteOnly = false
                         state.reloadAllBookNotes()
                     },
-                    label = { Text(stringResource(Res.string.bl_all_count, state.allBookNotes.size), style = MaterialTheme.typography.labelSmall) },
+                    label = { Text(stringResource(Res.string.bl_all_count, state.bookNotesTotalCount), style = MaterialTheme.typography.labelSmall) },
                 )
                 FilterChip(
                     selected = state.bookNotesFavoriteOnly,
@@ -177,7 +179,14 @@ fun BookNotesFeedPane(
                 Text(stringResource(Res.string.bl_no_notes_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            val notesFeedListState = rememberLazyListState()
+            InfiniteScrollEffect(
+                listState = notesFeedListState,
+                hasMore = state.bookNotesHasMore,
+                itemCount = state.allBookNotes.size,
+                onLoadMore = { state.loadMoreBookNotes() },
+            )
+            LazyColumn(state = notesFeedListState, modifier = Modifier.fillMaxSize()) {
                 items(state.allBookNotes, key = { it.comment.id }) { item ->
                     val selected = state.selectedBookNote?.comment?.id == item.comment.id
                     val noteInfo = item.comment.parsedBookNoteInfo()
@@ -337,6 +346,14 @@ fun BookNotesFeedPane(
                         Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+                if (state.bookNotesHasMore) {
+                    item(key = "all_book_notes_load_more") {
+                        LoadMoreFooterItem(
+                            isLoading = state.bookNotesLoadingMore,
+                            onClick = { state.loadMoreBookNotes() },
+                        )
+                    }
                 }
             }
         }

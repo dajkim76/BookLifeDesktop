@@ -6,8 +6,10 @@ import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.gsync.model.SyncAuthException
 import com.mdiwebma.gsync.storage.AccessTokenProvider
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -36,6 +38,7 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @Serializable
 data class OAuthTokenState(
@@ -54,6 +57,7 @@ class DesktopGoogleDriveAuth(
     private val dataDir: File = BookLifePaths.defaultDataDir(),
     private val clientId: String = BookLifeOAuthConfig.GOOGLE_CLIENT_ID,
     private val clientSecret: String = BookLifeOAuthConfig.GOOGLE_CLIENT_SECRET,
+    private val useSystemKeychain: Boolean = true,
 ) : AccessTokenProvider {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -66,6 +70,9 @@ class DesktopGoogleDriveAuth(
     @Volatile
     private var cachedToken: OAuthTokenState? = loadTokenFromStore()
 
+    @Volatile
+    private var lastRefreshedAtMs: Long = 0L
+
     fun isConfigured(): Boolean = clientId.isNotBlank() && clientSecret.isNotBlank()
 
     fun isSignedIn(): Boolean {
@@ -75,10 +82,48 @@ class DesktopGoogleDriveAuth(
 
     fun currentAccountEmail(): String = cachedToken?.accountEmail.orEmpty()
 
+    /**
+     * 테스트/마이그레이션용으로 저장소 토큰 상태를 메모리와 파일에 반영한다.
+     */
+    internal fun setTokenForTest(state: OAuthTokenState) {
+        synchronized(tokenLock) {
+            cachedToken = state
+            lastRefreshedAtMs = 0L
+        }
+    }
+
+    /**
+     * 기존 로그인 세션에 이메일이 비어 있는 경우(일시 실패/구버전 저장본) 원격에서 다시 조회해
+     * 계정 불일치 검증(verifySyncedAccountOrThrow)이 빈 문자열로 우회되지 않도록 보완한다.
+     */
+    suspend fun ensureAccountEmail(): String = withContext(Dispatchers.IO) {
+        val existing = cachedToken?.accountEmail?.trim().orEmpty()
+        if (existing.isNotEmpty()) return@withContext existing
+        val accessToken = getAccessToken(forceRefresh = false)
+        val fetched = fetchUserEmailWithFallback(accessToken)
+        if (fetched.isBlank()) {
+            throw IOException(
+                tr(
+                    "Google 계정 이메일을 확인할 수 없습니다. 네트워크 상태를 확인해 주세요.",
+                    "Failed to verify Google account email. Please check your network connection.",
+                ),
+            )
+        }
+        synchronized(tokenLock) {
+            cachedToken?.let { cur ->
+                val updated = cur.copy(accountEmail = fetched)
+                cachedToken = updated
+                saveTokenToStore(updated)
+            }
+        }
+        fetched
+    }
+
     fun signOut() {
         cancelPendingSignIn()
         synchronized(tokenLock) {
             cachedToken = null
+            lastRefreshedAtMs = 0L
             deleteTokenFromStore()
         }
     }
@@ -211,10 +256,21 @@ class DesktopGoogleDriveAuth(
 
             val authCode = withTimeout(timeoutMs) { codeDeferred.await() }
             val exchanged = exchangeCodeForToken(authCode, redirectUri, codeVerifier)
-            val email = runCatching { fetchUserEmail(exchanged.accessToken) }.getOrDefault("")
+            // 계정 이메일이 비어 있으면 verifySyncedAccountOrThrow 검증이 무력화되므로
+            // userinfo 실패 시 Drive /about으로 폴백·재시도해 반드시 유효한 이메일을 확보한다.
+            val email = fetchUserEmailWithFallback(exchanged.accessToken)
+            if (email.isBlank()) {
+                throw IOException(
+                    tr(
+                        "Google 계정 이메일을 가져오지 못했습니다. 다시 시도해 주세요.",
+                        "Failed to retrieve Google account email. Please try again.",
+                    ),
+                )
+            }
             val finalState = exchanged.copy(accountEmail = email)
             synchronized(tokenLock) {
                 cachedToken = finalState
+                lastRefreshedAtMs = System.currentTimeMillis()
                 saveTokenToStore(finalState)
             }
             finalState
@@ -253,6 +309,16 @@ class DesktopGoogleDriveAuth(
             if (latest.accessToken != current.accessToken && latest.expiresAtMs - checkNow > 60_000L) {
                 return@withLock latest.accessToken
             }
+            // 선행 코루틴이 이미 갱신을 마친 직후(3초 이내) 후행 401 코루틴이 진입해
+            // current.accessToken == latest.accessToken이 된 경우에도 방금 발급한 토큰을 중복 갱신하지 않는다.
+            if (forceRefresh &&
+                lastRefreshedAtMs > 0L &&
+                checkNow - lastRefreshedAtMs < TOKEN_REFRESH_DEDUP_WINDOW_MS &&
+                latest.accessToken.isNotBlank() &&
+                latest.expiresAtMs - checkNow > 60_000L
+            ) {
+                return@withLock latest.accessToken
+            }
             if (latest.refreshToken.isBlank()) {
                 throw SyncAuthException(
                     tr("세션이 만료되었습니다. 다시 인증해 주세요.", "Session expired. Please re-authenticate."),
@@ -261,6 +327,7 @@ class DesktopGoogleDriveAuth(
             val refreshed = refreshAccessToken(latest)
             synchronized(tokenLock) {
                 cachedToken = refreshed
+                lastRefreshedAtMs = System.currentTimeMillis()
                 saveTokenToStore(refreshed)
             }
             refreshed.accessToken
@@ -296,7 +363,7 @@ class DesktopGoogleDriveAuth(
         }
     }
 
-    private fun refreshAccessToken(existing: OAuthTokenState): OAuthTokenState {
+    private suspend fun refreshAccessToken(existing: OAuthTokenState): OAuthTokenState {
         val body = FormBody.Builder()
             .add("client_id", clientId)
             .add("client_secret", clientSecret)
@@ -304,28 +371,72 @@ class DesktopGoogleDriveAuth(
             .add("grant_type", "refresh_token")
             .build()
         val req = Request.Builder().url("https://oauth2.googleapis.com/token").post(body).build()
-        httpClient.newCall(req).execute().use { resp ->
-            val raw = resp.body.string()
-            if (!resp.isSuccessful) {
-                val msg = tr("OAuth 토큰 갱신 실패 (${resp.code}): $raw", "OAuth token refresh failed (${resp.code}): $raw")
-                if (resp.code == 400 && raw.contains("invalid_grant")) {
-                    throw SyncAuthException(msg)
+
+        // 일시적 네트워크 단절이나 429/5xx 응답에 대해 지수 백오프로 재시도한다.
+        // 단, 400 invalid_grant / 401은 재동의가 필요하므로 재시도 없이 즉시 SyncAuthException을 전파한다.
+        var attempt = 0
+        while (true) {
+            var retryDelayMs: Long? = null
+            try {
+                httpClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body.string()
+                    when {
+                        resp.isSuccessful -> {
+                            val obj = json.parseToJsonElement(raw).jsonObject
+                            val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull ?: existing.refreshToken
+                            val expiresIn = obj["expires_in"]?.jsonPrimitive?.longOrNull ?: 3600L
+                            return existing.copy(
+                                accessToken = accessToken,
+                                refreshToken = refreshToken,
+                                expiresAtMs = System.currentTimeMillis() + expiresIn * 1000L,
+                            )
+                        }
+                        (resp.code == 400 && raw.contains("invalid_grant")) || resp.code == 401 -> {
+                            val msg = tr("OAuth 토큰 갱신 실패 (${resp.code}): $raw", "OAuth token refresh failed (${resp.code}): $raw")
+                            throw SyncAuthException(msg)
+                        }
+                        (resp.code == 429 || resp.code in 500..504) && attempt < MAX_TOKEN_RETRIES -> {
+                            val retryAfterSec = resp.header("Retry-After")?.toLongOrNull()
+                            retryDelayMs = if (retryAfterSec != null && retryAfterSec > 0L) {
+                                (retryAfterSec * 1000L).coerceAtMost(10_000L)
+                            } else {
+                                500L shl attempt
+                            }
+                        }
+                        else -> {
+                            val msg = tr("OAuth 토큰 갱신 실패 (${resp.code}): $raw", "OAuth token refresh failed (${resp.code}): $raw")
+                            throw IOException(msg)
+                        }
+                    }
                 }
-                if (resp.code == 401) {
-                    throw SyncAuthException(msg)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: SyncAuthException) {
+                throw ex
+            } catch (ex: IOException) {
+                if (attempt < MAX_TOKEN_RETRIES) {
+                    retryDelayMs = 500L shl attempt
+                } else {
+                    throw ex
                 }
-                throw IOException(msg)
             }
-            val obj = json.parseToJsonElement(raw).jsonObject
-            val accessToken = obj["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val refreshToken = obj["refresh_token"]?.jsonPrimitive?.contentOrNull ?: existing.refreshToken
-            val expiresIn = obj["expires_in"]?.jsonPrimitive?.longOrNull ?: 3600L
-            return existing.copy(
-                accessToken = accessToken,
-                refreshToken = refreshToken,
-                expiresAtMs = System.currentTimeMillis() + expiresIn * 1000L,
-            )
+            if (retryDelayMs != null) {
+                attempt++
+                delay(retryDelayMs)
+            }
         }
+    }
+
+    private suspend fun fetchUserEmailWithFallback(accessToken: String): String {
+        for (attempt in 0..2) {
+            val fromUserInfo = runCatching { fetchUserEmail(accessToken) }.getOrDefault("").trim()
+            if (fromUserInfo.isNotEmpty()) return fromUserInfo
+            val fromDriveAbout = runCatching { fetchDriveAboutEmail(accessToken) }.getOrDefault("").trim()
+            if (fromDriveAbout.isNotEmpty()) return fromDriveAbout
+            if (attempt < 2) delay(400L shl attempt)
+        }
+        return ""
     }
 
     private fun fetchUserEmail(accessToken: String): String {
@@ -341,19 +452,40 @@ class DesktopGoogleDriveAuth(
         }
     }
 
+    private fun fetchDriveAboutEmail(accessToken: String): String {
+        val req = Request.Builder()
+            .url("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)")
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return ""
+            val obj = json.parseToJsonElement(resp.body.string()).jsonObject
+            return obj["user"]?.jsonObject?.get("emailAddress")?.jsonPrimitive?.contentOrNull.orEmpty()
+        }
+    }
+
     // ==================== Secure Token Storage (macOS Keychain + 0600 File Fallback) ====================
 
-    private fun isMac(): Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
+    private fun isMac(): Boolean =
+        useSystemKeychain && System.getProperty("os.name").orEmpty().lowercase().contains("mac")
 
     private fun saveTokenToStore(token: OAuthTokenState) {
         val encoded = json.encodeToString(OAuthTokenState.serializer(), token)
         if (isMac()) {
             val savedToKeychain = runCatching {
-                val pb = ProcessBuilder(
+                val proc = ProcessBuilder(
                     "security", "add-generic-password",
                     "-U", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w", encoded,
-                )
-                pb.start().waitFor() == 0
+                ).redirectErrorStream(true).start()
+                // Keychain 권한 프롬프트 등으로 프로세스가 멈춰도 앱이 영구 블로킹되지 않도록 타임아웃 적용
+                val finished = proc.waitFor(KEYCHAIN_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                if (!finished) {
+                    proc.destroyForcibly()
+                    false
+                } else {
+                    proc.exitValue() == 0
+                }
             }.getOrDefault(false)
             if (savedToKeychain) {
                 BookLifePaths.tokenFallbackFile(dataDir).delete()
@@ -375,9 +507,13 @@ class DesktopGoogleDriveAuth(
                     "security", "find-generic-password",
                     "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w",
                 ).start()
-                val out = proc.inputStream.bufferedReader().readText().trim()
-                if (proc.waitFor() == 0 && out.isNotBlank()) {
-                    json.decodeFromString<OAuthTokenState>(out)
+                val finished = proc.waitFor(KEYCHAIN_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                if (!finished) {
+                    proc.destroyForcibly()
+                    null
+                } else if (proc.exitValue() == 0) {
+                    val out = proc.inputStream.bufferedReader().readText().trim()
+                    if (out.isNotBlank()) json.decodeFromString<OAuthTokenState>(out) else null
                 } else {
                     null
                 }
@@ -394,10 +530,13 @@ class DesktopGoogleDriveAuth(
     private fun deleteTokenFromStore() {
         if (isMac()) {
             runCatching {
-                ProcessBuilder(
+                val proc = ProcessBuilder(
                     "security", "delete-generic-password",
                     "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT,
-                ).start().waitFor()
+                ).redirectErrorStream(true).start()
+                if (!proc.waitFor(KEYCHAIN_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    proc.destroyForcibly()
+                }
             }
         }
         BookLifePaths.tokenFallbackFile(dataDir).delete()
@@ -429,5 +568,8 @@ class DesktopGoogleDriveAuth(
     companion object {
         private val KEYCHAIN_SERVICE: String get() = BookLifeBuildConfig.KEYCHAIN_SERVICE
         private const val KEYCHAIN_ACCOUNT = "google_drive"
+        private const val TOKEN_REFRESH_DEDUP_WINDOW_MS = 3_000L
+        private const val MAX_TOKEN_RETRIES = 3
+        private const val KEYCHAIN_TIMEOUT_SECONDS = 10L
     }
 }

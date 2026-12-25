@@ -9,14 +9,24 @@ import com.mdiwebma.gsync.engine.SyncEngineConfig
 import com.mdiwebma.gsync.model.OpLogRecord
 import com.mdiwebma.gsync.model.RemoteFileMeta
 import com.mdiwebma.gsync.model.SyncAttachment
+import com.mdiwebma.gsync.model.SyncAuthException
 import com.mdiwebma.gsync.model.SyncResult
 import com.mdiwebma.gsync.model.SyncStorageProvider
 import com.mdiwebma.gsync.model.SyncTableAdapter
 import com.mdiwebma.gsync.sql.GSyncStore
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -27,9 +37,11 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class DesktopSyncReliabilityTest {
 
@@ -243,6 +255,134 @@ class DesktopSyncReliabilityTest {
             val dirsAfter = imagesDir.listFiles()?.map { it.name }?.toSet().orEmpty()
             assertEquals(dirsBefore, dirsAfter)
         }
+    }
+
+    @Test
+    fun `DesktopGoogleDriveAuth deduplicates concurrent 401 refresh and retries transient failures`() = runTest {
+        val tokenEndpointCalls = AtomicInteger(0)
+        val failNextAttempts = AtomicInteger(2) // 1회 IOException + 1회 HTTP 503 후 성공
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor(
+                Interceptor { chain ->
+                    val req = chain.request()
+                    val callIdx = tokenEndpointCalls.incrementAndGet()
+                    val rem = failNextAttempts.getAndDecrement()
+                    if (rem == 2) throw IOException("Transient network reset")
+                    if (rem == 1) {
+                        return@Interceptor Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(503)
+                            .message("Service Unavailable")
+                            .body("{}".toResponseBody("application/json".toMediaType()))
+                            .build()
+                    }
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("""{"access_token":"fresh_tok_$callIdx","expires_in":3600}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                },
+            )
+            .build()
+
+        val auth = DesktopGoogleDriveAuth(
+            httpClient = mockClient,
+            dataDir = tempFolder.newFolder("auth_dedup"),
+            clientId = "cid",
+            clientSecret = "csec",
+            useSystemKeychain = false,
+        )
+        auth.setTokenForTest(
+            OAuthTokenState(
+                accessToken = "old_tok",
+                refreshToken = "rt_1",
+                expiresAtMs = System.currentTimeMillis() + 3_600_000L,
+                accountEmail = "user@example.com",
+            ),
+        )
+
+        // 4개 코루틴이 동시에 forceRefresh=true 호출 -> 일시 장애 2회 재시도 포함해 성공 1회만 수행되어야 함
+        val results = coroutineScope {
+            (1..4).map { async { auth.getAccessToken(forceRefresh = true) } }.awaitAll()
+        }
+        assertEquals(setOf("fresh_tok_3"), results.toSet())
+        assertEquals(3, tokenEndpointCalls.get())
+
+        // 직후(보호 윈도우 내) 후행 401 코루틴이 뒤늦게 forceRefresh=true로 진입해도 중복 갱신하지 않아야 함
+        assertEquals("fresh_tok_3", auth.getAccessToken(forceRefresh = true))
+        assertEquals(3, tokenEndpointCalls.get())
+    }
+
+    @Test
+    fun `DesktopGoogleDriveAuth throws SyncAuthException without retry on invalid_grant and falls back to Drive about for email`() = runTest {
+        val tokenCalls = AtomicInteger(0)
+        val mockClient = OkHttpClient.Builder()
+            .addInterceptor(
+                Interceptor { chain ->
+                    val req = chain.request()
+                    val url = req.url.toString()
+                    when {
+                        url.contains("oauth2.googleapis.com/token") -> {
+                            tokenCalls.incrementAndGet()
+                            Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(400)
+                                .message("Bad Request")
+                                .body("""{"error":"invalid_grant"}""".toResponseBody("application/json".toMediaType()))
+                                .build()
+                        }
+                        url.contains("oauth2/v2/userinfo") -> {
+                            Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(503)
+                                .message("Unavailable")
+                                .body("{}".toResponseBody("application/json".toMediaType()))
+                                .build()
+                        }
+                        url.contains("drive/v3/about") -> {
+                            Response.Builder()
+                                .request(req)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body("""{"user":{"emailAddress":"fallback@example.com"}}""".toResponseBody("application/json".toMediaType()))
+                                .build()
+                        }
+                        else -> error("Unexpected URL: $url")
+                    }
+                },
+            )
+            .build()
+
+        val auth = DesktopGoogleDriveAuth(
+            httpClient = mockClient,
+            dataDir = tempFolder.newFolder("auth_fallback"),
+            clientId = "cid",
+            clientSecret = "csec",
+            useSystemKeychain = false,
+        )
+        auth.setTokenForTest(
+            OAuthTokenState(
+                accessToken = "valid_tok",
+                refreshToken = "rt_revoked",
+                expiresAtMs = System.currentTimeMillis() + 3_600_000L,
+                accountEmail = "",
+            ),
+        )
+
+        // 1. userinfo가 503 실패해도 Drive /about 폴백으로 이메일을 복구해야 함
+        assertEquals("fallback@example.com", auth.ensureAccountEmail())
+        assertEquals("fallback@example.com", auth.currentAccountEmail())
+
+        // 2. invalid_grant는 재시도 없이 1회 호출 후 즉시 SyncAuthException 발생
+        val thrown = runCatching { auth.getAccessToken(forceRefresh = true) }.exceptionOrNull()
+        assertTrue(thrown is SyncAuthException)
+        assertEquals(1, tokenCalls.get())
     }
 
     private class SimpleInMemoryStorage : SyncStorageProvider {

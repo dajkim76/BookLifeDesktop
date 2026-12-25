@@ -295,7 +295,11 @@ class DesktopSyncManager(
             reauthPromptMessage = null,
         )
         runCatching {
-            val accountEmail = auth.currentAccountEmail()
+            // 기존 세션에 이메일이 비어 있더라도 원격에서 확보해 계정 불일치 검증이 우회되지 않도록 보장한다.
+            val accountEmail = auth.ensureAccountEmail()
+            if (_uiState.value.accountEmail != accountEmail) {
+                _uiState.value = _uiState.value.copy(accountEmail = accountEmail)
+            }
             val store = GSyncStore(db.driver)
             store.initSchema()
             store.verifySyncedAccountOrThrow(accountEmail)

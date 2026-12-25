@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,11 +36,12 @@ import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.LocalHyphenReadOnly
+import com.denser.hyphen.ui.image.InlineEditIconButton
+import com.denser.hyphen.ui.image.RawSelectableContainer
 import com.denser.hyphen.ui.style.HyphenStyleConfig
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.hyphen_code_copy
-import writer.shared.generated.resources.hyphen_code_edit
 import writer.shared.generated.resources.hyphen_empty_code_block
 
 @Composable
@@ -135,48 +135,36 @@ internal fun InlineCodeBlock(
 
                     // Edit button (only in editor mode)
                     if (!isReadOnly) {
-                        Text(
-                            text = stringResource(Res.string.hyphen_code_edit),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .clickable {
-                                    state.activeCodeBlockForEditing = currentSpan.value
-                                }
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
+                        InlineEditIconButton(
+                            onClick = { state.activeCodeBlockForEditing = currentSpan.value },
+                            size = 22.dp,
+                            iconSize = 13.dp,
                         )
                     }
                 }
             }
 
-            // Code content body
+            // Code content body (selectable for drag-to-copy + Cmd/Ctrl+C using raw clipboard)
             val hScrollState = rememberScrollState()
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(hScrollState)
-                    .then(
-                        if (!isReadOnly) {
-                            Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                            ) { state.activeCodeBlockForEditing = currentSpan.value }
-                        } else Modifier
+            RawSelectableContainer {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(hScrollState)
+                        .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp)
+                ) {
+                    Text(
+                        text = highlightedContent,
+                        style = codeTextStyle,
+                        softWrap = false,
+                        color = if (style.content.isEmpty()) {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
                     )
-                    .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 6.dp)
-            ) {
-                Text(
-                    text = highlightedContent,
-                    style = codeTextStyle,
-                    softWrap = false,
-                    color = if (style.content.isEmpty()) {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
-                )
+                }
             }
         }
     }

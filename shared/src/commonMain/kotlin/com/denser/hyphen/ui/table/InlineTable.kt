@@ -2,9 +2,7 @@ package com.denser.hyphen.ui.table
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +36,8 @@ import com.denser.hyphen.model.MarkupStyle
 import com.denser.hyphen.model.MarkupStyleRange
 import com.denser.hyphen.state.HyphenTextState
 import com.denser.hyphen.ui.LocalHyphenReadOnly
+import com.denser.hyphen.ui.image.InlineEditIconButton
+import com.denser.hyphen.ui.image.RawSelectableContainer
 import com.denser.hyphen.ui.style.HyphenStyleConfig
 
 internal fun formatTableCellMarkdown(
@@ -192,76 +192,87 @@ internal fun InlineTable(
                     .wrapContentHeight(Alignment.Top, unbounded = true)
                     .horizontalScroll(hScrollState)
             ) {
-                Column(
+                Box(
                     modifier = Modifier
                         .width(totalTableWidth)
                         .wrapContentHeight(Alignment.Top, unbounded = true)
-                        .onSizeChanged { size ->
-                            val actualDp = with(density) { size.height.toDp().value } + 8f
-                            if (actualDp > 0f) {
-                                state.updateTableHeight(tableData, actualDp)
-                            }
-                        }
-                        .then(
-                            if (!isReadOnly) {
-                                Modifier.clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) { state.activeTableForEditing = currentSpan.value }
-                            } else Modifier
-                        )
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    // Header row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
-                            .background(headerBg)
-                    ) {
-                        (0 until colCount).forEach { colIdx ->
-                            val headerText = formattedHeaders[colIdx]
-                            Box(
+                    RawSelectableContainer {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .wrapContentHeight(Alignment.Top, unbounded = true)
+                                .onSizeChanged { size ->
+                                    val actualDp = with(density) { size.height.toDp().value } + 8f
+                                    if (actualDp > 0f) {
+                                        state.updateTableHeight(tableData, actualDp)
+                                    }
+                                }
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            // Header row
+                            Row(
                                 modifier = Modifier
-                                    .width(colWidths[colIdx])
-                                    .fillMaxHeight()
-                                    .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.CenterStart
+                                    .fillMaxWidth()
+                                    .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+                                    .background(headerBg)
                             ) {
-                                Text(
-                                    text = headerText,
-                                    style = headerStyle
-                                )
+                                (0 until colCount).forEach { colIdx ->
+                                    val headerText = formattedHeaders[colIdx]
+                                    Box(
+                                        modifier = Modifier
+                                            .width(colWidths[colIdx])
+                                            .fillMaxHeight()
+                                            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        Text(
+                                            text = headerText,
+                                            style = headerStyle
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Data rows
+                            formattedRows.forEach { rowCells ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
+                                        .background(MaterialTheme.colorScheme.surface)
+                                ) {
+                                    (0 until colCount).forEach { colIdx ->
+                                        val cellText = rowCells[colIdx]
+                                        Box(
+                                            modifier = Modifier
+                                                .width(colWidths[colIdx])
+                                                .fillMaxHeight()
+                                                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            Text(
+                                                text = cellText,
+                                                style = bodyStyle
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
 
-                    // Data rows
-                    formattedRows.forEach { rowCells ->
-                        Row(
+                    if (!isReadOnly) {
+                        InlineEditIconButton(
+                            onClick = { state.activeTableForEditing = currentSpan.value },
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
-                                .background(MaterialTheme.colorScheme.surface)
-                        ) {
-                            (0 until colCount).forEach { colIdx ->
-                                val cellText = rowCells[colIdx]
-                                Box(
-                                    modifier = Modifier
-                                        .width(colWidths[colIdx])
-                                        .fillMaxHeight()
-                                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Text(
-                                        text = cellText,
-                                        style = bodyStyle
-                                    )
-                                }
-                            }
-                        }
+                                .align(Alignment.TopEnd)
+                                .padding(4.dp),
+                            size = 24.dp,
+                            iconSize = 14.dp,
+                        )
                     }
                 }
             }

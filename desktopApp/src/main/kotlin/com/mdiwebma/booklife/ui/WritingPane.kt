@@ -433,14 +433,14 @@ fun WritingEditorPane(
                     Text(stringResource(Res.string.bl_delete), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
                 }
                 TextButton(
-                    onClick = { state.showInspector = !state.showInspector },
+                    onClick = { state.showWritingInspector = !state.showWritingInspector },
                     contentPadding = compactActionPadding,
                     modifier = Modifier.heightIn(min = 26.dp),
                 ) {
                     Text(
                         text = "◨",
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (state.showInspector) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (state.showWritingInspector) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

@@ -231,6 +231,8 @@ private fun initializeDesktopSession(prefs: Settings): LoadedDesktopSession {
                 activePlanTab = it
             }
             showSidebar = prefs.getBoolean("booklife_show_sidebar", true)
+            showDiaryInspector = prefs.getBoolean("booklife_diary_show_inspector", true)
+            showWritingInspector = prefs.getBoolean("booklife_writing_show_inspector", true)
             showPlanningMission = prefs.getBoolean("booklife_planning_show_mission", true)
             showPlanningAnnual = prefs.getBoolean("booklife_planning_show_annual", true)
             showDiaryMission = prefs.getBoolean("booklife_diary_show_mission", true)
@@ -400,6 +402,16 @@ fun main(args: Array<String>) = application {
         LaunchedEffect(appState) {
             snapshotFlow { if (appState.isFocusMode) null else appState.showSidebar }.collectLatest { show ->
                 if (show != null) prefs.putBoolean("booklife_show_sidebar", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { if (appState.isFocusMode) null else appState.showDiaryInspector }.collectLatest { show ->
+                if (show != null) prefs.putBoolean("booklife_diary_show_inspector", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { if (appState.isFocusMode) null else appState.showWritingInspector }.collectLatest { show ->
+                if (show != null) prefs.putBoolean("booklife_writing_show_inspector", show)
             }
         }
         LaunchedEffect(appState) {

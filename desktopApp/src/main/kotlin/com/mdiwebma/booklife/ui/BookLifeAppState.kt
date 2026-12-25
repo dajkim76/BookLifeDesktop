@@ -162,7 +162,10 @@ class BookLifeAppState(
     // Layout toggles
     var showSidebar by mutableStateOf(true)
     var showListPane by mutableStateOf(true)
-    var showInspector by mutableStateOf(true)
+    var showDiaryInspector by mutableStateOf(true)
+    var showWritingInspector by mutableStateOf(true)
+    private var showDiaryInspectorBeforeFocus = true
+    private var showWritingInspectorBeforeFocus = true
     var isFocusMode by mutableStateOf(false)
     var activeSidebarLayer by mutableStateOf<SidebarOverlayLayer?>(null)
     var bookshelfLayerTab by mutableStateOf(BookshelfLayerTab.BOOKSHELF)
@@ -419,12 +422,17 @@ class BookLifeAppState(
         isFocusMode = !isFocusMode
         activeSidebarLayer = null
         if (isFocusMode) {
+            showDiaryInspectorBeforeFocus = showDiaryInspector
+            showWritingInspectorBeforeFocus = showWritingInspector
             showSidebar = false
             showListPane = false
-            showInspector = false
+            showDiaryInspector = false
+            showWritingInspector = false
         } else {
             showSidebar = true
             showListPane = true
+            showDiaryInspector = showDiaryInspectorBeforeFocus
+            showWritingInspector = showWritingInspectorBeforeFocus
         }
     }
 

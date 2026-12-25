@@ -475,7 +475,7 @@ fun BookLifeDesktopApp(
                             }
 
                             // 4. Optional Right Inspector
-                            if (state.showInspector && state.activeSection == NavSection.WRITING && state.selectedWriting != null) {
+                            if (state.showWritingInspector && state.activeSection == NavSection.WRITING && state.selectedWriting != null) {
                                 VerticalDivider()
                                 WritingInspectorPane(
                                     post = state.selectedWriting!!,
@@ -486,7 +486,7 @@ fun BookLifeDesktopApp(
                                     },
                                     modifier = Modifier.width(250.dp),
                                 )
-                            } else if (state.showInspector && state.activeSection == NavSection.DIARY && state.selectedDiary != null) {
+                            } else if (state.showDiaryInspector && state.activeSection == NavSection.DIARY && state.selectedDiary != null) {
                                 VerticalDivider()
                                 DiaryRoutineInspectorPane(
                                     diary = state.selectedDiary!!,

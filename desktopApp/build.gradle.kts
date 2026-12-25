@@ -195,7 +195,9 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            modules("java.sql", "jdk.httpserver", "java.naming", "jdk.crypto.ec")
+            // jdk.localedata: 패키징된 경량 JRE(jlink)에서 한국어 등 비영어권 요일/월 이름(CLDR)이
+            // 영어로 폴백되지 않도록 포함 (예: 일기 목록/제목의 (화), 화요일)
+            modules("java.sql", "jdk.httpserver", "java.naming", "jdk.crypto.ec", "jdk.localedata")
             packageName = if (isReleaseBuild) "BookLife" else "BookLife(DEBUG)"
             packageVersion = appVersion
             if (isReleaseBuild) {

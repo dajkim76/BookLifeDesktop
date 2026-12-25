@@ -1665,19 +1665,24 @@ private fun ViewerImage(
             else -> ContentScale.Inside
         }
 
+        val imageClickModifier = if (clickHandler != null) {
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                clickHandler.invoke(style.url)
+            }
+        } else {
+            Modifier
+        }
+
         AsyncImage(
             model = imageModel,
             contentDescription = style.alt,
             modifier = imageModifier
                 .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    enabled = clickHandler != null,
-                ) {
-                    clickHandler?.invoke(style.url)
-                },
+                .then(imageClickModifier),
             contentScale = contentScale
         )
     }

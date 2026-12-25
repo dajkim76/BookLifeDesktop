@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import java.net.InetAddress
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 sealed interface SyncSummary {
@@ -86,7 +87,8 @@ class DesktopSyncManager(
         runCatching {
             val store = GSyncStore(db.driver)
             store.initSchema()
-            store.hasRemoteChanges()
+            // 원격 Op/manifest 변경뿐만 아니라 미다운로드 첨부파일이 남아 있어도 동기화 배지를 유지한다.
+            store.hasRemoteChanges() || store.getPendingDownloadCount() > 0
         }.getOrDefault(false)
 
     fun getSyncInfo(): SyncInfo {
@@ -143,7 +145,7 @@ class DesktopSyncManager(
             isSignedIn = true,
             accountEmail = token.accountEmail,
             isSyncing = false,
-            hasRemoteChanges = store.hasRemoteChanges(),
+            hasRemoteChanges = store.hasRemoteChanges() || store.getPendingDownloadCount() > 0,
             lastSummary = SyncSummary.SignedIn,
             lastError = null,
         )
@@ -255,7 +257,7 @@ class DesktopSyncManager(
         val store = GSyncStore(db.driver)
         val alreadyFlagged = runCatching {
             store.initSchema()
-            store.hasRemoteChanges()
+            store.hasRemoteChanges() || store.getPendingDownloadCount() > 0
         }.getOrDefault(false)
         if (alreadyFlagged) {
             if (!_uiState.value.hasRemoteChanges) {
@@ -305,20 +307,7 @@ class DesktopSyncManager(
             }
             runSyncOnce(accountEmail = accountEmail, onProgress = onProgress)
         }.onSuccess { res ->
-            _uiState.value = _uiState.value.copy(
-                isSyncing = false,
-                completedFiles = 0,
-                totalFiles = 0,
-                lastSyncTimeMs = System.currentTimeMillis(),
-                hasRemoteChanges = false,
-                lastSummary = SyncSummary.Synced(
-                    pushed = res.pushedRecordsCount,
-                    pulled = res.pulledOpsCount,
-                    conflicts = res.conflictsCount,
-                ),
-                lastError = null,
-                reauthPromptMessage = null,
-            )
+            applySyncResultToUiState(res)
             onDataChanged()
         }.onFailure { err ->
             when (err) {
@@ -358,6 +347,46 @@ class DesktopSyncManager(
                     )
                 }
             }
+        }
+    }
+
+    internal fun applySyncResultToUiState(
+        res: SyncResult,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        val hasIncompleteMedia = res.failedMediaUploadsCount > 0 || res.pendingMediaDownloadsCount > 0
+        if (hasIncompleteMedia) {
+            // 네트워크 단절 등으로 미디어 업/다운로드가 미완료된 경우,
+            // 거짓 완료(lastSyncTimeMs 갱신/배지 해제) 대신 명확한 미완료 오류를 보고한다.
+            val msg = if (Locale.getDefault().language == "ko") {
+                "일부 첨부파일 동기화가 완료되지 않았습니다. (업로드 실패: ${res.failedMediaUploadsCount}, 다운로드 대기: ${res.pendingMediaDownloadsCount})"
+            } else {
+                "Some attachments failed to sync. (Upload failed: ${res.failedMediaUploadsCount}, Pending downloads: ${res.pendingMediaDownloadsCount})"
+            }
+            _uiState.value = _uiState.value.copy(
+                isSyncing = false,
+                completedFiles = 0,
+                totalFiles = 0,
+                hasRemoteChanges = res.pendingMediaDownloadsCount > 0,
+                lastSummary = null,
+                lastError = SyncError.Message(msg),
+                reauthPromptMessage = null,
+            )
+        } else {
+            _uiState.value = _uiState.value.copy(
+                isSyncing = false,
+                completedFiles = 0,
+                totalFiles = 0,
+                lastSyncTimeMs = nowMs,
+                hasRemoteChanges = false,
+                lastSummary = SyncSummary.Synced(
+                    pushed = res.pushedRecordsCount,
+                    pulled = res.pulledOpsCount,
+                    conflicts = res.conflictsCount,
+                ),
+                lastError = null,
+                reauthPromptMessage = null,
+            )
         }
     }
 

@@ -385,6 +385,47 @@ class DesktopSyncReliabilityTest {
         assertEquals(1, tokenCalls.get())
     }
 
+    @Test
+    fun `DesktopSyncManager throttles checkRemoteChangesIfNeeded by minIntervalMs unless forceCheck is true`() = runTest {
+        val db = BookLifeDatabase(
+            driver = DesktopSqliteDriver(tempFolder.newFile("throttle.db")),
+            imagesRootDir = tempFolder.newFolder("images_throttle"),
+        )
+        db.use {
+            val manager = DesktopSyncManager(db = db, dataDir = tempFolder.newFolder("data_throttle"))
+            manager.auth.setTokenForTest(
+                OAuthTokenState(
+                    accessToken = "tok",
+                    refreshToken = "rt",
+                    expiresAtMs = System.currentTimeMillis() + 3_600_000L,
+                    accountEmail = "user@example.com",
+                ),
+            )
+
+            val probeCalls = AtomicInteger(0)
+            val probeStorage = object : SyncStorageProvider by SimpleInMemoryStorage() {
+                override suspend fun probeRecentChanges(modifiedAfterIso: String?): com.mdiwebma.gsync.model.DryRunProbeResult {
+                    probeCalls.incrementAndGet()
+                    return com.mdiwebma.gsync.model.DryRunProbeResult(emptyList(), hasMorePages = false)
+                }
+            }
+
+            var nowMs = 1_797_854_400_000L
+            // 1. 최초 체크는 API 1회 호출
+            assertFalse(manager.checkRemoteChangesIfNeeded(forceCheck = false, storageOverride = probeStorage, nowProvider = { nowMs }))
+            assertEquals(1, probeCalls.get())
+
+            // 2. 6시간(기본 간격) 미만 경과 시 API 호출 0회로 스킵
+            nowMs += DesktopSyncManager.REMOTE_CHECK_INTERVAL_MS - 1_000L
+            assertFalse(manager.checkRemoteChangesIfNeeded(forceCheck = false, storageOverride = probeStorage, nowProvider = { nowMs }))
+            assertEquals(1, probeCalls.get())
+
+            // 3. forceCheck = true면 간격과 무관하게 즉시 조회
+            assertFalse(manager.checkRemoteChangesIfNeeded(forceCheck = true, storageOverride = probeStorage, nowProvider = { nowMs }))
+            assertEquals(2, probeCalls.get())
+        }
+    }
+
     private class SimpleInMemoryStorage : SyncStorageProvider {
         private val files = ConcurrentHashMap<String, ByteArray>()
 

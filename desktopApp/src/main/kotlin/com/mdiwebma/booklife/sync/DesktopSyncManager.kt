@@ -27,6 +27,7 @@ import java.io.File
 import java.net.InetAddress
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface SyncSummary {
     data object SignedIn : SyncSummary
@@ -62,6 +63,8 @@ class DesktopSyncManager(
     private val onDataChanged: () -> Unit = {},
 ) {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val isCheckingRemoteChanges = AtomicBoolean(false)
+    private val isSyncingFlag = AtomicBoolean(false)
 
     @Volatile
     private var reauthJob: Job? = null
@@ -149,7 +152,7 @@ class DesktopSyncManager(
             lastSummary = SyncSummary.SignedIn,
             lastError = null,
         )
-        checkRemoteChangesInBackground()
+        checkRemoteChangesInBackground(forceCheck = true)
     }.onFailure { err ->
         if (err is SyncAccountMismatchException) {
             auth.signOut()
@@ -234,7 +237,7 @@ class DesktopSyncManager(
     }
 
     fun startSyncInBackground() {
-        if (_uiState.value.isSyncing) return
+        if (isSyncingFlag.get() || _uiState.value.isSyncing) return
         reauthJob?.cancel()
         reauthJob = null
         auth.cancelPendingSignIn()
@@ -244,41 +247,68 @@ class DesktopSyncManager(
         }
     }
 
-    fun checkRemoteChangesInBackground() {
+    fun checkRemoteChangesInBackground(forceCheck: Boolean = false) {
         syncScope.launch {
-            checkRemoteChangesIfNeeded()
+            checkRemoteChangesIfNeeded(forceCheck = forceCheck)
         }
     }
 
-    suspend fun checkRemoteChangesIfNeeded(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun checkRemoteChangesIfNeeded(
+        forceCheck: Boolean = false,
+        storageOverride: SyncStorageProvider? = null,
+        nowProvider: () -> Long = { System.currentTimeMillis() },
+    ): Boolean = withContext(Dispatchers.IO) {
         if (!auth.isSignedIn()) return@withContext false
-        if (_uiState.value.isSyncing) return@withContext _uiState.value.hasRemoteChanges
+        if (isSyncingFlag.get() || _uiState.value.isSyncing) return@withContext _uiState.value.hasRemoteChanges
 
+        val minIntervalMs = if (forceCheck) 0L else getRemoteCheckIntervalMs()
         val store = GSyncStore(db.driver)
-        val alreadyFlagged = runCatching {
+        val preCheck = runCatching {
             store.initSchema()
-            store.hasRemoteChanges() || store.getPendingDownloadCount() > 0
-        }.getOrDefault(false)
-        if (alreadyFlagged) {
-            if (!_uiState.value.hasRemoteChanges) {
+            if (store.hasRemoteChanges() || store.getPendingDownloadCount() > 0) return@runCatching true
+            // 앱 재시작 시마다 6시간 간격을 무시하고 Drive API를 중복 호출하지 않도록 DB 체크 시각으로 사전 쓰로틀링한다.
+            if (minIntervalMs > 0L) {
+                val lastChecked = store.getLastRemoteChangesCheckTime()
+                if (lastChecked > 0L && nowProvider() - lastChecked < minIntervalMs) {
+                    return@runCatching false
+                }
+            }
+            null
+        }.getOrElse { return@withContext false }
+        if (preCheck != null) {
+            if (preCheck && !_uiState.value.hasRemoteChanges) {
                 _uiState.value = _uiState.value.copy(hasRemoteChanges = true)
             }
-            return@withContext true
+            return@withContext preCheck
         }
 
-        runCatching {
-            val storage = GoogleDriveStorageProvider(
-                tokenProvider = auth,
-                client = httpClient,
-                rootDir = getDriveRootDir(),
-            )
-            val engine = createEngine(storage = storage)
-            engine.checkRemoteChanges()
-        }.onSuccess { hasChanges ->
-            if (hasChanges) {
-                _uiState.value = _uiState.value.copy(hasRemoteChanges = true)
-            }
-        }.getOrDefault(false)
+        // 동시 원격 체크 호출 시 중복 Drive API 요청을 차단한다.
+        if (!isCheckingRemoteChanges.compareAndSet(false, true)) {
+            return@withContext _uiState.value.hasRemoteChanges
+        }
+        try {
+            runCatching {
+                val storage = storageOverride ?: GoogleDriveStorageProvider(
+                    tokenProvider = auth,
+                    client = httpClient,
+                    rootDir = getDriveRootDir(),
+                )
+                val engine = createEngine(
+                    storage = storage,
+                    config = SyncEngineConfig(
+                        appSchemaVersion = BOOKLINE_SYNC_SCHEMA_VERSION,
+                        nowProvider = nowProvider,
+                    ),
+                )
+                engine.checkRemoteChanges(minIntervalMs = minIntervalMs)
+            }.onSuccess { hasChanges ->
+                if (hasChanges) {
+                    _uiState.value = _uiState.value.copy(hasRemoteChanges = true)
+                }
+            }.getOrDefault(false)
+        } finally {
+            isCheckingRemoteChanges.set(false)
+        }
     }
 
     suspend fun syncNow(): Result<SyncResult> = withContext(Dispatchers.IO) {
@@ -287,70 +317,78 @@ class DesktopSyncManager(
             _uiState.value = _uiState.value.copy(lastError = SyncError.NotSignedIn)
             return@withContext Result.failure(err)
         }
-        _uiState.value = _uiState.value.copy(
-            isSyncing = true,
-            completedFiles = 0,
-            totalFiles = 0,
-            lastError = null,
-            reauthPromptMessage = null,
-        )
-        runCatching {
-            // 기존 세션에 이메일이 비어 있더라도 원격에서 확보해 계정 불일치 검증이 우회되지 않도록 보장한다.
-            val accountEmail = auth.ensureAccountEmail()
-            if (_uiState.value.accountEmail != accountEmail) {
-                _uiState.value = _uiState.value.copy(accountEmail = accountEmail)
-            }
-            val store = GSyncStore(db.driver)
-            store.initSchema()
-            store.verifySyncedAccountOrThrow(accountEmail)
-            val onProgress: (Int, Int) -> Unit = { completed, total ->
-                _uiState.value = _uiState.value.copy(
-                    completedFiles = completed,
-                    totalFiles = total,
-                )
-            }
-            runSyncOnce(accountEmail = accountEmail, onProgress = onProgress)
-        }.onSuccess { res ->
-            applySyncResultToUiState(res)
-            onDataChanged()
-        }.onFailure { err ->
-            when (err) {
-                is SyncAuthException -> {
-                    // 연결은 유지한 채 싱크 버튼을 즉시 다시 누를 수 있게 풀고, 에러 얼럿 후 재인증 페이지를 연다.
-                    val detail = err.message?.takeIf { it.isNotBlank() }
-                        ?: "OAuth token expired. Please re-authenticate."
+        // UI 더블 클릭이나 재인증 후 동시 호출로 syncNow()가 중복 진입하지 않도록 원자적 가드로 차단한다.
+        if (!isSyncingFlag.compareAndSet(false, true)) {
+            return@withContext Result.failure(IllegalStateException("Sync is already in progress."))
+        }
+        try {
+            _uiState.value = _uiState.value.copy(
+                isSyncing = true,
+                completedFiles = 0,
+                totalFiles = 0,
+                lastError = null,
+                reauthPromptMessage = null,
+            )
+            runCatching {
+                // 기존 세션에 이메일이 비어 있더라도 원격에서 확보해 계정 불일치 검증이 우회되지 않도록 보장한다.
+                val accountEmail = auth.ensureAccountEmail()
+                if (_uiState.value.accountEmail != accountEmail) {
+                    _uiState.value = _uiState.value.copy(accountEmail = accountEmail)
+                }
+                val store = GSyncStore(db.driver)
+                store.initSchema()
+                store.verifySyncedAccountOrThrow(accountEmail)
+                val onProgress: (Int, Int) -> Unit = { completed, total ->
                     _uiState.value = _uiState.value.copy(
-                        isSyncing = false,
-                        completedFiles = 0,
-                        totalFiles = 0,
-                        lastError = SyncError.Message(detail),
-                        reauthPromptMessage = detail,
+                        completedFiles = completed,
+                        totalFiles = total,
                     )
                 }
-                is SyncAccountMismatchException -> {
-                    auth.signOut()
-                    _uiState.value = _uiState.value.copy(
-                        isSignedIn = false,
-                        accountEmail = "",
-                        isSyncing = false,
-                        completedFiles = 0,
-                        totalFiles = 0,
-                        hasRemoteChanges = false,
-                        lastError = SyncError.AccountMismatch(err.expectedEmail, err.actualEmail),
-                        reauthPromptMessage = null,
-                    )
-                }
-                else -> {
-                    val detail = err.message?.takeIf { it.isNotBlank() }
-                    _uiState.value = _uiState.value.copy(
-                        isSyncing = false,
-                        completedFiles = 0,
-                        totalFiles = 0,
-                        lastError = if (detail != null) SyncError.Message(detail) else SyncError.SyncFailed,
-                        reauthPromptMessage = null,
-                    )
+                runSyncOnce(accountEmail = accountEmail, onProgress = onProgress)
+            }.onSuccess { res ->
+                applySyncResultToUiState(res)
+                onDataChanged()
+            }.onFailure { err ->
+                when (err) {
+                    is SyncAuthException -> {
+                        // 연결은 유지한 채 싱크 버튼을 즉시 다시 누를 수 있게 풀고, 에러 얼럿 후 재인증 페이지를 연다.
+                        val detail = err.message?.takeIf { it.isNotBlank() }
+                            ?: "OAuth token expired. Please re-authenticate."
+                        _uiState.value = _uiState.value.copy(
+                            isSyncing = false,
+                            completedFiles = 0,
+                            totalFiles = 0,
+                            lastError = SyncError.Message(detail),
+                            reauthPromptMessage = detail,
+                        )
+                    }
+                    is SyncAccountMismatchException -> {
+                        auth.signOut()
+                        _uiState.value = _uiState.value.copy(
+                            isSignedIn = false,
+                            accountEmail = "",
+                            isSyncing = false,
+                            completedFiles = 0,
+                            totalFiles = 0,
+                            hasRemoteChanges = false,
+                            lastError = SyncError.AccountMismatch(err.expectedEmail, err.actualEmail),
+                            reauthPromptMessage = null,
+                        )
+                    }
+                    else -> {
+                        val detail = err.message?.takeIf { it.isNotBlank() }
+                        _uiState.value = _uiState.value.copy(
+                            isSyncing = false,
+                            completedFiles = 0,
+                            totalFiles = 0,
+                            lastError = if (detail != null) SyncError.Message(detail) else SyncError.SyncFailed,
+                            reauthPromptMessage = null,
+                        )
+                    }
                 }
             }
+        } finally {
+            isSyncingFlag.set(false)
         }
     }
 

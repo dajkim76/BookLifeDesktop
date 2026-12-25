@@ -128,6 +128,7 @@ fun BookLifeSettingsDialog(
     var showDeleteAllConfirmDialog by remember { mutableStateOf(false) }
     var showDeleteAllTypeConfirmDialog by remember { mutableStateOf(false) }
     var deleteAllConfirmInput by remember { mutableStateOf("") }
+    var isExportingBackup by remember { mutableStateOf(false) }
 
     val openSyncInfo: () -> Unit = {
         scope.launch {
@@ -384,6 +385,7 @@ fun BookLifeSettingsDialog(
                         Text(stringResource(Res.string.bl_open_folder), style = buttonTextStyle)
                     }
                     OutlinedButton(
+                        enabled = !isExportingBackup && !syncState.isSyncing,
                         onClick = {
                             val fd = FileDialog(null as Frame?, saveZipTitle, FileDialog.SAVE)
                             fd.file = "booklife_backup.zip"
@@ -392,11 +394,19 @@ fun BookLifeSettingsDialog(
                             val fileName = fd.file
                             if (dir != null && fileName != null) {
                                 val out = File(dir, if (fileName.endsWith(".zip", true)) fileName else "$fileName.zip")
-                                runCatching {
-                                    BookLifeExportUtils.exportBackupZip(state.repository.db, dataDir, out)
-                                    backupResult = true to out.name
-                                }.onFailure { err ->
-                                    backupResult = false to (err.message ?: "")
+                                isExportingBackup = true
+                                backupResult = null
+                                // 대용량 ZIP 백업 시 UI 스레드 프리징 및 동기화 WAL 경합을 막기 위해
+                                // IO 디스패처 + SyncEngine.processLock 안에서 실행한다.
+                                scope.launch {
+                                    try {
+                                        BookLifeExportUtils.exportBackupZipLocked(state.repository.db, dataDir, out)
+                                        backupResult = true to out.name
+                                    } catch (err: Exception) {
+                                        backupResult = false to (err.message ?: "")
+                                    } finally {
+                                        isExportingBackup = false
+                                    }
                                 }
                             }
                         },

@@ -426,6 +426,44 @@ class DesktopSyncReliabilityTest {
         }
     }
 
+    @Test
+    fun `exportBackupZipLocked serializes with SyncEngine processLock and excludes gsync temp files`() = runTest {
+        val dataDir = tempFolder.newFolder("backup_lock_data")
+        val targetZip = File(tempFolder.root, "backup_locked.zip")
+        val db = BookLifeDatabase.open(dataDir)
+        db.use {
+            val postDir = File(db.imagesRootDir, "w1").apply { mkdirs() }
+            File(postDir, "ok.webp").writeBytes("real-image".toByteArray())
+            File(postDir, "inflight.webp.gsync.tmp").writeBytes("tmp-bytes".toByteArray())
+
+            // SyncEngine.processLock을 잡고 있는 동안 exportBackupZipLocked는 대기했다가 락 해제 후 실행되어야 함
+            SyncEngine.processLock.lock()
+            var completedBeforeUnlock = false
+            val backupJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).async {
+                com.mdiwebma.booklife.data.BookLifeExportUtils.exportBackupZipLocked(db, dataDir, targetZip)
+                completedBeforeUnlock = true
+            }
+            kotlinx.coroutines.delay(80)
+            assertFalse(completedBeforeUnlock)
+            SyncEngine.processLock.unlock()
+            backupJob.await()
+            assertTrue(completedBeforeUnlock)
+            assertTrue(targetZip.exists())
+
+            val entries = mutableSetOf<String>()
+            java.util.zip.ZipInputStream(targetZip.inputStream()).use { zis ->
+                while (true) {
+                    val e = zis.nextEntry ?: break
+                    entries.add(e.name)
+                    zis.closeEntry()
+                }
+            }
+            assertTrue("bookline.db" in entries)
+            assertTrue("images/w1/ok.webp" in entries)
+            assertFalse(entries.any { it.endsWith(".gsync.tmp") })
+        }
+    }
+
     private class SimpleInMemoryStorage : SyncStorageProvider {
         private val files = ConcurrentHashMap<String, ByteArray>()
 

@@ -1,7 +1,11 @@
 package com.mdiwebma.booklife.data
 
+import com.mdiwebma.gsync.engine.SyncEngine
 import com.mdiwebma.gsync.sql.GSyncStore
 import com.mdiwebma.writer.editor.renderBookLineMarkdownToHtml
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.awt.Color
 import java.awt.Font
 import java.awt.GradientPaint
@@ -67,6 +71,29 @@ object BookLifeExportUtils {
     )
 
     // ==================== ZIP Backup & Restore ====================
+
+    /**
+     * 백그라운드/수동 동기화의 WAL 쓰기·임시 파일과 경합하지 않도록 `SyncEngine.processLock`을 획득한 뒤
+     * IO 스레드에서 백업 ZIP을 생성한다.
+     */
+    suspend fun exportBackupZipLocked(db: BookLifeDatabase, dataDir: File, targetZipFile: File) {
+        withContext(Dispatchers.IO) {
+            SyncEngine.processLock.withLock {
+                exportBackupZip(db, dataDir, targetZipFile)
+            }
+        }
+    }
+
+    /**
+     * 동기화 작업과 DB 파일 교체가 겹치지 않도록 `SyncEngine.processLock` 안에서 백업 ZIP을 복원한다.
+     */
+    suspend fun restoreBackupZipLocked(zipFile: File, dataDir: File) {
+        withContext(Dispatchers.IO) {
+            SyncEngine.processLock.withLock {
+                restoreBackupZip(zipFile, dataDir)
+            }
+        }
+    }
 
     fun exportBackupZip(db: BookLifeDatabase, dataDir: File, targetZipFile: File) {
         // WAL 내용을 메인 DB 파일로 안전하게 플러시

@@ -576,8 +576,12 @@
     <string name="bl_chart_monthly_pages">%1$d년 월별 읽은 페이지</string>
     <string name="bl_pages_drilldown_header">%1$d년 %2$d월 읽은 페이지 · %3$d권 · %4$dp</string>
     <string name="bl_done_books_drilldown_header">%1$d년 %2$d월 완독 · %3$d권</string>
+    <string name="bl_year_done_books_drilldown_header">%1$d년 완독 · %2$d권</string>
     <string name="bl_category_drilldown_header">분류: %1$s · %2$d권</string>
     <string name="bl_category_distribution_read">읽은 책 분류 분포 (%1$d년)</string>
+    <string name="bl_tag_distribution_read">읽은 책 태그 분포 (%1$d년)</string>
+    <string name="bl_tag_drilldown_header">태그: %1$s · %2$d권</string>
+    <string name="bl_no_tag_data">태그가 있는 책이 없습니다.</string>
     <string name="bl_read_log_color_title">읽기 로그 색상</string>
     <string name="bl_reset_default">기본값</string>
     <string name="bl_delete_image_title">이미지 삭제</string>

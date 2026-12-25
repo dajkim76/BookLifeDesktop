@@ -1,11 +1,13 @@
 package com.mdiwebma.booklife.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -43,10 +45,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.denser.hyphen.ui.HyphenViewer
@@ -64,8 +68,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
+import writer.shared.generated.resources.ic_read_done
 import writer.shared.generated.resources.bl_add_read_log
 import writer.shared.generated.resources.bl_add_read_log_title
 import writer.shared.generated.resources.bl_book_fallback
@@ -264,6 +270,7 @@ fun CalendarWorkspacePane(
                                 val isToday = cellDate == today
                                 val dayReadMins = state.calendarMonthReadLogs[dayNum]?.totalMinutes ?: 0
                                 val dayDoneBooks = doneBooksByDay[dayNum].orEmpty()
+                                val dayDoneBookIds = dayDoneBooks.map { it.id }.toSet()
                                 val dayNoteBooks = state.calendarMonthNoteBooksByDay[dayNum].orEmpty()
                                 val dayActivityBooks = (dayDoneBooks + dayNoteBooks).distinctBy { it.id }
                                 val dayDiaries = diariesByDay[dayNum].orEmpty()
@@ -290,6 +297,7 @@ fun CalendarWorkspacePane(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .height(20.dp)
                                                 .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
@@ -298,6 +306,7 @@ fun CalendarWorkspacePane(
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
                                                 color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
                                             )
                                             Spacer(Modifier.weight(1f))
                                             if (showReadLogLayer && dayReadMins > 0) {
@@ -306,6 +315,7 @@ fun CalendarWorkspacePane(
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = readLogColor,
                                                     fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
                                                 )
                                             }
                                         }
@@ -323,43 +333,90 @@ fun CalendarWorkspacePane(
                                                 .padding(horizontal = 6.dp, vertical = 3.dp),
                                             verticalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
-                                            if (showDiaryLayer && dayDiaries.isNotEmpty()) {
-                                                val fallbackDiaryLabel = stringResource(Res.string.bl_layer_diary)
-                                                Text(
-                                                    text = if (dayDiaries.first().title.isNotBlank()) "📓 ${dayDiaries.first().title}" else fallbackDiaryLabel,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
+                                            // Always reserve the diary title row height so thumbnails align across all cells
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(18.dp),
+                                                contentAlignment = Alignment.CenterStart,
+                                            ) {
+                                                if (showDiaryLayer && dayDiaries.isNotEmpty()) {
+                                                    val fallbackDiaryLabel = stringResource(Res.string.bl_layer_diary)
+                                                    Text(
+                                                        text = if (dayDiaries.first().title.isNotBlank()) "📓 ${dayDiaries.first().title}" else fallbackDiaryLabel,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                             }
                                             if (showBooksLayer && dayActivityBooks.isNotEmpty()) {
-                                                val bookRows = dayActivityBooks.take(4).chunked(2)
-                                                bookRows.forEachIndexed { rowIndex, rowBooks ->
-                                                    Row(
-                                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
+                                                BoxWithConstraints(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .weight(1f),
+                                                ) {
+                                                    val gap = 3.dp
+                                                    val thumbWidth = ((maxWidth - gap) / 2f).coerceAtLeast(1.dp)
+                                                    val thumbHeight = ((maxHeight - gap) / 2f).coerceAtLeast(1.dp)
+                                                    val displayBooks = dayActivityBooks.take(4)
+                                                    val extraCount = (dayActivityBooks.size - 4).coerceAtLeast(0)
+                                                    Column(
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        verticalArrangement = Arrangement.spacedBy(gap),
                                                     ) {
-                                                        rowBooks.forEach { book ->
-                                                            BookCoverThumbnail(
-                                                                book = book,
-                                                                imagesRootDir = state.repository.imagesRootDir,
-                                                                width = 40.dp,
-                                                                height = 56.dp,
-                                                                modifier = Modifier
-                                                                    .clip(RoundedCornerShape(6.dp))
-                                                                    .clickable {
-                                                                        state.activeSection = NavSection.BOOKSHELF
-                                                                        state.selectBook(book)
-                                                                    },
-                                                            )
-                                                        }
-                                                        if (rowIndex == bookRows.lastIndex && dayActivityBooks.size > 4) {
-                                                            Text(
-                                                                text = "+${dayActivityBooks.size - 4}",
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            )
+                                                        for (row in 0 until 2) {
+                                                            Row(
+                                                                modifier = Modifier.fillMaxWidth(),
+                                                                horizontalArrangement = Arrangement.spacedBy(gap),
+                                                            ) {
+                                                                for (col in 0 until 2) {
+                                                                    val bookIndex = row * 2 + col
+                                                                    val book = displayBooks.getOrNull(bookIndex)
+                                                                    if (book != null) {
+                                                                        Box(modifier = Modifier.size(thumbWidth, thumbHeight)) {
+                                                                            BookCoverThumbnail(
+                                                                                book = book,
+                                                                                imagesRootDir = state.repository.imagesRootDir,
+                                                                                width = thumbWidth,
+                                                                                height = thumbHeight,
+                                                                                imageAlignment = Alignment.Center,
+                                                                                contentScale = ContentScale.Fit,
+                                                                                transparentImageBackground = true,
+                                                                                modifier = Modifier
+                                                                                    .clip(RoundedCornerShape(6.dp))
+                                                                                    .clickable {
+                                                                                        state.activeSection = NavSection.BOOKSHELF
+                                                                                        state.selectBook(book)
+                                                                                    },
+                                                                            )
+                                                                            if (book.id in dayDoneBookIds) {
+                                                                                ReadDoneBadge(
+                                                                                    modifier = Modifier
+                                                                                        .align(Alignment.BottomEnd)
+                                                                                        .padding(4.dp),
+                                                                                )
+                                                                            }
+                                                                            if (bookIndex == 3 && extraCount > 0) {
+                                                                                Text(
+                                                                                    text = "+$extraCount",
+                                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                                    color = Color.White,
+                                                                                    modifier = Modifier
+                                                                                        .align(Alignment.TopEnd)
+                                                                                        .padding(2.dp)
+                                                                                        .clip(RoundedCornerShape(4.dp))
+                                                                                        .background(Color.Black.copy(alpha = 0.65f))
+                                                                                        .padding(horizontal = 3.dp, vertical = 1.dp),
+                                                                                )
+                                                                            }
+                                                                        }
+                                                                    } else {
+                                                                        Spacer(modifier = Modifier.size(thumbWidth, thumbHeight))
+                                                                    }
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -468,7 +525,28 @@ fun CalendarWorkspacePane(
                                         state.selectBook(book)
                                     },
                             ) {
-                                Text(book.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(10.dp))
+                                Row(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(modifier = Modifier.size(28.dp, 40.dp)) {
+                                        BookCoverThumbnail(
+                                            book = book,
+                                            imagesRootDir = state.repository.imagesRootDir,
+                                            width = 28.dp,
+                                            height = 40.dp,
+                                        )
+                                        ReadDoneBadge(
+                                            size = 14.dp,
+                                            iconSize = 11.dp,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(1.dp),
+                                        )
+                                    }
+                                    Text(book.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
@@ -617,12 +695,21 @@ fun CalendarWorkspacePane(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    BookCoverThumbnail(
-                                        book = book,
-                                        imagesRootDir = state.repository.imagesRootDir,
-                                        width = 28.dp,
-                                        height = 40.dp,
-                                    )
+                                    Box(modifier = Modifier.size(28.dp, 40.dp)) {
+                                        BookCoverThumbnail(
+                                            book = book,
+                                            imagesRootDir = state.repository.imagesRootDir,
+                                            width = 28.dp,
+                                            height = 40.dp,
+                                        )
+                                        ReadDoneBadge(
+                                            size = 14.dp,
+                                            iconSize = 11.dp,
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(1.dp),
+                                        )
+                                    }
                                     Column {
                                         Text(book.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         val doneDate = Instant.ofEpochMilli(book.calendarTime).atZone(zone).toLocalDate()
@@ -733,6 +820,27 @@ fun CalendarWorkspacePane(
                     Text(stringResource(Res.string.bl_reset_default))
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun ReadDoneBadge(
+    modifier: Modifier = Modifier,
+    size: Dp = 20.dp,
+    iconSize: Dp = 16.dp,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(Color(0xA0000000), CircleShape)
+            .border(1.dp, Color.White, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(Res.drawable.ic_read_done),
+            contentDescription = null,
+            modifier = Modifier.size(iconSize),
         )
     }
 }

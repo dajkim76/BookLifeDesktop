@@ -1,5 +1,7 @@
 package com.mdiwebma.booklife.ui
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,6 +10,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.TextUnit
 import com.mdiwebma.booklife.data.BookInfoData
 import com.mdiwebma.booklife.data.BookLifeConst
+import com.mdiwebma.booklife.data.BookLifePaths
 import com.mdiwebma.booklife.data.BookLifeRepository
 import com.mdiwebma.booklife.data.BookNoteWithBook
 import com.mdiwebma.booklife.data.CommentRecord
@@ -339,6 +342,53 @@ class BookLifeAppState(
     var bookNotesSearchQuery by mutableStateOf("")
     var bookNotesFavoriteOnly by mutableStateOf(false)
     var selectedBookNote by mutableStateOf<BookNoteWithBook?>(null)
+
+    // Image Gallery state (persisted across tab switches and restarts)
+    private val uiPrefs = BookLifePaths.createAppSettings()
+    var imageGalleryFilterType by mutableStateOf<Int?>(loadImageGalleryFilterType())
+    val imageGalleryGridState = LazyGridState()
+
+    fun updateImageGalleryFilterType(filterType: Int?) {
+        imageGalleryFilterType = filterType
+        uiPrefs.putInt(KEY_IMAGE_GALLERY_FILTER_TYPE, filterType ?: IMAGE_GALLERY_FILTER_ALL)
+    }
+
+    private fun loadImageGalleryFilterType(): Int? {
+        val saved = uiPrefs.getInt(KEY_IMAGE_GALLERY_FILTER_TYPE, IMAGE_GALLERY_FILTER_ALL)
+        return when (saved) {
+            BookLifeConst.TYPE_BOOK,
+            BookLifeConst.TYPE_DIARY,
+            BookLifeConst.TYPE_WRITING,
+            -> saved
+            else -> null
+        }
+    }
+
+    // Report state (persisted across tab switches)
+    val reportScrollState = ScrollState(0)
+    var reportSelectedYear by mutableStateOf(LocalDate.now().year)
+    var reportTopDrilldownMode by mutableStateOf(TopChartDrilldownMode.TIME)
+    var reportTopDrilldownMonth by mutableStateOf<Int?>(LocalDate.now().monthValue)
+    var reportDoneBooksDrilldownMonth by mutableStateOf<Int?>(null)
+    var reportShowAllYearDoneBooks by mutableStateOf(false)
+    var reportSelectedCategoryToken by mutableStateOf<String?>(null)
+    var reportSelectedTag by mutableStateOf<String?>(null)
+
+    fun changeReportYear(newYear: Int) {
+        if (reportSelectedYear == newYear) return
+        reportSelectedYear = newYear
+        reportTopDrilldownMode = TopChartDrilldownMode.TIME
+        reportTopDrilldownMonth = if (newYear == LocalDate.now().year) LocalDate.now().monthValue else 1
+        reportDoneBooksDrilldownMonth = null
+        reportShowAllYearDoneBooks = false
+        reportSelectedCategoryToken = null
+        reportSelectedTag = null
+    }
+
+    companion object {
+        private const val KEY_IMAGE_GALLERY_FILTER_TYPE = "image_gallery_filter_type"
+        private const val IMAGE_GALLERY_FILTER_ALL = -1
+    }
 
     init {
         reloadAll()

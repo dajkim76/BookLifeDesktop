@@ -1,5 +1,6 @@
 package com.mdiwebma.booklife.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -57,6 +57,7 @@ import writer.shared.generated.resources.bl_chart_monthly_time
 import writer.shared.generated.resources.bl_chart_recent_14
 import writer.shared.generated.resources.bl_days_value
 import writer.shared.generated.resources.bl_done_books_drilldown_header
+import writer.shared.generated.resources.bl_year_done_books_drilldown_header
 import writer.shared.generated.resources.bl_drilldown_header
 import writer.shared.generated.resources.bl_duration_hour
 import writer.shared.generated.resources.bl_duration_hour_min
@@ -72,9 +73,12 @@ import writer.shared.generated.resources.bl_kpi_year_time_sub
 import writer.shared.generated.resources.bl_no_book_data
 import writer.shared.generated.resources.bl_no_done_books_month
 import writer.shared.generated.resources.bl_no_read_logs_month
+import writer.shared.generated.resources.bl_no_tag_data
 import writer.shared.generated.resources.bl_pages_drilldown_header
 import writer.shared.generated.resources.bl_pages_unit
 import writer.shared.generated.resources.bl_report_title
+import writer.shared.generated.resources.bl_tag_distribution_read
+import writer.shared.generated.resources.bl_tag_drilldown_header
 import writer.shared.generated.resources.bl_untitled
 import writer.shared.generated.resources.bl_year_label
 import java.time.Instant
@@ -88,7 +92,7 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.hypot
 
-private enum class TopChartDrilldownMode {
+enum class TopChartDrilldownMode {
     TIME,
     PAGES,
 }
@@ -120,11 +124,13 @@ fun ReportDashboardPane(
     modifier: Modifier = Modifier,
 ) {
     val today = remember { LocalDate.now() }
-    var selectedYear by remember { mutableStateOf(today.year) }
-    var topDrilldownMode by remember(selectedYear) { mutableStateOf(TopChartDrilldownMode.TIME) }
-    var topDrilldownMonth by remember(selectedYear) { mutableStateOf<Int?>(today.monthValue) }
-    var doneBooksDrilldownMonth by remember(selectedYear) { mutableStateOf<Int?>(null) }
-    var selectedCategoryToken by remember(selectedYear) { mutableStateOf<String?>(null) }
+    val selectedYear = state.reportSelectedYear
+    val topDrilldownMode = state.reportTopDrilldownMode
+    val topDrilldownMonth = state.reportTopDrilldownMonth
+    val doneBooksDrilldownMonth = state.reportDoneBooksDrilldownMonth
+    val showAllYearDoneBooks = state.reportShowAllYearDoneBooks
+    val selectedCategoryToken = state.reportSelectedCategoryToken
+    val selectedTag = state.reportSelectedTag
 
     val streakDays = remember(state.books, state.calendarMonthReadLogs) { state.repository.getReadingStreakDays(today) }
     val recent14 = remember(state.books, state.calendarMonthReadLogs) { state.repository.getRecent14DaysReadMinutes(today) }
@@ -163,6 +169,22 @@ fun ReportDashboardPane(
                 )
             }
     }
+    val tagGroups = remember(yearDoneBooks) {
+        val map = LinkedHashMap<String, MutableList<PostRecord>>()
+        yearDoneBooks.forEach { book ->
+            val tags = book.tag.trim()
+                .split(Regex("\\s+"))
+                .map { it.trim().trimStart('#') }
+                .filter { it.isNotEmpty() }
+                .distinct()
+            tags.forEach { tag ->
+                map.getOrPut(tag) { mutableListOf() }.add(book)
+            }
+        }
+        map.entries
+            .sortedWith(compareByDescending<Map.Entry<String, MutableList<PostRecord>>> { it.value.size }.thenBy { it.key.lowercase() })
+            .map { it.key to it.value.toList() }
+    }
 
     val thisMonthMins = if (selectedYear == today.year) monthlyMins[today.monthValue - 1] else monthlyMins.sum()
     val thisMonthBooks = if (selectedYear == today.year) monthlyBooks[today.monthValue - 1] else monthlyBooks.sum()
@@ -178,7 +200,7 @@ fun ReportDashboardPane(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(state.reportScrollState)
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -186,9 +208,9 @@ fun ReportDashboardPane(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(Res.string.bl_report_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { selectedYear-- }) { Text("◀") }
+            TextButton(onClick = { state.changeReportYear(selectedYear - 1) }) { Text("◀") }
             Text(stringResource(Res.string.bl_year_label, selectedYear), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            TextButton(onClick = { selectedYear++ }) { Text("▶") }
+            TextButton(onClick = { state.changeReportYear(selectedYear + 1) }) { Text("▶") }
         }
 
         // KPI Cards
@@ -247,8 +269,8 @@ fun ReportDashboardPane(
                         barColor = MaterialTheme.colorScheme.primary,
                         selectedIndex = if (topDrilldownMode == TopChartDrilldownMode.TIME) topDrilldownMonth?.minus(1) else null,
                         onBarClick = { idx ->
-                            topDrilldownMode = TopChartDrilldownMode.TIME
-                            topDrilldownMonth = idx + 1
+                            state.reportTopDrilldownMode = TopChartDrilldownMode.TIME
+                            state.reportTopDrilldownMonth = idx + 1
                         },
                         modifier = Modifier.fillMaxWidth().height(170.dp),
                     )
@@ -263,8 +285,8 @@ fun ReportDashboardPane(
                         barColor = MaterialTheme.colorScheme.tertiary,
                         selectedIndex = if (topDrilldownMode == TopChartDrilldownMode.PAGES) topDrilldownMonth?.minus(1) else null,
                         onBarClick = { idx ->
-                            topDrilldownMode = TopChartDrilldownMode.PAGES
-                            topDrilldownMonth = idx + 1
+                            state.reportTopDrilldownMode = TopChartDrilldownMode.PAGES
+                            state.reportTopDrilldownMonth = idx + 1
                         },
                         modifier = Modifier.fillMaxWidth().height(170.dp),
                     )
@@ -361,7 +383,20 @@ fun ReportDashboardPane(
         // Monthly Done Books Chart + Drilldown List
         Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(Res.string.bl_chart_monthly_books, selectedYear), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "${stringResource(Res.string.bl_chart_monthly_books, selectedYear)} ${if (showAllYearDoneBooks) "▾" else "▸"}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            val next = !showAllYearDoneBooks
+                            state.reportShowAllYearDoneBooks = next
+                            if (next) state.reportDoneBooksDrilldownMonth = null
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
                 SimpleBarChart(
                     labels = monthLabels,
                     values = monthlyBooks.toList(),
@@ -369,23 +404,59 @@ fun ReportDashboardPane(
                     selectedIndex = doneBooksDrilldownMonth?.minus(1),
                     onBarClick = { idx ->
                         val clickedMonth = idx + 1
-                        doneBooksDrilldownMonth = if (doneBooksDrilldownMonth == clickedMonth) null else clickedMonth
+                        state.reportShowAllYearDoneBooks = false
+                        state.reportDoneBooksDrilldownMonth = if (doneBooksDrilldownMonth == clickedMonth) null else clickedMonth
                     },
                     modifier = Modifier.fillMaxWidth().height(170.dp),
                 )
-                doneBooksDrilldownMonth?.let { month ->
-                    val monthBooks = doneBooksByMonth[month].orEmpty()
+                if (showAllYearDoneBooks) {
                     HorizontalDivider()
                     Text(
-                        stringResource(Res.string.bl_done_books_drilldown_header, selectedYear, month, monthBooks.size),
+                        stringResource(Res.string.bl_year_done_books_drilldown_header, selectedYear, yearDoneBooks.size),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    ReportBookList(
-                        books = monthBooks,
-                        emptyMessage = stringResource(Res.string.bl_no_done_books_month),
-                        state = state,
-                    )
+                    if (yearDoneBooks.isEmpty()) {
+                        Text(
+                            stringResource(Res.string.bl_no_book_data),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        val monthFullLabels = remember {
+                            val locale = Locale.getDefault()
+                            (1..12).map { Month.of(it).getDisplayName(JavaTextStyle.FULL, locale) }
+                        }
+                        doneBooksByMonth.entries.sortedBy { it.key }.forEach { (month, books) ->
+                            Text(
+                                text = "${monthFullLabels[month - 1]} (${books.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                            ReportBookList(
+                                books = books,
+                                emptyMessage = stringResource(Res.string.bl_no_done_books_month),
+                                state = state,
+                            )
+                        }
+                    }
+                } else {
+                    doneBooksDrilldownMonth?.let { month ->
+                        val monthBooks = doneBooksByMonth[month].orEmpty()
+                        HorizontalDivider()
+                        Text(
+                            stringResource(Res.string.bl_done_books_drilldown_header, selectedYear, month, monthBooks.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        ReportBookList(
+                            books = monthBooks,
+                            emptyMessage = stringResource(Res.string.bl_no_done_books_month),
+                            state = state,
+                        )
+                    }
                 }
             }
         }
@@ -408,7 +479,7 @@ fun ReportDashboardPane(
                             slices = categorySlices,
                             selectedToken = selectedCategoryToken,
                             onSelectToken = { token ->
-                                selectedCategoryToken = if (selectedCategoryToken == token) null else token
+                                state.reportSelectedCategoryToken = if (selectedCategoryToken == token) null else token
                             },
                             modifier = Modifier.size(190.dp),
                         )
@@ -428,7 +499,7 @@ fun ReportDashboardPane(
                                             else Color.Transparent,
                                         )
                                         .clickable {
-                                            selectedCategoryToken = if (isSelected) null else slice.token
+                                            state.reportSelectedCategoryToken = if (isSelected) null else slice.token
                                         }
                                         .padding(horizontal = 8.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -468,6 +539,70 @@ fun ReportDashboardPane(
                         )
                         ReportBookList(
                             books = selectedSlice.books,
+                            emptyMessage = stringResource(Res.string.bl_no_book_data),
+                            state = state,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Tag Distribution of Read (Done) Books — Chips (tag + count only) + Drilldown
+        Surface(shape = RoundedCornerShape(10.dp), tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(Res.string.bl_tag_distribution_read, selectedYear), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                HorizontalDivider()
+                if (tagGroups.isEmpty()) {
+                    Text(stringResource(Res.string.bl_no_tag_data), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        tagGroups.forEach { (tag, books) ->
+                            val isSelected = selectedTag == tag
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        state.reportSelectedTag = if (isSelected) null else tag
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = tag,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(Res.string.bl_books_count_value, books.size),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val selectedTagEntry = tagGroups.firstOrNull { it.first == selectedTag }
+                    if (selectedTagEntry != null) {
+                        HorizontalDivider()
+                        Text(
+                            stringResource(Res.string.bl_tag_drilldown_header, selectedTagEntry.first, selectedTagEntry.second.size),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        ReportBookList(
+                            books = selectedTagEntry.second,
                             emptyMessage = stringResource(Res.string.bl_no_book_data),
                             state = state,
                         )

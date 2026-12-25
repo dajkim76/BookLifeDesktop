@@ -330,6 +330,9 @@ fun BookCoverThumbnail(
     width: Dp,
     height: Dp,
     modifier: Modifier = Modifier,
+    imageAlignment: Alignment = Alignment.Center,
+    contentScale: ContentScale = ContentScale.Crop,
+    transparentImageBackground: Boolean = false,
 ) {
     val coverModel = remember(book.id, book.info, imagesRootDir) {
         val localFile = BookLifeConst.resolveBookCoverFile(imagesRootDir, book.id)
@@ -344,14 +347,18 @@ fun BookCoverThumbnail(
         modifier = modifier
             .size(width = width, height = height)
             .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.secondaryContainer),
+            .background(
+                if (coverModel != null && transparentImageBackground) Color.Transparent
+                else MaterialTheme.colorScheme.secondaryContainer,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (coverModel != null) {
             AsyncImage(
                 model = coverModel,
                 contentDescription = book.title,
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
+                alignment = imageAlignment,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

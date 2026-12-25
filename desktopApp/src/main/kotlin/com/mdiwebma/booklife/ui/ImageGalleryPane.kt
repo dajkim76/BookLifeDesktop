@@ -39,7 +39,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -372,7 +374,16 @@ fun ImageGalleryPane(
     state: BookLifeAppState,
     modifier: Modifier = Modifier,
 ) {
-    var filterType by remember { mutableStateOf<Int?>(null) }
+    val filterType = state.imageGalleryFilterType
+    val coroutineScope = rememberCoroutineScope()
+    val setFilter: (Int?) -> Unit = { newFilter ->
+        if (state.imageGalleryFilterType != newFilter) {
+            state.updateImageGalleryFilterType(newFilter)
+            coroutineScope.launch {
+                state.imageGalleryGridState.scrollToItem(0)
+            }
+        }
+    }
     var imageRefreshTick by remember { mutableStateOf(0) }
     val items = remember(filterType, state.books, state.writings, state.diaries, imageRefreshTick) {
         state.repository.listAllPostImages(filterType)
@@ -393,10 +404,10 @@ fun ImageGalleryPane(
         ) {
             Text(stringResource(Res.string.bl_gallery_title, items.size), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            FilterChip(selected = filterType == null, onClick = { filterType = null }, label = { Text(stringResource(Res.string.bl_all)) })
-            FilterChip(selected = filterType == BookLifeConst.TYPE_BOOK, onClick = { filterType = BookLifeConst.TYPE_BOOK }, label = { Text(stringResource(Res.string.bl_filter_books)) })
-            FilterChip(selected = filterType == BookLifeConst.TYPE_DIARY, onClick = { filterType = BookLifeConst.TYPE_DIARY }, label = { Text(stringResource(Res.string.bl_filter_diaries)) })
-            FilterChip(selected = filterType == BookLifeConst.TYPE_WRITING, onClick = { filterType = BookLifeConst.TYPE_WRITING }, label = { Text(stringResource(Res.string.bl_filter_writings)) })
+            FilterChip(selected = filterType == null, onClick = { setFilter(null) }, label = { Text(stringResource(Res.string.bl_all)) })
+            FilterChip(selected = filterType == BookLifeConst.TYPE_BOOK, onClick = { setFilter(BookLifeConst.TYPE_BOOK) }, label = { Text(stringResource(Res.string.bl_filter_books)) })
+            FilterChip(selected = filterType == BookLifeConst.TYPE_DIARY, onClick = { setFilter(BookLifeConst.TYPE_DIARY) }, label = { Text(stringResource(Res.string.bl_filter_diaries)) })
+            FilterChip(selected = filterType == BookLifeConst.TYPE_WRITING, onClick = { setFilter(BookLifeConst.TYPE_WRITING) }, label = { Text(stringResource(Res.string.bl_filter_writings)) })
         }
         HorizontalDivider()
 
@@ -406,6 +417,7 @@ fun ImageGalleryPane(
             }
         } else {
             LazyVerticalGrid(
+                state = state.imageGalleryGridState,
                 columns = GridCells.Adaptive(minSize = 160.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),

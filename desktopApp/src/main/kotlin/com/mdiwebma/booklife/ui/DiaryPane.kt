@@ -422,11 +422,12 @@ fun DiaryListPane(
                         val diaryImagesDir = remember(diary.id, diary.type) {
                             File(state.repository.imagesRootDir, diary.postDir)
                         }
-                        val latestImage = remember(diary.id, diary.updatedTime) {
-                            state.repository.latestPostImage(diary.type, diary.id)
-                        }
                         val previewMarkdown = remember(diary.id, diary.text) {
                             normalizeLegacyMarkdownImagePaths(diary.text).trim()
+                        }
+                        val latestImage = remember(diary.id, diary.updatedTime, previewMarkdown) {
+                            state.repository.latestPostImage(diary.type, diary.id)
+                                ?.takeUnless { previewMarkdown.contains(it.name) }
                         }
                         Column(
                             modifier = Modifier
@@ -558,9 +559,17 @@ private fun FiveYearDiaryCard(
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
     }
     val dateLabel = date.format(DIARY_FIVE_FMT)
+    val previewMarkdown = if (post != null) {
+        remember(post.id, post.text) {
+            normalizeLegacyMarkdownImagePaths(post.text).trim()
+        }
+    } else {
+        ""
+    }
     val latestImage = if (post != null) {
-        remember(post.id, post.updatedTime) {
+        remember(post.id, post.updatedTime, previewMarkdown) {
             state.repository.latestPostImage(post.type, post.id)
+                ?.takeUnless { previewMarkdown.contains(it.name) }
         }
     } else {
         null
@@ -571,13 +580,6 @@ private fun FiveYearDiaryCard(
         }
     } else {
         null
-    }
-    val previewMarkdown = if (post != null) {
-        remember(post.id, post.text) {
-            normalizeLegacyMarkdownImagePaths(post.text).trim()
-        }
-    } else {
-        ""
     }
     val onClick = {
         if (post != null) state.selectDiary(post) else onEmptyClick()

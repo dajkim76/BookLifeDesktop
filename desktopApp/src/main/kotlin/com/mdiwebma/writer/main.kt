@@ -465,9 +465,12 @@ fun main(args: Array<String>) = application {
         }
 
         LaunchedEffect(syncManager) {
+            var isStartupCheck = true
             DesktopSyncManager.remoteCheckIntervalMs.collectLatest { intervalMs ->
                 while (true) {
-                    syncManager.checkRemoteChangesIfNeeded()
+                    val forceCheck = isStartupCheck
+                    isStartupCheck = false
+                    syncManager.checkRemoteChangesIfNeeded(forceCheck = forceCheck)
                     delay(intervalMs)
                 }
             }

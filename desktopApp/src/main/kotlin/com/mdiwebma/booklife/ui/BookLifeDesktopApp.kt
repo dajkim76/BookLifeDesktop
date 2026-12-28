@@ -5,10 +5,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +61,9 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -76,6 +84,7 @@ import com.mdiwebma.writer.settings.WriterSettingsDialog
 import com.mdiwebma.booklife.sync.DesktopSyncManager
 import com.mdiwebma.booklife.update.UpdateCheckResult
 import kotlinx.coroutines.launch
+import java.awt.Cursor
 import java.awt.Desktop
 import java.net.URI
 import org.jetbrains.compose.resources.stringResource
@@ -326,7 +335,63 @@ fun BookLifeDesktopApp(
                 HorizontalDivider()
 
                 // ==================== 3-Pane Body + Sidebar Overlay Layer ====================
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    val showsMiddlePane = state.showListPane &&
+                        (state.activeSection == NavSection.BOOKSHELF ||
+                            state.activeSection == NavSection.WRITING ||
+                            state.activeSection == NavSection.DIARY ||
+                            state.activeSection == NavSection.BOOK_NOTES)
+                    val showWritingInspector = state.showWritingInspector &&
+                        state.activeSection == NavSection.WRITING &&
+                        state.selectedWriting != null
+                    val showDiaryInspector = state.showDiaryInspector &&
+                        state.activeSection == NavSection.DIARY &&
+                        state.selectedDiary != null
+                    val showInspector = showWritingInspector || showDiaryInspector
+
+                    val activeInspectorWidthDp = when {
+                        showWritingInspector -> state.writingInspectorWidthDp
+                        showDiaryInspector -> state.diaryInspectorWidthDp
+                        else -> 0f
+                    }
+                    val reservedListPaneWidthDp = if (showsMiddlePane) {
+                        state.listPaneWidthDp.coerceIn(
+                            BookLifeAppState.MIN_LIST_PANE_WIDTH_DP,
+                            BookLifeAppState.MAX_LIST_PANE_WIDTH_DP,
+                        )
+                    } else {
+                        0f
+                    }
+                    val reservedInspectorWidthDp = if (showInspector) {
+                        activeInspectorWidthDp.coerceIn(
+                            BookLifeAppState.MIN_INSPECTOR_WIDTH_DP,
+                            BookLifeAppState.MAX_INSPECTOR_WIDTH_DP,
+                        )
+                    } else {
+                        0f
+                    }
+                    val maxSidebarWidth = (maxWidth.value - reservedListPaneWidthDp - reservedInspectorWidthDp - BookLifeAppState.MIN_MAIN_PANE_WIDTH_DP)
+                        .coerceIn(BookLifeAppState.MIN_SIDEBAR_WIDTH_DP, BookLifeAppState.MAX_SIDEBAR_WIDTH_DP)
+                    val resolvedSidebarWidth = if (state.showSidebar) {
+                        state.sidebarWidthDp.coerceIn(BookLifeAppState.MIN_SIDEBAR_WIDTH_DP, maxSidebarWidth)
+                    } else {
+                        0f
+                    }
+                    val maxListPaneWidth = (maxWidth.value - resolvedSidebarWidth - reservedInspectorWidthDp - BookLifeAppState.MIN_MAIN_PANE_WIDTH_DP)
+                        .coerceIn(BookLifeAppState.MIN_LIST_PANE_WIDTH_DP, BookLifeAppState.MAX_LIST_PANE_WIDTH_DP)
+                    val resolvedListPaneWidth = if (showsMiddlePane) {
+                        state.listPaneWidthDp.coerceIn(BookLifeAppState.MIN_LIST_PANE_WIDTH_DP, maxListPaneWidth)
+                    } else {
+                        0f
+                    }
+                    val maxInspectorWidth = (maxWidth.value - resolvedSidebarWidth - resolvedListPaneWidth - BookLifeAppState.MIN_MAIN_PANE_WIDTH_DP)
+                        .coerceIn(BookLifeAppState.MIN_INSPECTOR_WIDTH_DP, BookLifeAppState.MAX_INSPECTOR_WIDTH_DP)
+                    val resolvedInspectorWidth = if (showInspector) {
+                        activeInspectorWidthDp.coerceIn(BookLifeAppState.MIN_INSPECTOR_WIDTH_DP, maxInspectorWidth)
+                    } else {
+                        0f
+                    }
+
                     Row(modifier = Modifier.fillMaxSize()) {
                         // 1. Left Navigation Sidebar
                         if (state.showSidebar) {
@@ -362,23 +427,18 @@ fun BookLifeDesktopApp(
                                         )
                                     }
                                 },
-                                modifier = Modifier.width(296.dp),
+                                modifier = Modifier.width(resolvedSidebarWidth.dp),
                             )
                             VerticalDivider()
                         }
 
                         // 2. Middle List Pane (context-aware)
-                        val showsMiddlePane = state.showListPane &&
-                            (state.activeSection == NavSection.BOOKSHELF ||
-                                state.activeSection == NavSection.WRITING ||
-                                state.activeSection == NavSection.DIARY ||
-                                state.activeSection == NavSection.BOOK_NOTES)
                         if (showsMiddlePane) {
                             when (state.activeSection) {
-                                NavSection.BOOKSHELF -> BookshelfListPane(state = state, modifier = Modifier.width(420.dp))
-                                NavSection.WRITING -> WritingListPane(state = state, modifier = Modifier.width(420.dp))
-                                NavSection.DIARY -> DiaryListPane(state = state, modifier = Modifier.width(420.dp))
-                                NavSection.BOOK_NOTES -> BookNotesFeedPane(state = state, modifier = Modifier.width(420.dp))
+                                NavSection.BOOKSHELF -> BookshelfListPane(state = state, modifier = Modifier.width(resolvedListPaneWidth.dp))
+                                NavSection.WRITING -> WritingListPane(state = state, modifier = Modifier.width(resolvedListPaneWidth.dp))
+                                NavSection.DIARY -> DiaryListPane(state = state, modifier = Modifier.width(resolvedListPaneWidth.dp))
+                                NavSection.BOOK_NOTES -> BookNotesFeedPane(state = state, modifier = Modifier.width(resolvedListPaneWidth.dp))
                                 else -> Unit
                             }
                             VerticalDivider()
@@ -475,7 +535,7 @@ fun BookLifeDesktopApp(
                             }
 
                             // 4. Optional Right Inspector
-                            if (state.showWritingInspector && state.activeSection == NavSection.WRITING && state.selectedWriting != null) {
+                            if (showWritingInspector) {
                                 VerticalDivider()
                                 WritingInspectorPane(
                                     post = state.selectedWriting!!,
@@ -484,17 +544,67 @@ fun BookLifeDesktopApp(
                                     onSelectHeading = { idx ->
                                         writingHeadingJumpRequest = idx to System.nanoTime()
                                     },
-                                    modifier = Modifier.width(250.dp),
+                                    modifier = Modifier.width(resolvedInspectorWidth.dp),
                                 )
-                            } else if (state.showDiaryInspector && state.activeSection == NavSection.DIARY && state.selectedDiary != null) {
+                            } else if (showDiaryInspector) {
                                 VerticalDivider()
                                 DiaryRoutineInspectorPane(
                                     diary = state.selectedDiary!!,
                                     state = state,
-                                    modifier = Modifier.width(250.dp),
+                                    modifier = Modifier.width(resolvedInspectorWidth.dp),
                                 )
                             }
                         }
+                    }
+
+                    if (state.showSidebar) {
+                        PaneResizeHandle(
+                            currentWidthDp = resolvedSidebarWidth,
+                            minWidthDp = BookLifeAppState.MIN_SIDEBAR_WIDTH_DP,
+                            maxWidthDp = maxSidebarWidth,
+                            increasesToRight = true,
+                            onWidthChange = { state.sidebarWidthDp = it },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .offset(x = (resolvedSidebarWidth - 4f).dp),
+                        )
+                    }
+
+                    if (showsMiddlePane) {
+                        val listPaneDividerX = if (state.showSidebar) {
+                            resolvedSidebarWidth + 1f + resolvedListPaneWidth
+                        } else {
+                            resolvedListPaneWidth
+                        }
+                        PaneResizeHandle(
+                            currentWidthDp = resolvedListPaneWidth,
+                            minWidthDp = BookLifeAppState.MIN_LIST_PANE_WIDTH_DP,
+                            maxWidthDp = maxListPaneWidth,
+                            increasesToRight = true,
+                            onWidthChange = { state.listPaneWidthDp = it },
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .offset(x = (listPaneDividerX - 4f).dp),
+                        )
+                    }
+
+                    if (showInspector) {
+                        PaneResizeHandle(
+                            currentWidthDp = resolvedInspectorWidth,
+                            minWidthDp = BookLifeAppState.MIN_INSPECTOR_WIDTH_DP,
+                            maxWidthDp = maxInspectorWidth,
+                            increasesToRight = false,
+                            onWidthChange = { nextWidth ->
+                                if (showWritingInspector) {
+                                    state.writingInspectorWidthDp = nextWidth
+                                } else if (showDiaryInspector) {
+                                    state.diaryInspectorWidthDp = nextWidth
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .offset(x = -(resolvedInspectorWidth - 4f).dp),
+                        )
                     }
                 }
             }
@@ -2228,4 +2338,51 @@ private fun EmptyWorkspaceState(
             Button(onClick = onAction) { Text(actionLabel) }
         }
     }
+}
+
+@Composable
+private fun PaneResizeHandle(
+    currentWidthDp: Float,
+    minWidthDp: Float,
+    maxWidthDp: Float,
+    increasesToRight: Boolean,
+    onWidthChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val latestCurrentWidth by rememberUpdatedState(currentWidthDp)
+    val latestMinWidth by rememberUpdatedState(minWidthDp)
+    val latestMaxWidth by rememberUpdatedState(maxWidthDp)
+    val latestIncreasesToRight by rememberUpdatedState(increasesToRight)
+    val latestOnWidthChange by rememberUpdatedState(onWidthChange)
+    val latestDensity by rememberUpdatedState(LocalDensity.current.density)
+    var handleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    Box(
+        modifier = modifier
+            .width(9.dp)
+            .fillMaxHeight()
+            .onGloballyPositioned { handleCoords = it }
+            .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)))
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startCoords = handleCoords?.takeIf { it.isAttached } ?: return@awaitEachGesture
+                    val startPointerX = startCoords.positionInWindow().x + down.position.x
+                    val startWidth = latestCurrentWidth
+                    down.consume()
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        change.consume()
+                        val currentCoords = handleCoords?.takeIf { it.isAttached } ?: continue
+                        val currentPointerX = currentCoords.positionInWindow().x + change.position.x
+                        val deltaDp = (currentPointerX - startPointerX) / latestDensity
+                        val signedDelta = if (latestIncreasesToRight) deltaDp else -deltaDp
+                        val nextWidth = (startWidth + signedDelta).coerceIn(latestMinWidth, latestMaxWidth)
+                        latestOnWidthChange(nextWidth)
+                    }
+                }
+            },
+    )
 }

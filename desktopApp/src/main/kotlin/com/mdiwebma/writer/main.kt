@@ -231,8 +231,24 @@ private fun initializeDesktopSession(prefs: Settings): LoadedDesktopSession {
                 activePlanTab = it
             }
             showSidebar = prefs.getBoolean("booklife_show_sidebar", true)
+            sidebarWidthDp = prefs.getFloat(
+                "booklife_sidebar_width_dp",
+                BookLifeAppState.DEFAULT_SIDEBAR_WIDTH_DP,
+            ).coerceIn(BookLifeAppState.MIN_SIDEBAR_WIDTH_DP, BookLifeAppState.MAX_SIDEBAR_WIDTH_DP)
+            listPaneWidthDp = prefs.getFloat(
+                "booklife_list_pane_width_dp",
+                BookLifeAppState.DEFAULT_LIST_PANE_WIDTH_DP,
+            ).coerceIn(BookLifeAppState.MIN_LIST_PANE_WIDTH_DP, BookLifeAppState.MAX_LIST_PANE_WIDTH_DP)
             showDiaryInspector = prefs.getBoolean("booklife_diary_show_inspector", true)
             showWritingInspector = prefs.getBoolean("booklife_writing_show_inspector", true)
+            diaryInspectorWidthDp = prefs.getFloat(
+                "booklife_diary_inspector_width_dp",
+                BookLifeAppState.DEFAULT_INSPECTOR_WIDTH_DP,
+            ).coerceIn(BookLifeAppState.MIN_INSPECTOR_WIDTH_DP, BookLifeAppState.MAX_INSPECTOR_WIDTH_DP)
+            writingInspectorWidthDp = prefs.getFloat(
+                "booklife_writing_inspector_width_dp",
+                BookLifeAppState.DEFAULT_INSPECTOR_WIDTH_DP,
+            ).coerceIn(BookLifeAppState.MIN_INSPECTOR_WIDTH_DP, BookLifeAppState.MAX_INSPECTOR_WIDTH_DP)
             showPlanningMission = prefs.getBoolean("booklife_planning_show_mission", true)
             showPlanningAnnual = prefs.getBoolean("booklife_planning_show_annual", true)
             showDiaryMission = prefs.getBoolean("booklife_diary_show_mission", true)
@@ -405,6 +421,16 @@ fun main(args: Array<String>) = application {
             }
         }
         LaunchedEffect(appState) {
+            snapshotFlow { appState.sidebarWidthDp }.collectLatest { width ->
+                prefs.putFloat("booklife_sidebar_width_dp", width)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.listPaneWidthDp }.collectLatest { width ->
+                prefs.putFloat("booklife_list_pane_width_dp", width)
+            }
+        }
+        LaunchedEffect(appState) {
             snapshotFlow { if (appState.isFocusMode) null else appState.showDiaryInspector }.collectLatest { show ->
                 if (show != null) prefs.putBoolean("booklife_diary_show_inspector", show)
             }
@@ -412,6 +438,16 @@ fun main(args: Array<String>) = application {
         LaunchedEffect(appState) {
             snapshotFlow { if (appState.isFocusMode) null else appState.showWritingInspector }.collectLatest { show ->
                 if (show != null) prefs.putBoolean("booklife_writing_show_inspector", show)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.diaryInspectorWidthDp }.collectLatest { width ->
+                prefs.putFloat("booklife_diary_inspector_width_dp", width)
+            }
+        }
+        LaunchedEffect(appState) {
+            snapshotFlow { appState.writingInspectorWidthDp }.collectLatest { width ->
+                prefs.putFloat("booklife_writing_inspector_width_dp", width)
             }
         }
         LaunchedEffect(appState) {

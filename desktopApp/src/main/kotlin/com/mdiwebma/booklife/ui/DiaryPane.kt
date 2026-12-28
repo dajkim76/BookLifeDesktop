@@ -1398,7 +1398,7 @@ fun DiaryRoutineInspectorPane(
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.width(68.dp),
+                                modifier = Modifier.weight(3f),
                             )
                             CompactOutlinedInput(
                                 value = itemValuesDraft.getOrElse(idx) { item.value },
@@ -1408,7 +1408,7 @@ fun DiaryRoutineInspectorPane(
                                     }
                                 },
                                 placeholder = stringResource(Res.string.bl_item_value_hint),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(2f),
                             )
                         }
                     }

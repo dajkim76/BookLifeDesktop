@@ -175,9 +175,13 @@ class BookLifeAppState(
 
     // Layout toggles
     var showSidebar by mutableStateOf(true)
+    var sidebarWidthDp by mutableStateOf(DEFAULT_SIDEBAR_WIDTH_DP)
     var showListPane by mutableStateOf(true)
+    var listPaneWidthDp by mutableStateOf(DEFAULT_LIST_PANE_WIDTH_DP)
     var showDiaryInspector by mutableStateOf(true)
     var showWritingInspector by mutableStateOf(true)
+    var diaryInspectorWidthDp by mutableStateOf(DEFAULT_INSPECTOR_WIDTH_DP)
+    var writingInspectorWidthDp by mutableStateOf(DEFAULT_INSPECTOR_WIDTH_DP)
     private var showDiaryInspectorBeforeFocus = true
     private var showWritingInspectorBeforeFocus = true
     var isFocusMode by mutableStateOf(false)
@@ -409,6 +413,16 @@ class BookLifeAppState(
     companion object {
         private const val KEY_IMAGE_GALLERY_FILTER_TYPE = "image_gallery_filter_type"
         private const val IMAGE_GALLERY_FILTER_ALL = -1
+        const val DEFAULT_SIDEBAR_WIDTH_DP = 296f
+        const val MIN_SIDEBAR_WIDTH_DP = 296f
+        const val MAX_SIDEBAR_WIDTH_DP = 520f
+        const val DEFAULT_LIST_PANE_WIDTH_DP = 420f
+        const val MIN_LIST_PANE_WIDTH_DP = 320f
+        const val MAX_LIST_PANE_WIDTH_DP = 640f
+        const val DEFAULT_INSPECTOR_WIDTH_DP = 250f
+        const val MIN_INSPECTOR_WIDTH_DP = 220f
+        const val MAX_INSPECTOR_WIDTH_DP = 520f
+        const val MIN_MAIN_PANE_WIDTH_DP = 200f
         val PAGE_SIZE: Int = if (BookLifeBuildConfig.IS_RELEASE) 100 else 10
     }
 

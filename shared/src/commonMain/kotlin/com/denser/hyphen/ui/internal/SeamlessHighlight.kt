@@ -26,13 +26,14 @@ internal fun DrawScope.drawHighlightBgRanges(
     ranges: List<HighlightBgRange>,
     scrollY: Float = 0f,
 ) {
-    if (ranges.isEmpty()) return
+    if (ranges.isEmpty() || layout.lineCount <= 0) return
     val textLen = layout.layoutInput.text.length
-    if (textLen <= 0) return
+    val maxOffset = minOf(textLen, layout.getLineEnd(layout.lineCount - 1))
+    if (maxOffset <= 0) return
 
     for (range in ranges) {
-        val s = range.start.coerceIn(0, textLen)
-        val e = range.end.coerceIn(s, textLen)
+        val s = range.start.coerceIn(0, maxOffset)
+        val e = range.end.coerceIn(s, maxOffset)
         if (s >= e) continue
 
         val startLine = layout.getLineForOffset(s)

@@ -76,6 +76,7 @@ import writer.shared.generated.resources.bl_menu_check_updates
 import writer.shared.generated.resources.bl_oauth_not_configured
 import writer.shared.generated.resources.bl_open_folder
 import writer.shared.generated.resources.bl_open_markdown_editor_settings
+import writer.shared.generated.resources.bl_open_markdown_viewer_settings
 import writer.shared.generated.resources.bl_save_zip_dialog_title
 import writer.shared.generated.resources.bl_settings_dialog_title
 import writer.shared.generated.resources.bl_sign_out
@@ -327,23 +328,45 @@ fun BookLifeSettingsDialog(
 
                 // Markdown Editor Settings section
                 Text(stringResource(Res.string.bl_markdown_editor_settings_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                OutlinedButton(
-                    onClick = { state.showMarkdownEditorSettingsDialog = true },
-                    contentPadding = buttonContentPadding,
-                    modifier = buttonModifier,
-                ) {
-                    Text(stringResource(Res.string.bl_open_markdown_editor_settings), style = buttonTextStyle)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { state.showMarkdownEditorSettingsDialog = true },
+                        contentPadding = buttonContentPadding,
+                        modifier = buttonModifier,
+                    ) {
+                        Text(stringResource(Res.string.bl_open_markdown_editor_settings), style = buttonTextStyle)
+                    }
+                    OutlinedButton(
+                        onClick = { state.showMarkdownViewerSettingsDialog = true },
+                        contentPadding = buttonContentPadding,
+                        modifier = buttonModifier,
+                    ) {
+                        Text(stringResource(Res.string.bl_open_markdown_viewer_settings), style = buttonTextStyle)
+                    }
                 }
 
                 HorizontalDivider()
 
                 // Updates section
                 Text(stringResource(Res.string.bl_update_section_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(
-                    stringResource(Res.string.bl_update_current_version, BookLifeBuildConfig.APP_VERSION),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        stringResource(Res.string.bl_update_current_version, BookLifeBuildConfig.APP_VERSION),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        enabled = !state.isCheckingForUpdates,
+                        onClick = onCheckForUpdates,
+                        contentPadding = buttonContentPadding,
+                        modifier = buttonModifier,
+                    ) {
+                        Text(stringResource(Res.string.bl_menu_check_updates), style = buttonTextStyle)
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -355,14 +378,6 @@ fun BookLifeSettingsDialog(
                         stringResource(Res.string.bl_update_auto_check_24h),
                         style = MaterialTheme.typography.bodySmall,
                     )
-                }
-                OutlinedButton(
-                    enabled = !state.isCheckingForUpdates,
-                    onClick = onCheckForUpdates,
-                    contentPadding = buttonContentPadding,
-                    modifier = buttonModifier,
-                ) {
-                    Text(stringResource(Res.string.bl_menu_check_updates), style = buttonTextStyle)
                 }
 
                 HorizontalDivider()

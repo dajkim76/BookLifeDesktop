@@ -80,6 +80,7 @@ import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.SettingRecord
 import com.mdiwebma.writer.image.InstallWriterImageLoader
 import com.mdiwebma.writer.registerDefaultMarkdownHandler
+import com.mdiwebma.writer.settings.MarkdownViewerSettingsDialog
 import com.mdiwebma.writer.settings.WriterSettingsDialog
 import com.mdiwebma.booklife.sync.DesktopSyncManager
 import com.mdiwebma.booklife.update.UpdateCheckResult
@@ -90,6 +91,7 @@ import java.net.URI
 import org.jetbrains.compose.resources.stringResource
 import writer.shared.generated.resources.Res
 import writer.shared.generated.resources.bl_add_book
+import writer.shared.generated.resources.bl_markdown_viewer_settings_title
 import writer.shared.generated.resources.bl_add_category_title
 import writer.shared.generated.resources.bl_add_short
 import writer.shared.generated.resources.bl_all_books
@@ -738,6 +740,17 @@ fun BookLifeDesktopApp(
                 onSelectFontFamily = { state.updateEditorFontFamily(it) },
                 onSetDefaultMarkdownApp = { registerDefaultMarkdownHandler() },
                 onDismiss = { state.showMarkdownEditorSettingsDialog = false },
+            )
+        }
+
+        if (state.showMarkdownViewerSettingsDialog) {
+            MarkdownViewerSettingsDialog(
+                title = stringResource(Res.string.bl_markdown_viewer_settings_title),
+                selectedLineHeightLevel = state.viewerLineHeightLevel,
+                onSelectLineHeightLevel = { state.updateViewerLineHeightLevel(it) },
+                selectedFontFamily = state.viewerFontFamily,
+                onSelectFontFamily = { state.updateViewerFontFamily(it) },
+                onDismiss = { state.showMarkdownViewerSettingsDialog = false },
             )
         }
 

@@ -297,6 +297,8 @@ fun BookNotesFeedPane(
                                 modifier = Modifier.fillMaxWidth(),
                                 textStyle = TextStyle(
                                     fontSize = 14.sp,
+                                    lineHeight = state.viewerLineHeight,
+                                    fontFamily = state.viewerComposeFontFamily,
                                     color = MaterialTheme.colorScheme.onSurface,
                                 ),
                                 styleConfig = bookLineViewerStyleConfig(),
@@ -516,6 +518,8 @@ fun BookNotesFeedPane(
             page = noteInfo?.page ?: 0,
             attachedImageFile = attachedImg,
             imagesBaseDir = bookImagesDir,
+            lineHeight = state.viewerLineHeight,
+            fontFamily = state.viewerComposeFontFamily,
             onDismiss = { cardItem = null },
         )
     }

@@ -529,6 +529,8 @@
     <string name="bl_text_size_reset">Reset</string>
     <string name="bl_markdown_editor_settings_title">Markdown Editor</string>
     <string name="bl_open_markdown_editor_settings">Markdown Editor Settings</string>
+    <string name="bl_markdown_viewer_settings_title">Markdown Text Settings</string>
+    <string name="bl_open_markdown_viewer_settings">Markdown Text Settings</string>
     <string name="bl_local_data_backup_title">Local Data · ZIP Backup</string>
     <string name="bl_open_folder">Open Folder</string>
     <string name="bl_export_zip_backup">Export ZIP Backup</string>

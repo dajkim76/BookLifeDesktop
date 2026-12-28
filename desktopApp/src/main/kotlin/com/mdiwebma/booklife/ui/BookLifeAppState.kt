@@ -206,6 +206,7 @@ class BookLifeAppState(
     var showSettingsDialog by mutableStateOf(false)
     var showAboutDialog by mutableStateOf(false)
     var showMarkdownEditorSettingsDialog by mutableStateOf(false)
+    var showMarkdownViewerSettingsDialog by mutableStateOf(false)
     var showAddBookDialog by mutableStateOf(false)
     var showCommandPalette by mutableStateOf(false)
     var showSyncExitBlockedDialog by mutableStateOf(false)
@@ -278,6 +279,10 @@ class BookLifeAppState(
     var editorLineHeightLevel by mutableStateOf(writerSettings.loadLineHeightLevel())
     var editorFontFamily by mutableStateOf(writerSettings.loadFontFamily())
 
+    // Markdown viewer (HyphenViewer) settings
+    var viewerLineHeightLevel by mutableStateOf(writerSettings.loadViewerLineHeightLevel())
+    var viewerFontFamily by mutableStateOf(writerSettings.loadViewerFontFamily())
+
     val editorTextSizePreset: EditorTextSizePreset
         get() = EditorTextSizePreset.fromLevel(editorTextSizeLevel)
 
@@ -286,6 +291,12 @@ class BookLifeAppState(
 
     val editorComposeFontFamily: FontFamily
         @Composable get() = editorFontFamily.toComposeFontFamily()
+
+    val viewerLineHeight: TextUnit
+        get() = EditorLineHeightPreset.fromLevel(viewerLineHeightLevel).lineHeight
+
+    val viewerComposeFontFamily: FontFamily
+        @Composable get() = viewerFontFamily.toComposeFontFamily()
 
     fun stepUiFontScale(deltaSteps: Int) {
         val currentSteps = (uiFontScale * 20f).roundToInt()
@@ -305,6 +316,16 @@ class BookLifeAppState(
     fun updateEditorFontFamily(fontFamily: EditorFontFamily) {
         editorFontFamily = fontFamily
         writerSettings.saveFontFamily(fontFamily)
+    }
+
+    fun updateViewerLineHeightLevel(level: Int) {
+        viewerLineHeightLevel = level
+        writerSettings.saveViewerLineHeightLevel(level)
+    }
+
+    fun updateViewerFontFamily(fontFamily: EditorFontFamily) {
+        viewerFontFamily = fontFamily
+        writerSettings.saveViewerFontFamily(fontFamily)
     }
 
     // Reading timer state

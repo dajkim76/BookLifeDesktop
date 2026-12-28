@@ -634,6 +634,8 @@ fun CalendarWorkspacePane(
                                             expandable = false,
                                             textStyle = TextStyle(
                                                 fontSize = 13.sp,
+                                                lineHeight = state.viewerLineHeight,
+                                                fontFamily = state.viewerComposeFontFamily,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             ),
                                             styleConfig = bookLineViewerStyleConfig(),

@@ -207,9 +207,9 @@ fun WritingListPane(
                     ) {
                         Text(
                             text = post.title.ifBlank { stringResource(Res.string.bl_untitled) },
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontSize = 26.sp,
-                                lineHeight = 32.sp,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 18.sp,
+                                lineHeight = 24.sp,
                             ),
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
@@ -223,6 +223,8 @@ fun WritingListPane(
                                 expandable = false,
                                 textStyle = TextStyle(
                                     fontSize = 13.sp,
+                                    lineHeight = state.viewerLineHeight,
+                                    fontFamily = state.viewerComposeFontFamily,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
                                 styleConfig = bookLineViewerStyleConfig(),
@@ -663,7 +665,12 @@ fun WritingEditorPane(
                                             HyphenViewer(
                                                 markdown = renderedMd,
                                                 modifier = Modifier.fillMaxWidth(),
-                                                textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
+                                                textStyle = TextStyle(
+                                                    fontSize = 14.sp,
+                                                    lineHeight = state.viewerLineHeight,
+                                                    fontFamily = state.viewerComposeFontFamily,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                ),
                                                 styleConfig = bookLineViewerStyleConfig(),
                                                 imageConfig = imageConfig,
                                                 linkConfig = linkConfig,

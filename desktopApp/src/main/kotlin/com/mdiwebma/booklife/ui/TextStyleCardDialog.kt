@@ -42,8 +42,10 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -87,6 +89,8 @@ fun TextStyleCardDialog(
     page: Int = 0,
     attachedImageFile: File? = null,
     imagesBaseDir: File? = null,
+    lineHeight: TextUnit = 22.sp,
+    fontFamily: FontFamily? = null,
     onDismiss: () -> Unit,
 ) {
     var quote by remember { mutableStateOf(initialQuote) }
@@ -184,7 +188,8 @@ fun TextStyleCardDialog(
                                 expandable = false,
                                 textStyle = TextStyle(
                                     fontSize = 14.sp,
-                                    lineHeight = 22.sp,
+                                    lineHeight = lineHeight,
+                                    fontFamily = fontFamily,
                                     color = textColor,
                                 ),
                                 styleConfig = bookLineViewerStyleConfig(),

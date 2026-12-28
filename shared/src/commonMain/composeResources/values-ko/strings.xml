@@ -529,6 +529,8 @@
     <string name="bl_text_size_reset">기본값</string>
     <string name="bl_markdown_editor_settings_title">마크다운 에디터</string>
     <string name="bl_open_markdown_editor_settings">마크다운 에디터 설정</string>
+    <string name="bl_markdown_viewer_settings_title">마크다운 텍스트 설정</string>
+    <string name="bl_open_markdown_viewer_settings">마크다운 텍스트 설정</string>
     <string name="bl_local_data_backup_title">로컬 데이터 · ZIP 백업</string>
     <string name="bl_open_folder">폴더 열기</string>
     <string name="bl_export_zip_backup">ZIP 백업 내보내기</string>

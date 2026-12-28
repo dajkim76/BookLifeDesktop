@@ -40,7 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.denser.hyphen.ui.HyphenViewer
@@ -338,6 +340,8 @@ fun PlanningBoardPane(
                     title = planSectionTitle(item, locale),
                     isExpanded = isExpanded,
                     isCurrentPeriod = isCurrentPeriod,
+                    lineHeight = state.viewerLineHeight,
+                    fontFamily = state.viewerComposeFontFamily,
                     onToggleExpand = {
                         when (item.type) {
                             PlanTab.MISSION -> state.showPlanningMission = !state.showPlanningMission
@@ -397,6 +401,8 @@ private fun PlanSectionRow(
     title: String,
     isExpanded: Boolean,
     isCurrentPeriod: Boolean,
+    lineHeight: TextUnit,
+    fontFamily: FontFamily,
     onToggleExpand: () -> Unit,
     onClickContent: () -> Unit,
 ) {
@@ -481,7 +487,8 @@ private fun PlanSectionRow(
                             expandable = false,
                             textStyle = TextStyle(
                                 fontSize = 14.sp,
-                                lineHeight = 22.sp,
+                                lineHeight = lineHeight,
+                                fontFamily = fontFamily,
                                 color = MaterialTheme.colorScheme.onSurface,
                             ),
                             styleConfig = bookLineViewerStyleConfig(),

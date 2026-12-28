@@ -255,11 +255,7 @@ fun HyphenViewer(
                 onTextLayout = { result: TextLayoutResult ->
                     textLayoutResult = result
                     if (footnoteOffsets.isNotEmpty()) {
-                        footnoteOffsets.forEach { (id, visualOffset) ->
-                            val safeOffset = visualOffset.coerceIn(0, result.layoutInput.text.length)
-                            val rect = result.getBoundingBox(safeOffset)
-                            footnoteScrollState.registerRefPosition(id, fastPathRequester, rect)
-                        }
+                        registerVisibleFootnotePositions(result, footnoteOffsets, footnoteScrollState, fastPathRequester)
                     }
                     val isOverflow = result.hasVisualOverflow || (effectiveMaxLines < Int.MAX_VALUE && result.lineCount > effectiveMaxLines)
                     isFastPathOverflow = isOverflow
@@ -526,11 +522,7 @@ private fun ViewerText(
         onTextLayout = { result: TextLayoutResult ->
             textLayoutResult = result
             if (footnoteOffsets.isNotEmpty() && footnoteScrollState != null) {
-                footnoteOffsets.forEach { (id, visualOffset) ->
-                    val safeOffset = visualOffset.coerceIn(0, result.layoutInput.text.length)
-                    val rect = result.getBoundingBox(safeOffset)
-                    footnoteScrollState.registerRefPosition(id, textRequester, rect)
-                }
+                registerVisibleFootnotePositions(result, footnoteOffsets, footnoteScrollState, textRequester)
             }
             if (onOverflowChange != null && isLastVisible) {
                 val isOverflow = hasTruncatedSegments || result.hasVisualOverflow || (segMaxLines < Int.MAX_VALUE && result.lineCount > segMaxLines)
@@ -692,16 +684,28 @@ private fun ViewerBlockquote(
                         onTextLayout = { result: TextLayoutResult ->
                             bqItemTextLayoutResult = result
                             if (itemFootnoteOffsets.isNotEmpty() && footnoteScrollState != null) {
-                                itemFootnoteOffsets.forEach { (id, visualOffset) ->
-                                    val safeOffset = visualOffset.coerceIn(0, result.layoutInput.text.length)
-                                    val rect = result.getBoundingBox(safeOffset)
-                                    footnoteScrollState.registerRefPosition(id, itemRequester, rect)
-                                }
+                                registerVisibleFootnotePositions(result, itemFootnoteOffsets, footnoteScrollState, itemRequester)
                             }
                         }
                     )
                 }
             }
+        }
+    }
+}
+
+private fun registerVisibleFootnotePositions(
+    result: TextLayoutResult,
+    footnoteOffsets: Map<String, Int>,
+    footnoteScrollState: FootnoteScrollState,
+    requester: BringIntoViewRequester,
+) {
+    if (footnoteOffsets.isEmpty() || result.lineCount <= 0) return
+    val maxValidOffset = minOf(result.layoutInput.text.length, result.getLineEnd(result.lineCount - 1))
+    footnoteOffsets.forEach { (id, visualOffset) ->
+        if (visualOffset in 0 until maxValidOffset) {
+            val rect = result.getBoundingBox(visualOffset)
+            footnoteScrollState.registerRefPosition(id, requester, rect)
         }
     }
 }

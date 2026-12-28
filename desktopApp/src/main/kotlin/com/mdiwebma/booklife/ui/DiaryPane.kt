@@ -81,9 +81,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -479,6 +481,8 @@ fun DiaryListPane(
                                     expandable = false,
                                     textStyle = TextStyle(
                                         fontSize = 13.sp,
+                                        lineHeight = state.viewerLineHeight,
+                                        fontFamily = state.viewerComposeFontFamily,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     ),
                                     styleConfig = bookLineViewerStyleConfig(),
@@ -643,6 +647,8 @@ private fun FiveYearDiaryCard(
                     expandable = false,
                     textStyle = TextStyle(
                         fontSize = 12.sp,
+                        lineHeight = state.viewerLineHeight,
+                        fontFamily = state.viewerComposeFontFamily,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                     styleConfig = bookLineViewerStyleConfig(),
@@ -1083,7 +1089,12 @@ fun DiaryDetailPane(
                                             HyphenViewer(
                                                 markdown = renderedMd,
                                                 modifier = Modifier.fillMaxWidth(),
-                                                textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
+                                                textStyle = TextStyle(
+                                                    fontSize = 14.sp,
+                                                    lineHeight = state.viewerLineHeight,
+                                                    fontFamily = state.viewerComposeFontFamily,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                ),
                                                 styleConfig = bookLineViewerStyleConfig(),
                                                 imageConfig = imageConfig,
                                                 linkConfig = linkConfig,
@@ -2362,6 +2373,8 @@ private fun DiaryPlanningSections(
             title = planSectionTitle(missionItem, locale),
             content = missionItem.content,
             expanded = state.showDiaryMission,
+            lineHeight = state.viewerLineHeight,
+            fontFamily = state.viewerComposeFontFamily,
             onToggle = { state.showDiaryMission = !state.showDiaryMission },
             onClickContent = { editingItem = missionItem },
         )
@@ -2369,6 +2382,8 @@ private fun DiaryPlanningSections(
             title = planSectionTitle(annualItem, locale),
             content = annualItem.content,
             expanded = state.showDiaryAnnual,
+            lineHeight = state.viewerLineHeight,
+            fontFamily = state.viewerComposeFontFamily,
             onToggle = { state.showDiaryAnnual = !state.showDiaryAnnual },
             onClickContent = { editingItem = annualItem },
         )
@@ -2376,6 +2391,8 @@ private fun DiaryPlanningSections(
             title = planSectionTitle(monthlyItem, locale),
             content = monthlyItem.content,
             expanded = state.showDiaryMonthly,
+            lineHeight = state.viewerLineHeight,
+            fontFamily = state.viewerComposeFontFamily,
             onToggle = { state.showDiaryMonthly = !state.showDiaryMonthly },
             onClickContent = { editingItem = monthlyItem },
         )
@@ -2383,6 +2400,8 @@ private fun DiaryPlanningSections(
             title = planSectionTitle(weeklyItem, locale),
             content = weeklyItem.content,
             expanded = state.showDiaryWeekly,
+            lineHeight = state.viewerLineHeight,
+            fontFamily = state.viewerComposeFontFamily,
             onToggle = { state.showDiaryWeekly = !state.showDiaryWeekly },
             onClickContent = { editingItem = weeklyItem },
         )
@@ -2420,6 +2439,8 @@ private fun CollapsiblePlanCard(
     title: String,
     content: String,
     expanded: Boolean,
+    lineHeight: TextUnit,
+    fontFamily: FontFamily,
     onToggle: () -> Unit,
     onClickContent: () -> Unit,
 ) {
@@ -2468,6 +2489,8 @@ private fun CollapsiblePlanCard(
                             expandable = false,
                             textStyle = TextStyle(
                                 fontSize = 14.sp,
+                                lineHeight = lineHeight,
+                                fontFamily = fontFamily,
                                 color = MaterialTheme.colorScheme.onSurface,
                             ),
                             styleConfig = bookLineViewerStyleConfig(),

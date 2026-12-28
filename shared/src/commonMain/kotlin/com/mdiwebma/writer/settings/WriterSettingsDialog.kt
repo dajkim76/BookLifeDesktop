@@ -63,7 +63,6 @@ fun WriterSettingsDialog(
     var showSystemFontPicker by remember { mutableStateOf(false) }
     val systemFonts = remember { listSystemFontFamilies() }
     val currentPreset = EditorTextSizePreset.fromLevel(selectedTextSizeLevel)
-    val currentLineHeightPreset = EditorLineHeightPreset.fromLevel(selectedLineHeightLevel)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -132,111 +131,17 @@ fun WriterSettingsDialog(
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(
-                            Res.string.settings_line_spacing_header,
-                            currentLineHeightPreset.localizedLabel(),
-                        ),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        EditorLineHeightPreset.PRESETS.forEach { preset ->
-                            val isSelected = preset.level == selectedLineHeightLevel
-                            Surface(
-                                onClick = { onSelectLineHeightLevel(preset.level) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                                },
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    },
-                                ),
-                            ) {
-                                Text(
-                                    text = preset.localizedLabel(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                    }
-                }
+                LineHeightSettingsSection(
+                    selectedLineHeightLevel = selectedLineHeightLevel,
+                    onSelectLineHeightLevel = onSelectLineHeightLevel,
+                )
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(Res.string.settings_font_header, selectedFontFamily.localizedLabel()),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        EditorFontFamily.BUILTIN_OPTIONS.forEach { fontOption ->
-                            val isSelected = fontOption == selectedFontFamily
-                            Surface(
-                                onClick = { onSelectFontFamily(fontOption) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                                },
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    },
-                                ),
-                            ) {
-                                Text(
-                                    text = fontOption.localizedLabel(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                    }
-                    if (systemFonts.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = { showSystemFontPicker = true },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            val buttonLabel = if (selectedFontFamily is EditorFontFamily.System) {
-                                stringResource(Res.string.settings_system_font_selected, selectedFontFamily.familyName)
-                            } else {
-                                stringResource(Res.string.settings_system_font_select)
-                            }
-                            Text(buttonLabel)
-                        }
-                    }
-                }
+                FontFamilySettingsSection(
+                    selectedFontFamily = selectedFontFamily,
+                    systemFonts = systemFonts,
+                    onSelectFontFamily = onSelectFontFamily,
+                    onOpenSystemFontPicker = { showSystemFontPicker = true },
+                )
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -277,6 +182,182 @@ fun WriterSettingsDialog(
             },
             onDismiss = { showSystemFontPicker = false },
         )
+    }
+}
+
+@Composable
+fun MarkdownViewerSettingsDialog(
+    title: String,
+    selectedLineHeightLevel: Int = EditorLineHeightPreset.DEFAULT_LEVEL,
+    onSelectLineHeightLevel: (Int) -> Unit = {},
+    selectedFontFamily: EditorFontFamily = EditorFontFamily.Default,
+    onSelectFontFamily: (EditorFontFamily) -> Unit = {},
+    onDismiss: () -> Unit,
+) {
+    var showSystemFontPicker by remember { mutableStateOf(false) }
+    val systemFonts = remember { listSystemFontFamilies() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                LineHeightSettingsSection(
+                    selectedLineHeightLevel = selectedLineHeightLevel,
+                    onSelectLineHeightLevel = onSelectLineHeightLevel,
+                )
+
+                FontFamilySettingsSection(
+                    selectedFontFamily = selectedFontFamily,
+                    systemFonts = systemFonts,
+                    onSelectFontFamily = onSelectFontFamily,
+                    onOpenSystemFontPicker = { showSystemFontPicker = true },
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text(stringResource(Res.string.close))
+            }
+        },
+    )
+
+    if (showSystemFontPicker) {
+        SystemFontPickerDialog(
+            systemFonts = systemFonts,
+            selectedFamilyName = (selectedFontFamily as? EditorFontFamily.System)?.familyName,
+            onSelectFont = { familyName ->
+                onSelectFontFamily(EditorFontFamily.System(familyName))
+                showSystemFontPicker = false
+            },
+            onDismiss = { showSystemFontPicker = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LineHeightSettingsSection(
+    selectedLineHeightLevel: Int,
+    onSelectLineHeightLevel: (Int) -> Unit,
+) {
+    val currentLineHeightPreset = EditorLineHeightPreset.fromLevel(selectedLineHeightLevel)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(
+                Res.string.settings_line_spacing_header,
+                currentLineHeightPreset.localizedLabel(),
+            ),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            EditorLineHeightPreset.PRESETS.forEach { preset ->
+                val isSelected = preset.level == selectedLineHeightLevel
+                Surface(
+                    onClick = { onSelectLineHeightLevel(preset.level) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        },
+                    ),
+                ) {
+                    Text(
+                        text = preset.localizedLabel(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FontFamilySettingsSection(
+    selectedFontFamily: EditorFontFamily,
+    systemFonts: List<String>,
+    onSelectFontFamily: (EditorFontFamily) -> Unit,
+    onOpenSystemFontPicker: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(Res.string.settings_font_header, selectedFontFamily.localizedLabel()),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            EditorFontFamily.BUILTIN_OPTIONS.forEach { fontOption ->
+                val isSelected = fontOption == selectedFontFamily
+                Surface(
+                    onClick = { onSelectFontFamily(fontOption) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    },
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant
+                        },
+                    ),
+                ) {
+                    Text(
+                        text = fontOption.localizedLabel(),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+        if (systemFonts.isNotEmpty()) {
+            OutlinedButton(
+                onClick = onOpenSystemFontPicker,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val buttonLabel = if (selectedFontFamily is EditorFontFamily.System) {
+                    stringResource(Res.string.settings_system_font_selected, selectedFontFamily.familyName)
+                } else {
+                    stringResource(Res.string.settings_system_font_select)
+                }
+                Text(buttonLabel)
+            }
+        }
     }
 }
 

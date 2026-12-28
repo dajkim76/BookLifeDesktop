@@ -145,6 +145,24 @@ class WriterSettings(
         settings.putInt(KEY_LINE_HEIGHT_LEVEL, level.coerceIn(0, EditorLineHeightPreset.PRESETS.lastIndex))
     }
 
+    fun loadViewerFontFamily(): EditorFontFamily {
+        val id = settings.getStringOrNull(KEY_VIEWER_FONT_FAMILY)
+        return EditorFontFamily.fromId(id)
+    }
+
+    fun saveViewerFontFamily(fontFamily: EditorFontFamily) {
+        settings.putString(KEY_VIEWER_FONT_FAMILY, fontFamily.id)
+    }
+
+    fun loadViewerLineHeightLevel(): Int {
+        return settings.getInt(KEY_VIEWER_LINE_HEIGHT_LEVEL, EditorLineHeightPreset.DEFAULT_LEVEL)
+            .coerceIn(0, EditorLineHeightPreset.PRESETS.lastIndex)
+    }
+
+    fun saveViewerLineHeightLevel(level: Int) {
+        settings.putInt(KEY_VIEWER_LINE_HEIGHT_LEVEL, level.coerceIn(0, EditorLineHeightPreset.PRESETS.lastIndex))
+    }
+
     private fun encodeField(value: String?): String {
         if (value == null) return NULL_MARKER
         return buildString(value.length + 1) {
@@ -196,6 +214,8 @@ class WriterSettings(
         private const val KEY_TEXT_SIZE_LEVEL = "text_size_level"
         private const val KEY_FONT_FAMILY = "editor_font_family"
         private const val KEY_LINE_HEIGHT_LEVEL = "line_height_level"
+        private const val KEY_VIEWER_FONT_FAMILY = "viewer_font_family"
+        private const val KEY_VIEWER_LINE_HEIGHT_LEVEL = "viewer_line_height_level"
         private const val NULL_MARKER = "N"
 
         const val DEFAULT_WINDOW_WIDTH = 1000f

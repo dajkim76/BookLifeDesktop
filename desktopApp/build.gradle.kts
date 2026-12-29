@@ -233,6 +233,8 @@ compose.desktop {
                 menu = true
                 shortcut = true
                 dirChooser = true
+                // MSI 덮어쓰기(인플레이스 업그레이드)용 고정 UpgradeCode — 이후 절대 변경하지 말 것
+                upgradeUuid = "7c6fcecd-a113-472f-8a42-73d8b7dff3a6"
                 iconFile.set(project.file("src/main/resources/app_icon.ico"))
             }
 

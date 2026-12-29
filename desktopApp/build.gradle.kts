@@ -37,7 +37,7 @@ val proxyHmacSecret: String = run {
     }
 }
 
-val appVersion = "1.0.3"
+val appVersion = "1.0.4"
 val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
 val releaseBuildTime: String = if (isReleaseBuild) {
     ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))

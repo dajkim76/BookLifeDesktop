@@ -53,6 +53,8 @@ Because **BookLife** is not notarized with an Apple Developer ID, macOS Gatekeep
 ### Windows
 Download the latest `.msi` from [Releases](https://github.com/dajkim76/BookLifeDesktop/releases) and run the installer.
 Because the installer is not code-signed, Windows Defender SmartScreen may show a warning on first launch — click **More info → Run anyway** to proceed.
+
+> **Note:** AVIF and HEIF images are not supported on Windows and will not be displayed.
 ---
 
 ## Development

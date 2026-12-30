@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import com.denser.hyphen.ui.internal.OrphanNavigationKeyEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -139,6 +140,7 @@ fun WriterDesktopApp(
     onConfirmExitDiscard: () -> Unit,
     onConfirmExitSave: () -> Unit,
 ) {
+    OrphanNavigationKeyEffect(enabled = true)
     InstallWriterImageLoader()
 
     WriterScreen(

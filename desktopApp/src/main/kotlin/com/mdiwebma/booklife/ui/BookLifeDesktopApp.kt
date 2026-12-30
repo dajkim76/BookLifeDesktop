@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.denser.hyphen.ui.internal.OrphanNavigationKeyEffect
 import com.mdiwebma.booklife.config.BookLifeBuildConfig
 import com.mdiwebma.booklife.data.BookLifeConst
 import com.mdiwebma.booklife.data.SettingRecord
@@ -186,6 +187,8 @@ fun BookLifeDesktopApp(
     onCheckForUpdates: () -> Unit = {},
     appIconPainter: Painter? = null,
 ) {
+    OrphanNavigationKeyEffect(enabled = true)
+
     val isDark = when (state.themePreference) {
         ThemePreference.SYSTEM -> isSystemInDarkTheme()
         ThemePreference.LIGHT -> false
